@@ -74,14 +74,18 @@ export async function register(repo: Repository, input: unknown, now: Date) {
         const existing = (await tx.find("accounts", { email: address }))[0];
         if (existing) {
             if (!existing.verifiedAt) {
-                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60);
+                existing.passwordHash = encoded;
+                await tx.put("accounts", existing);
+                for (const old of await tx.find("tokens", { subject: existing.id }))
+                    if (!old.usedAt) await tx.put("tokens", { ...old, usedAt: now.toISOString() });
+                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60, hash(encoded));
                 await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + existing.id + ":" + hash(token) }, now);
             }
             return { message: "If eligible, a verification email has been queued." };
         }
         const id = randomUUID();
         await tx.put("accounts", { id, email: address, passwordHash: encoded, verifiedAt: null, createdAt: now.toISOString() });
-        const token = await issue(tx, "VERIFY_EMAIL", id, now, 60);
+        const token = await issue(tx, "VERIFY_EMAIL", id, now, 60, hash(encoded));
         await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + id + ":" + hash(token) }, now);
         return { message: "If eligible, a verification email has been queued." };
     });
@@ -138,13 +142,21 @@ export async function recover(repo: Repository, address: unknown, now: Date) {
 }
 export async function consumeAccountToken(repo: Repository, raw: unknown, purpose: "VERIFY_EMAIL" | "RESET_PASSWORD", password: unknown, now: Date) {
     const tokenHash = hash(string(raw, 100)), encoded = purpose === "RESET_PASSWORD" ? await passwordHash(password) : null;
-    await repo.transaction(["token:" + tokenHash], async (tx) => {
+    // Locate the account lock, then re-read every fact under the same lock as registration.
+    const identity = await repo.transaction([], async tx => {
+        const token = (await tx.find("tokens", { hash: tokenHash, purpose }))[0];
+        return token ? tx.get("accounts", token.subject) : null;
+    });
+    if (!identity) throw new AppError("This verification link is invalid or expired");
+    await repo.transaction(["token:" + tokenHash, "account:" + identity.email, "account:" + identity.id], async (tx) => {
         const token = (await tx.find("tokens", { hash: tokenHash, purpose }))[0];
         if (!token || token.usedAt || Date.parse(token.expiresAt) <= now.getTime())
             throw new AppError("This verification link is invalid or expired");
         const account = await tx.get("accounts", token.subject);
         if (!account)
             throw new AppError("Invalid account");
+        if (purpose === "VERIFY_EMAIL" && (account.verifiedAt || token.context !== hash(account.passwordHash)))
+            throw new AppError("This verification link is invalid or expired");
         if (encoded)
             account.passwordHash = encoded;
         else
@@ -152,13 +164,17 @@ export async function consumeAccountToken(repo: Repository, raw: unknown, purpos
         token.usedAt = now.toISOString();
         await tx.put("tokens", token);
         await tx.put("accounts", account);
+        if (!encoded) {
+            for (const t of await tx.find("tokens", { subject: account.id, purpose: "VERIFY_EMAIL" }))
+                if (!t.usedAt) await tx.put("tokens", { ...t, usedAt: now.toISOString() });
+        }
         if (encoded) {
             await enqueue(tx, { businessId: null, destination: account.email, channel: "EMAIL", kind: "SECURITY", body: "Your JobFray password was changed and existing sessions were revoked. If this was not you, recover your account immediately.", key: "security-password:" + token.id }, now);
             for (const device of await tx.find("push", { accountId: account.id, active: true }))
                 await tx.put("push", { ...device, active: false });
             for (const s of await tx.find("sessions", { accountId: account.id }))
                 await tx.remove("sessions", s.id);
-            for (const t of await tx.find("tokens", { subject: account.id, purpose: "RESET_PASSWORD" }))
+            for (const t of await tx.find("tokens", { subject: account.id }))
                 if (!t.usedAt)
                     await tx.put("tokens", { ...t, usedAt: now.toISOString() });
         }

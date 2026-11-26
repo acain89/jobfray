@@ -445,7 +445,7 @@ test("stale notification workers cannot acknowledge a newer lease", async () => 
     assert.equal(row!.attempts, 1);
     assert.equal(b.delivered.size, 1);
 });
-test("expired verification can be reissued without replacing the existing password", async () => {
+test("reissued verification binds the replacement credentials and never activates the earlier password", async () => {
     const repo = new MemoryRepository();
     await register(repo, { email: profile.email, password }, now);
     const before = await repo.transaction([], tx => tx.find("outbox", { kind: "VERIFY_EMAIL" }));
@@ -454,7 +454,9 @@ test("expired verification can be reissued without replacing the existing passwo
     const after = await repo.transaction([], tx => tx.find("outbox", { kind: "VERIFY_EMAIL" }));
     const token = after.find(r => !before.some(old => old.id === r.id))!.body;
     await consumeAccountToken(repo, token, "VERIFY_EMAIL", null, later);
-    assert.ok((await login(repo, profile.email, password, later)).token);
+    await assert.rejects(login(repo, profile.email, password, later), /incorrect/);
+    assert.ok((await login(repo, profile.email, "Unrelated synthetic password", later)).token);
+    await assert.rejects(consumeAccountToken(repo, before[0]!.body, "VERIFY_EMAIL", null, later));
 });
 test("calendar edits racing checkout preserve any already purchased hold", async () => {
     const f = await fixture(1), hours = { ...openHours, blocked: [{ start: "2026-11-24T15:00:00.000Z", end: "2026-11-24T18:00:00.000Z" }] };

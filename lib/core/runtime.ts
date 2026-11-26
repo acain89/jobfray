@@ -70,7 +70,7 @@ async function createRuntime(): Promise<Runtime> {
     if (!sandbox && process.env.JOBFRAY_PRODUCTION_PROVIDERS === "1") {
         const c = providerConfiguration(), stripe = new StripeAdapter(c.stripe), geocoder = new GeocodioAdapter(c.geocodio);
         const booking = new BookingService(repo, geocoder, stripe, key, process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", previousConfirmationKeys(), true);
-        return { repo, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking) };
+        return { repo, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(",").filter(Boolean)) };
     }
     return { repo, booking: new BookingService(repo, geocoder, payments, key, sandbox ? "v1" : process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", sandbox ? {} : previousConfirmationKeys()), geocoder, payments, notifications, sandbox };
 }

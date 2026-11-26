@@ -1,3 +1,4 @@
+import { isAdminRefundReason, refundAuthorizationAction } from "./refund-authorization";
 import { randomUUID } from "node:crypto";
 import type { Repository } from "./repository";
 import { AppError, string } from "./validation";
@@ -15,7 +16,7 @@ export async function adminOverview(repo: Repository, token: string | undefined,
     });
 }
 export async function requestRefund(repo: Repository, token: string | undefined, admins: readonly string[], businessId: string, requestId: string, reason: string, now: Date) {
-    if (!["LEGAL_REQUIREMENT", "PROVIDER_REQUIREMENT", "DISCRETIONARY", "DUPLICATE_CHARGE", "JF_FULFILLMENT_FAILURE"].includes(reason))
+    if (!isAdminRefundReason(reason))
         throw new AppError("Invalid remediation reason");
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const { account } = await session(tx, token, now);
@@ -29,7 +30,7 @@ export async function requestRefund(repo: Repository, token: string | undefined,
         if (!request.settledPaymentId && identities.length > 1)
             throw new AppError("Historical payment identity requires operator reconciliation", 409);
         const payment = events.find(e => e.providerId === (request.settledPaymentId ?? identities[0]));
-        if (!payment)
+        if (!payment || payment.currency !== "USD" || ![200, 300, 400, 500].includes(payment.amountCents))
             throw new AppError("No verified payment exists");
         const previous = (await tx.find("refunds", { businessId, requestId, paymentId: payment.providerId }))[0];
         if (previous)
@@ -37,7 +38,7 @@ export async function requestRefund(repo: Repository, token: string | undefined,
         const refund = { id: randomUUID(), businessId, requestId, paymentId: payment.providerId, reason, state: "REQUIRED" as const, createdAt: now.toISOString(), resolvedAt: null };
         await tx.put("refunds", refund);
         await tx.put("requests", { ...request, payment: "REFUND_REQUIRED", refundReason: reason });
-        await audit(tx, businessId, "REFUND_REQUESTED:" + reason, account.id, now, requestId);
+        await audit(tx, businessId, refundAuthorizationAction(refund), account.id, now, requestId);
         return refund;
     });
 }

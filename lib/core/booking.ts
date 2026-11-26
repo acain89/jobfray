@@ -1,3 +1,4 @@
+import { refundAuthorizationAction } from "./refund-authorization";
 import { requestCapability } from "./request-capability";
 import { randomUUID, createHmac } from "node:crypto";
 import type { Repository, Transaction } from "./repository";
@@ -290,8 +291,9 @@ export class BookingService {
                 }
                 request.payment = "REFUND_REQUIRED";
                 request.refundReason = failure;
-                await tx.put("refunds", { id: randomUUID(), businessId, requestId: request.id, paymentId: event.paymentId, reason: failure, state: "REQUIRED", createdAt: now.toISOString(), resolvedAt: null });
-                await audit(tx, businessId, "REFUND_REQUIRED:" + failure, "PAYMENT", now, request.id);
+                const refund = { id: randomUUID(), businessId, requestId: request.id, paymentId: event.paymentId, reason: failure, state: "REQUIRED" as const, createdAt: now.toISOString(), resolvedAt: null };
+                await tx.put("refunds", refund);
+                await audit(tx, businessId, refundAuthorizationAction({ id: refund.id, reason: failure }), "PAYMENT", now, request.id);
             }
             else {
                 for (const a of allocations)
@@ -315,15 +317,23 @@ export class BookingService {
             return { status: request.status };
         });
     }
+    async openConfirmation(token: string, principal: string, now: Date) {
+        await rateLimit(this.repo, "confirmation-open:" + principal, 60, now);
+        return this.confirmation(token);
+    }
     async confirmation(token: string) {
         return this.repo.transaction([], async (tx) => {
             const request = (await tx.find("requests", { confirmationHash: hash(token) }))[0];
             if (!request)
                 throw new AppError("Confirmation not found", 404);
             const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId: request.id }))[0]!;
+            const refunds = await tx.find("refunds", { businessId: request.businessId, requestId: request.id });
+            const refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
+                : refunds.some(r => r.state === "REQUIRED" || r.state === "PROCESSING") ? "PENDING" as const
+                : refunds.some(r => r.state === "REFUNDED") ? "REFUNDED" as const : null;
             if (!request.confirmedAt)
-                return { accessToken: token, status: request.status, reference: request.reference, snapshot };
-            return { accessToken: token, status: request.status, reference: request.reference, snapshot, request };
+                return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState };
+            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState, request };
         });
     }
     async reconcile(now: Date, limit = 100) {

@@ -49,6 +49,15 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         if (v.mode !== "QUOTE" && (typeof v.start !== "string" || typeof v.end !== "string" || !Number.isFinite(Date.parse(v.start)) || !(Date.parse(v.start) < Date.parse(v.end))))
             throw new AppError("Invalid stored interval", 503);
     }
+    if (table === "refunds") {
+        string(v.requestId, 100); string(v.paymentId, 100); string(v.reason, 100);
+        if (!["REQUIRED", "SIMULATED_REFUNDED", "PROCESSING", "REFUNDED", "FAILED"].includes(String(v.state))
+            || typeof v.createdAt !== "string" || !Number.isFinite(Date.parse(v.createdAt))
+            || v.resolvedAt !== null && (typeof v.resolvedAt !== "string" || !Number.isFinite(Date.parse(v.resolvedAt))))
+            throw new AppError("Invalid stored refund", 503);
+        if (v.providerId !== undefined) string(v.providerId, 100);
+        if (v.amountCents !== undefined) integer(v.amountCents);
+    }
     if (table === "snapshots") {
         if (v.customerPhone !== undefined && phone(v.customerPhone) !== v.customerPhone)
             throw new AppError("Invalid stored contact phone", 503);

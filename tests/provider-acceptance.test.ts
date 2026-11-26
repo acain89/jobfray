@@ -51,7 +51,8 @@ test("Resend invalid credentials remain failures and administrative success does
 
 test("deployment publisher defaults to read-only and rejects full or unaccepted scheduler modes", () => {
     assert.equal(acceptedSchedulerMode({ env: new Map() }), "read_only");
-    assert.throws(() => acceptedSchedulerMode({ schedulerMode: "full", env: new Map() }), /NOT_AUTHORIZED/);
+    for (const schedulerMode of ["full", "", "typo"])
+        assert.throws(() => acceptedSchedulerMode({ schedulerMode, env: new Map() }), /NOT_AUTHORIZED/);
     assert.throws(() => acceptedSchedulerMode({ schedulerMode: "nonfinancial", env: new Map() }), /NOT_ACCEPTED/);
     const values = { JOBFRAY_WORKER_MODE: "nonfinancial", JOBFRAY_PRODUCTION_PROVIDERS: "1", JOBFRAY_PROVIDER_OPERATIONS_ENABLED: "1", JOBFRAY_RELEASE_PROVIDERS_VERIFIED: "1" };
     assert.equal(acceptedSchedulerMode({ schedulerMode: "nonfinancial", env: new Map(Object.entries(values)) }), "nonfinancial");

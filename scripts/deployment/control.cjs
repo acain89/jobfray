@@ -128,7 +128,7 @@ function resendAdminResult(status, data) {
  return {permissionCheck:sendingOnly?'sending_only_scope_confirmed':status>=200&&status<300?'administrative_read_authorized':status===401?'authentication_rejected':'administrative_read_failed',administrativeAccessRequired:false,sendingVerified:false,credentialRejected:status===401&&!sendingOnly};
 }
 module.exports.resendAdminResult=resendAdminResult;function acceptedSchedulerMode(state) {
- const mode=state.schedulerMode||'read_only';
+ const mode=state.schedulerMode??'read_only';
  check(['read_only','nonfinancial','financial'].includes(mode),'FINANCIAL_SCHEDULER_MODE_NOT_AUTHORIZED');
  if(mode==='financial')check(state.env.get('JOBFRAY_WORKER_MODE')==='financial'&&['JOBFRAY_DATABASE_ENABLED','JOBFRAY_RELEASE_DB_VERIFIED','JOBFRAY_PRODUCTION_PROVIDERS','JOBFRAY_PROVIDER_OPERATIONS_ENABLED','JOBFRAY_RELEASE_PROVIDERS_VERIFIED'].every(key=>state.env.get(key)==='1'),'FINANCIAL_SCHEDULER_RELEASE_NOT_ACCEPTED');
  if(mode==='nonfinancial')check(state.env.get('JOBFRAY_WORKER_MODE')==='nonfinancial'&&['JOBFRAY_PRODUCTION_PROVIDERS','JOBFRAY_PROVIDER_OPERATIONS_ENABLED','JOBFRAY_RELEASE_PROVIDERS_VERIFIED'].every(key=>state.env.get(key)==='1'),'NONFINANCIAL_SCHEDULER_RELEASE_NOT_ACCEPTED');

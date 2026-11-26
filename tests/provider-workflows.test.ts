@@ -79,7 +79,10 @@ test("Payment settling during expiry produces one real-adapter mock refund, no b
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.state, "REFUNDED");
     assert.equal(f.refundCalls(), 1);
-    assert.equal((await f.booking.confirmation(f.checkout.confirmationToken)).status, "REFUND_REQUIRED");
+    const receipt = await f.booking.confirmation(f.checkout.confirmationToken);
+    assert.equal(receipt.status, "REFUND_REQUIRED"); // Original unfulfilled request fact remains intact.
+    assert.equal(receipt.refundState, "REFUNDED");
+    assert.equal((await f.repo.transaction([], tx => tx.get("requests", f.checkout.requestId)))?.payment, "REFUNDED");
     await f.operations.run(new Date(now.getTime() + 16 * 60000));
     assert.equal(f.refundCalls(), 1);
 });

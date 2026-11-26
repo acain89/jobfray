@@ -183,8 +183,7 @@ export async function POST(request: Request) {
         }
         if (op === "confirmation-open") {
             const raw = string(v.token, 100);
-            await rateLimit(app.repo, "confirmation-open", 60, now);
-            await app.booking.confirmation(raw);
+            await app.booking.openConfirmation(raw, principal, now);
             const r = response({ opened: true });
             r.cookies.set(CONFIRMATION, raw, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86400 });
             return r;

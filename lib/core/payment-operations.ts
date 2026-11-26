@@ -1,3 +1,4 @@
+import { refundAuthorized } from "./refund-authorization";
 import { randomUUID } from "node:crypto";
 import type { Repository } from "./repository";
 import type { BookingService } from "./booking";
@@ -8,7 +9,7 @@ import { StripeAdapter } from "../integrations/stripe";
 import { object, text } from "../integrations/http";
 /** Durable metadata only: never persist webhook bodies or card/customer details. */
 export class PaymentOperations {
-    constructor(private repo: Repository, private stripe: StripeAdapter, private booking: BookingService) { }
+    constructor(private repo: Repository, private stripe: StripeAdapter, private booking: BookingService, private admins: readonly string[] = []) { }
     async receive(payload: string, signature: string, now: Date) {
         const event = this.stripe.envelope(payload, signature), id = "stripe-event:" + text(event.id), type = text(event.type), data = object(object(event.data).object);
         const digest = this.stripe.digest(payload);
@@ -78,7 +79,14 @@ export class PaymentOperations {
             await this.repo.transaction([row.id], async (tx) => { const current = await tx.get("operations", row.id); if (!current || current.leaseToken !== row.leaseToken)
                 return; await tx.put("operations", { ...current, state: complete ? "DONE" : row.attempts >= 20 ? "FAILED" : "PENDING", leaseUntil: null, availableAt: new Date(now.getTime() + Math.min(3600000, 30000 * 2 ** Math.min(row.attempts, 7))).toISOString() }); });
         }
-        const refunds = options.processRefunds === false ? [] : await this.repo.transaction([], tx => tx.find("refunds", {}, { limit: 50, oneOf: { field: "state", values: ["REQUIRED", "PROCESSING"] } }));
+        const refunds = options.processRefunds === false ? [] : await this.repo.transaction(["refund-scan"], async tx => {
+            const cursor = await tx.get("operations", "refund-scan");
+            const afterId = typeof cursor?.payload.afterId === "string" ? cursor.payload.afterId : "";
+            const rows = await tx.find("refunds", {}, { limit, afterId, oneOf: { field: "state", values: ["REQUIRED", "PROCESSING"] } });
+            // Advance independently of lease/due state; bounded pages eventually visit every candidate.
+            await tx.put("operations", { id: "refund-scan", businessId: null, kind: "REFUND_SCAN_CURSOR", state: "DONE", availableAt: now.toISOString(), attempts: 0, leaseUntil: null, payload: { afterId: rows.length === limit ? rows.at(-1)!.id : "" } });
+            return rows;
+        });
         let refundAttempts = 0;
         for (const row of refunds) {
             if (refundAttempts >= limit) break;
@@ -91,7 +99,7 @@ export class PaymentOperations {
                 const request = await tx.get("requests", current.requestId);
                 const peers = await tx.find("refunds", { paymentId: current.paymentId });
                 const canonical = [...peers].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
-                const authorized = ["JF_ALLOCATION_MISSING", "PAYMENT_AMOUNT_MISMATCH", "DUPLICATE_CHARGE", "HOLD_EXPIRED", "BUSINESS_UNAVAILABLE"].includes(current.reason)
+                const authorized = await refundAuthorized(tx, current, this.admins)
                     && original?.currency === "USD" && [200, 300, 400, 500].includes(original.amountCents)
                     && request?.businessId === current.businessId && canonical?.id === current.id
                     && !peers.some(peer => peer.id !== current.id && (peer.providerId || peer.state === "REFUNDED"));
@@ -118,6 +126,16 @@ export class PaymentOperations {
                     return; const operation = (await tx.get("operations", job))!;
                     if (operation.leaseToken !== claimed.operation.leaseToken || operation.state !== "RUNNING") return;
                     const state = claimed.amountCents!==result.amountCents?"FAILED":result.state === "succeeded" ? "REFUNDED" : result.state === "pending" ? "PROCESSING" : "FAILED"; await tx.put("refunds", { ...current, providerId: result.id,amountCents:result.amountCents,providerStatus:result.state, state, resolvedAt: state === "REFUNDED" ? currentNow().toISOString() : null });
+                    if (state === "REFUNDED") {
+                        const request = await tx.get("requests", current.requestId);
+                        if (request?.businessId === current.businessId) {
+                            const primary = request.settledPaymentId
+                                ? (await tx.find("refunds", { businessId: current.businessId, requestId: current.requestId, paymentId: request.settledPaymentId }))[0]
+                                : { state: "REFUNDED" };
+                            // Project the settled charge separately from any duplicate-charge refund.
+                            await tx.put("requests", { ...request, payment: primary?.state === "REFUNDED" ? "REFUNDED" : primary ? "REFUND_REQUIRED" : "SUCCEEDED" });
+                        }
+                    }
                     await tx.put("operations", { ...operation, state: state === "PROCESSING" ? "PENDING" : state === "FAILED" ? "FAILED" : "DONE", leaseUntil: null, availableAt: new Date(currentNow().getTime() + Math.min(3600000, 30000 * 2 ** Math.min(operation.attempts, 7))).toISOString() }); await audit(tx, row.businessId, "REFUND_PROVIDER:" + state+":"+result.amountCents, "WORKER", currentNow(), row.requestId); });
             }
             catch {
