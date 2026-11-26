@@ -416,3 +416,11 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrin
 .phone-confirm-yes {background:#176b43;color:#fff;border:2px solid #176b43;font-weight:700;}
 .phone-confirm-no {background:#fff;color:#174735;border:2px solid #176b43;}
 .phone-confirmation button:focus-visible {outline:3px solid #174735;outline-offset:3px;}
+
+.pwa-install-control { display: inline-flex; align-items: center; }
+.pwa-install-dialog { position: fixed; inset: 0; margin: auto; width: min(92vw, 32rem); max-height: 85dvh; overflow: auto; border: 1px solid var(--line); border-radius: 1rem; padding: 1.5rem; color: var(--ink); background: var(--paper); }
+.pwa-install-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.pwa-install-dialog h2 { font-size: 1.6rem; }
+.pwa-install-dialog button { min-height: 48px; max-width: 100%; white-space: normal; }
+.pwa-install-dialog li + li { margin-top: .5rem; }
+.pwa-offline { flex-basis: 100%; margin: 0; padding: .5rem; background: var(--soft); color: var(--ink); }

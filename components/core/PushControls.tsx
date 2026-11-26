@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api } from "./api";
+import { readyJobFrayWorker } from "@/lib/pwa";
 export function PushControls({ businessId, publicKey }: {
     businessId: string;
     publicKey: string;
@@ -11,11 +12,14 @@ export function PushControls({ businessId, publicKey }: {
             return;
         setBusy(true);
         try {
-            if (!("serviceWorker" in navigator) || !("PushManager" in window))
+            if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
                 throw new Error("Push is unavailable in this browser.");
-            const registration = await navigator.serviceWorker.register("/jobfray-sw.js", { scope: "/" });
+            // Safari requires the permission request directly in the user's click,
+            // before waiting for worker activation or any other asynchronous work.
+            const permission = enable ? Notification.requestPermission() : null;
+            const registration = await readyJobFrayWorker();
             if (enable) {
-                if (await Notification.requestPermission() !== "granted")
+                if (await permission !== "granted")
                     throw new Error("Notification permission was not granted.");
                 let subscription = await registration.pushManager.getSubscription();
                 if (!subscription) {

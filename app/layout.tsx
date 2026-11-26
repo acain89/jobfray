@@ -1,10 +1,12 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/SiteShell";
 import { siteOrigin } from "@/lib/site";
 import "./globals.css";
 export const metadata: Metadata = {
     manifest: "/manifest.webmanifest",
+    appleWebApp: { capable: true, title: "JobFray", statusBarStyle: "default" },
+    icons: { icon: "/jf-icon-192.png", apple: [{ url: "/jf-icon-192.png", sizes: "192x192", type: "image/png" }] },
     metadataBase: new URL(siteOrigin),
     title: {
         default: "JobFray | Your business, connected",
@@ -13,6 +15,7 @@ export const metadata: Metadata = {
     description: "Free business websites, local discovery, rentals, services, quotes and reservations.",
     robots: { index: false, follow: false },
 };
+export const viewport: Viewport = { themeColor: "#173c35" };
 export default function RootLayout({ children }: {
     children: ReactNode;
 }) {

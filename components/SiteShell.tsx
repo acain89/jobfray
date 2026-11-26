@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { InstallApp } from "./InstallApp";
+import { siteOrigin } from "@/lib/site";
 export function SiteHeader() {
   return (
     <header className="site-header">
@@ -12,6 +14,7 @@ export function SiteHeader() {
           <Link href="/for-businesses">For businesses</Link>
           <Link href="/login">Business sign in</Link>
           <Link href="/how-it-works">How it works</Link>
+          <InstallApp canonicalHost={new URL(siteOrigin).hostname} />
         </nav>
       </div>
     </header>
