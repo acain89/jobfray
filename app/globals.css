@@ -1,11 +1,11 @@
 :root {
   color-scheme: light;
-  --ink: #1e302b;
-  --muted: #4e625a;
+  --ink: #29332f;
+  --muted: #56625b;
   --green: #20573f;
-  --paper: #f8f8f2;
+  --paper: #fafbf7;
   --line: #ced8d0;
-  --soft: #e7eee5;
+  --soft: #e9f1e9;
 }
 * {
   box-sizing: border-box;
@@ -424,3 +424,88 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrin
 .pwa-install-dialog button { min-height: 48px; max-width: 100%; white-space: normal; }
 .pwa-install-dialog li + li { margin-top: .5rem; }
 .pwa-offline { flex-basis: 100%; margin: 0; padding: .5rem; background: var(--soft); color: var(--ink); }
+
+/* Simplified public platform. Business-selected website theme rules above are unchanged. */
+.main-content { padding-block: 2.5rem 3rem; }
+.site-header { background: var(--paper); }
+.header-inner { min-height: 82px; gap: .5rem; flex-wrap: wrap; }
+.wordmark { display: inline-flex; align-items: center; gap: .4rem; letter-spacing: -.055em; font-size: 1.8rem; }
+.wordmark img { border-radius: 8px; }
+.wordmark span { margin-left: -.35rem; }
+.public-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 1rem; margin-left: auto; }
+.public-header-actions a { font-size: 1rem; }
+.public-header-actions button { font-size: 1rem; font-weight: 600; padding-inline: .65rem; }
+.marketing-page { line-height: 1.6; }
+.marketing-page p,.discovery-search p,.auth-panel > p { font-size: 1.0625rem; font-weight: 400; color: var(--ink); }
+.marketing-page h1 { font-size: clamp(2.8rem,6.3vw,5.4rem); font-weight: 600; letter-spacing: -.065em; line-height: 1.05; }
+.marketing-page em { font-family: Georgia,'Times New Roman',serif; font-weight: 400; color: #37664c; }
+.marketing-page .lede,.discovery-search .lede { color: var(--ink); font-size: 1.2rem; font-weight: 400; max-width: 780px; }
+.simple-hero { margin-bottom: 2rem; }
+.simple-home .simple-hero h1 { max-width: 850px; }
+.marketing-page h2 { font-size: clamp(1.8rem,3vw,2.5rem); font-weight: 600; letter-spacing: -.04em; }
+.audience-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.5rem; }
+.audience-card { display: flex; flex-direction: column; align-items: start; padding: 1.5rem; border: 1px solid #cad9c9; border-radius: 12px; background: #fff; }
+.entry-icon { display: flex; align-items: center; justify-content: center; min-height: 115px; width: 100%; border-radius: 8px; background: #c6ddc9; color: #20573f; }
+.entry-icon svg { width: 48px; height: 48px; }
+.audience-card h2 { font-size: 1.8rem; margin: 1.4rem 0 .8rem; }
+.audience-card > p:not(.audience-statement) { margin-bottom: 1.4rem; }
+.audience-card .button { margin-top: auto; width: 100%; }
+.marketing-page .audience-statement { font-size: 1rem; margin: 1rem 0 0; }
+.button,button { font-size: 1rem; font-weight: 600; }
+.website-pricing { background: #e5efdf; border: 1px solid #c6d9bf; border-radius: 1rem; padding: clamp(1rem,3vw,2rem); margin: 2rem 0; }
+.website-pricing h2 { margin-top: 0; text-align: center; }
+.website-pricing > p:not(.pricing-disclosure) { text-align: center; max-width: none; }
+.pricing-panels { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .8rem; }
+.pricing-panels li { display: flex; flex-direction: column; justify-content: center; gap: .4rem; align-items: center; text-align: center; min-height: 160px; background: #fff; border: 1px solid #d3dfcd; border-radius: 8px; padding: 1rem; }
+.pricing-panels strong { color: #20573f; font-size: clamp(3rem,7vw,4rem); font-weight: 800; line-height: 1.1; letter-spacing: -.04em; }
+.pricing-panels span { font-size: 1rem; line-height: 1.5; color: var(--ink); font-weight: 400; }
+.marketing-page .pricing-promise { font-size: 1.5rem; font-weight: 700; margin: 1.5rem 0 .7rem; }
+.marketing-page .pricing-disclosure { font-size: 1rem; margin: 0; }
+.starting-section { margin-top: 2.5rem; }
+.entry-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; }
+.entry-card { display: flex; flex-direction: column; text-decoration: none; color: var(--ink); padding: 1rem; border: 1px solid #cad9c9; background: #fff; border-radius: 10px; }
+.entry-card:hover { background: #f1f6ee; border-color: #37664c; box-shadow: 0 4px 16px #203b310c; }
+.entry-card:focus-visible { outline: 3px solid #20573f; outline-offset: 4px; }
+.entry-card h3 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; letter-spacing: -.035em; margin: 1.2rem 0 .8rem; }
+.entry-link { display: flex; justify-content: space-between; gap: .6rem; font-size: 1rem; font-weight: 600; margin-top: auto; padding-top: 1rem; }
+.entry-link > span { flex-shrink: 0; }
+.auth-panel { background: #fff; padding: clamp(1.3rem,4vw,2.5rem); border: 1px solid #d3dfcf; border-radius: 12px; }
+.auth-panel > .eyebrow { font-size: .875rem; color: #47644d; font-weight: 700; }
+.discovery-search h1 { font-size: clamp(2.2rem,5vw,3.5rem); }
+.discovery-search .page-intro { max-width: 950px; }
+.discovery-search .filter-form { margin-top: 1.5rem; }
+.discovery-search .muted,.discovery-search .card p { color: var(--ink); }
+.payment-disclosures { margin-top: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.payment-disclosures summary { cursor: pointer; font-size: 1.0625rem; font-weight: 600; }
+.payment-disclosures > div { padding-top: 1.5rem; }
+.payment-disclosures p { font-size: 1rem; }
+.fee-content { margin-bottom: 1.5rem; }
+.fee-content h2 { font-size: 1.6rem; }
+.payment-disclosures .notice { padding: 1.25rem; }
+.site-footer { background: #f1f5ed; }
+.footer-inner { align-items: center; padding-block: 1.5rem; }
+.footer-inner p,.footer-inner nav a { font-size: 1rem; color: var(--ink); }
+.footer-inner nav { gap: 1rem 1.5rem; }
+@media(min-width:900px) { .pricing-panels { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media(max-width:760px) {
+ .main-content { padding-block: 2rem 2.5rem; }
+ .header-inner { flex-direction: row; align-items: center; padding-block: .8rem; }
+ .wordmark { font-size: 1.5rem; gap: .3rem; }
+ .wordmark img { width: 28px; height: 28px; }
+ .public-header-actions { gap: .7rem; }
+ .public-header-actions a { padding-block: .5rem; }
+ .marketing-page .lede,.discovery-search .lede { font-size: 1.125rem; }
+ .audience-grid,.entry-grid { grid-template-columns: 1fr; }
+ .audience-grid { gap: 1rem; }
+ .audience-card { padding: 1.2rem; }
+ .entry-icon { min-height: 105px; }
+ .starting-section { margin-top: 2rem; }
+}
+@media(max-width:360px) { .wordmark { font-size: 1.4rem; } .public-header-actions { gap: .5rem; } .public-header-actions button { padding-inline: .5rem; } }
+
+.footer-support { display: flex; flex-direction: column; gap: .25rem; }
+.footer-support a { font-size: 1rem; }
+.footer-inner .footer-support p { font-size: .875rem; margin: 0; color: var(--ink); }
+
+.simple-home .simple-hero .lede { font-size: 1.25rem; font-weight: 400; color: var(--ink); line-height: 1.6; }
+@media(max-width:760px) { .simple-home .simple-hero .lede { font-size: 1.1875rem; } }

@@ -1,20 +1,12 @@
 import Link from "next/link";
-import { PageIntro } from "@/components/SiteShell";
 import { pageMetadata } from "@/lib/site";
-export const metadata = pageMetadata("Your business, connected", "Free websites and discovery for rentals, services, quotes and reservations.", "/");
+import { MarketingIcon } from "@/components/MarketingIcon";
+export const metadata = pageMetadata("A professional home for what you do", "Create a professional business website or discover talented people and small businesses near you.", "/");
 export default function HomePage() {
-  return <>
-    <section className="hero"><PageIntro eyebrow="A new chapter for JobFray" title="Your business. More possibilities.">
-      <p>A free home for businesses offering rentals, services, quotes and reservations, with mobile and storefront options where applicable.</p>
-    </PageIntro><div className="actions"><Link className="button" href="/for-businesses">Meet the business platform</Link><Link className="text-link" href="/find">Explore the directory</Link></div></section>
-    <section className="section" aria-labelledby="model-heading"><div className="section-heading"><h2 id="model-heading">One platform, four business modes</h2></div>
-      <div className="grid two">
-        <article className="card"><h3>Rental</h3><p>Offer items for a selected rental period.</p></article>
-        <article className="card"><h3>Service</h3><p>Help customers book the services you provide.</p></article>
-        <article className="card"><h3>Quote</h3><p>Hear what customers need before agreeing on the work.</p></article>
-        <article className="card"><h3>Reservation</h3><p>Let customers request available space or capacity.</p></article>
-      </div>
+  return <div className="marketing-page simple-home"><section className="simple-hero"><h1>What you do<br />deserves a <em>place.</em></h1><p className="lede">Turn your trade, craft or side hustle into a professional website. Or discover talented people and small businesses near you.</p></section>
+    <section className="audience-grid" aria-label="Choose your starting point">
+      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="window" /></div><h2>Create your website</h2><p>Start a business, get your existing business online or reach more customers. Give what you do a professional home.</p><Link className="button" href="/for-businesses">Build my website <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">No card required. It&apos;s free.</p></article>
+      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="pin" /></div><h2>Discover businesses</h2><p>Find local businesses, explore what they offer and find the right person for what you need.</p><Link className="button" href="/find">Find a business <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">Discover. Connect. Book.</p></article>
     </section>
-    <aside className="notice"><h2>Built in stages</h2><p>JobFray is in development. Websites will be free to create and operate. Customer-paid platform fees range from $2 to $5; quote requests and genuinely unknown prices cost $3. Customers pay businesses directly for the underlying offering.</p><p>Registration, requests and payments are not open yet.</p><Link href="/how-it-works">See how the model works</Link></aside>
-  </>;
+  </div>;
 }

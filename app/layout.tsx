@@ -9,10 +9,10 @@ export const metadata: Metadata = {
     icons: { icon: "/jf-icon-192.png", apple: [{ url: "/jf-icon-192.png", sizes: "192x192", type: "image/png" }] },
     metadataBase: new URL(siteOrigin),
     title: {
-        default: "JobFray | Your business, connected",
+        default: "JobFray | A professional home for what you do",
         template: "%s | JobFray",
     },
-    description: "Free business websites, local discovery, rentals, services, quotes and reservations.",
+    description: "A free professional home for your trade, craft or side hustle. Discover independent businesses, services, rentals, quotes and reservations.",
     robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { themeColor: "#173c35" };

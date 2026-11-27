@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, appSession } from "./api";
-export function AuthForm({ mode }: {
+export function AuthForm({ mode, entryLabel }: {
     mode: "login" | "register" | "recover" | "verify-email" | "reset-password";
+    entryLabel?: string;
 }) {
     const router = useRouter();
     const [message, setMessage] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [sandbox, setSandbox] = useState(false), [token, setToken] = useState(""), [fromLink,setFromLink] = useState(false);
@@ -18,8 +19,8 @@ export function AuthForm({ mode }: {
         }).catch(() => { });
     }, []);
     const title = mode === "login" ? "Welcome back" : mode === "register" ? "Create your free business account" : mode === "recover" ? "Recover your password" : mode === "verify-email" ? "Verify your email" : "Choose a new password";
-    return <section className="auth-panel"><p className="eyebrow">JobFray for businesses</p><h1>{title}</h1>
-    <p>No banking information. No subscriptions or commissions.</p>
+    return <section className="auth-panel"><p className="eyebrow">{mode === "register" && entryLabel ? entryLabel : "JobFray for businesses"}</p><h1>{title}</h1>
+    <p>{mode === "register" ? "No card required. It's free. One account for your website, offerings and business workspace." : mode === "login" ? "Your website, offerings and everyday business tools. All in one place." : "Secure access to your JobFray business account."}</p>
     <form className="stack" onSubmit={async (event) => {
             event.preventDefault();
             setBusy(true);

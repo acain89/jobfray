@@ -1,4 +1,10 @@
 import { pageMetadata } from "@/lib/site";
-export const metadata=pageMetadata("Create your free account","Secure business access for your free JobFray website.","/register");
+import { businessEntries, validEntryContext } from "@/lib/marketing";
+import { RegistrationContext } from "@/components/RegistrationContext";
 import { AuthForm } from "@/components/core/AuthForm";
-export default function Page(){return <AuthForm mode="register"/>;}
+export const metadata = pageMetadata("Create your free account", "Secure business access for your free JobFray website.", "/register");
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const context = validEntryContext((await searchParams).entry);
+  const label = businessEntries.find(entry => entry.context === context)?.title;
+  return <><RegistrationContext {...(context ? { entry: context } : {})} /><AuthForm mode="register" {...(label ? { entryLabel: label } : {})} /></>;
+}
