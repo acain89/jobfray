@@ -17,6 +17,8 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3211
 
 Open `/register`, create a synthetic business account and use `/sandbox/inbox` for
 mock email verification/recovery and customer phone codes. Sign in at `/login`.
+See [simplified worker onboarding](docs/SIMPLIFIED_WORKER_ONBOARDING.md) for the six-step flow and declaration/privacy contracts.
+
 The dashboard guides business setup, pooled capacity, offerings, website content,
 design preview, publication, QR/sharing and notification preferences.
 

@@ -33,6 +33,7 @@ try{
   for(const price of [{kind:"ESTIMATED",minimumCents:200,maximumCents:100},{kind:"FIXED",cents:1.5},{kind:"FIXED",cents:100,maximumCents:200}])await post("save-offering",{businessId:business.id,offering:{name:"Invalid price",description:"Must reject",photos:[],active:true,resourceId:resource.id,configurations:[{...configurations[0],price}]}},400);
   const item=await post("save-offering",{businessId:business.id,offering:{name:"A better local connection",description:"Book practical help, rent what you need, request a quote or reserve space.",photos:[],active:true,resourceId:resource.id,configurations}});
   await post("autosave",{businessId:business.id,revision:business.revision,design:true,content:{headline:"Good things happen locally.",description:"A welcoming home for thoughtful service, useful rentals and time well spent. Choose the way you would like to connect.",gallery:[],testimonials:[],theme:{page:0,components:1,trim:0,button:"SOFT",letters:0}}});
+  await post("save-worker-details",{businessId:business.id,workerName:"Synthetic worker",licensed:"NO",insured:"NOT_APPLICABLE"});
   await post("publish",{businessId:business.id});
   const publicHtml=await (await call("/sites/"+business.slug)).text();assert.ok(publicHtml.includes("Good things happen locally."));assert.ok(!publicHtml.includes(profile.address));assert.ok(!publicHtml.includes(profile.phone));
   const find=await (await call("/find?zip=78701&mode=SERVICE")).text();assert.ok(find.includes(profile.slug));assert.ok(!find.includes(profile.address));

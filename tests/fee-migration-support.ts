@@ -116,9 +116,19 @@ async function main() {
         const converted={...oldOffering,catalogVersion:2,configurations:[serviceConfig]};
         await assert.rejects(client.$executeRawUnsafe('UPDATE "JfOffering" SET document=$1::jsonb WHERE id=$2',JSON.stringify(converted),oldOffering.id),/Historical retired configurations/);
         const projection=await client.$queryRawUnsafe<Array<{modes:string[]}>>('SELECT modes FROM "JfDirectoryBusiness"');assert.ok(projection.every(p=>p.modes.every(m=>m==="SERVICE")));
+        const historicalBusiness=(await repo.transaction([],tx=>tx.find("businesses",{})))[0]!;
+        let declarationCases=0,declarationRejections=0;
+        for(const licensed of ["YES","NO","NOT_APPLICABLE"])for(const insured of ["YES","NO","NOT_APPLICABLE"]){
+            const b={...historicalBusiness,workerOnboardingVersion:2,workerName:"Private synthetic worker",addressPublic:false,declarations:{licensed:{answer:licensed,confirmedAt:now.toISOString()},insured:{answer:insured,confirmedAt:now.toISOString()}}};
+            await assert.rejects(client.$transaction(async sql=>{await sql.$executeRawUnsafe('UPDATE "JfBusiness" SET document=$1::jsonb WHERE id=$2',JSON.stringify(b),b.id);throw Error("DECLARATION_ROLLBACK");}),/DECLARATION_ROLLBACK/);declarationCases++;
+        }
+        const validWorker={...historicalBusiness,workerOnboardingVersion:2,workerName:"Private worker",addressPublic:false,declarations:{licensed:{answer:"YES",confirmedAt:now.toISOString()},insured:{answer:"NO",confirmedAt:now.toISOString()}}};
+        for(const bad of [{...validWorker,addressPublic:true},{...validWorker,workerName:""},{...validWorker,declarations:{...validWorker.declarations,insured:{answer:"MAYBE",confirmedAt:now.toISOString()}}},{...validWorker,declarations:{...validWorker.declarations,licensed:{answer:"YES",confirmedAt:"invalid"}}},{...validWorker,declarations:{...validWorker.declarations,licensed:{answer:"YES",confirmedAt:now.toISOString(),verified:true}}}]){
+            await assert.rejects(client.$executeRawUnsafe('UPDATE "JfBusiness" SET document=$1::jsonb WHERE id=$2',JSON.stringify(bad),bad.id));declarationRejections++;
+        }
         for (const table of ["JfCheckoutSnapshot", "JfPaymentEvent", "JfAudit"]) await assert.rejects(client.$executeRawUnsafe(`UPDATE "${table}" SET document=document`));
         assert.deepEqual(await financial(), before);
-        console.log(JSON.stringify({ historicalHashesPreserved: true, acceptedRollbackProbes: accepted, rejectedSqlProbes: rejected, immutableTablesProtected: 3, acceptedServiceProbes:acceptedServices,rejectedServiceProbes:rejectedServices,serviceOnlyProjection:true,acceptedServiceSnapshots:acceptedSnapshots,rejectedServiceSnapshots:rejectedSnapshots }));
+        console.log(JSON.stringify({ historicalHashesPreserved: true, acceptedRollbackProbes: accepted, rejectedSqlProbes: rejected, immutableTablesProtected: 3, acceptedServiceProbes:acceptedServices,rejectedServiceProbes:rejectedServices,serviceOnlyProjection:true,acceptedServiceSnapshots:acceptedSnapshots,rejectedServiceSnapshots:rejectedSnapshots,declarationCases,declarationRejections }));
     } finally { await client.$disconnect(); }
 }
 void main().catch(error => {

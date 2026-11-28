@@ -1,13 +1,14 @@
+import { confirmDeclarations, declarationChoice } from "../domain/declarations";
 import type { Repository } from "./repository";
-import { session } from "./security";
-import { saveProfile, saveResource, saveOffering, autosave, readiness, businessOfferings } from "./business";
+import { hash, session } from "./security";
+import { saveProfile, saveResource, saveOffering, autosave, readiness, businessOfferings, tenantRecord } from "./business";
 import { AppError, profile, string, whole } from "./validation";
 import { record, keys } from "../domain/validation";
-import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours } from "../domain/onboarding";
+import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours, preparationInput } from "../domain/onboarding";
 import type { OnboardingRecord } from "../domain/onboarding";
 import type { Geocoder } from "./providers";
 export async function readOnboarding(repo:Repository, token:string|undefined, now:Date) {
- return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;return {progress:account.onboarding??emptyOnboarding(),business,offerings:business?await businessOfferings(tx,business.id):[]};});
+ return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;return {accountEmail:account.email,progress:account.onboarding??emptyOnboarding(),business,offerings:business?await businessOfferings(tx,business.id):[]};});
 }
 export async function saveOnboarding(repo:Repository,token:string|undefined,input:unknown,now:Date) {
  const v=record(input);keys(v,["revision","draft"]);const revision=whole(v.revision,0,2147483647),draft=onboardingDraft(v.draft);
@@ -15,42 +16,66 @@ export async function saveOnboarding(repo:Repository,token:string|undefined,inpu
  return repo.transaction(["account:"+identity],async tx=>{
   const {account}=await session(tx,token,now);const current=account.onboarding??emptyOnboarding();
   if(current.revision!==revision)throw new AppError("Setup changed in another tab. Reload before saving.",409);
+  if(current.draft.flowVersion===2&&draft.flowVersion!==2)throw new AppError("Simplified setup cannot be downgraded");
   if(current.completedAt)throw new AppError("Setup is complete. Use your dashboard to edit your website.",409);
   if(draft.step>=5&&!current.businessId)throw new AppError("Finish your business details before designing your website");
   if(current.businessId){const business=await tx.get("businesses",current.businessId);if(!business||business.ownerId!==account.id)throw new AppError("Business not found",404);}
-  const next:OnboardingRecord={...current,draft,revision:current.revision+1};account.onboarding=next;await tx.put("accounts",account);return next;
+  const declarationConfirmations=draft.flowVersion===2&&draft.step>=4?confirmDeclarations(declarationChoice(draft.declarations?.licensed),declarationChoice(draft.declarations?.insured),now,current.declarationConfirmations):current.declarationConfirmations;
+  const next:OnboardingRecord={...current,draft,revision:current.revision+1,...(declarationConfirmations?{declarationConfirmations}:{})};account.onboarding=next;await tx.put("accounts",account);return next;
  });
 }
-/** Reuse existing business mutation contracts inside one encompassing transaction. */
+export async function upgradeOnboarding(repo:Repository,token:string|undefined,revision:number,now:Date) {
+ const identity=await repo.transaction([],async tx=>(await session(tx,token,now)).account.id);
+ return repo.transaction(["account:"+identity],async tx=>{const {account}=await session(tx,token,now),old=account.onboarding??emptyOnboarding();
+ if(old.revision!==revision||old.completedAt)throw new AppError("Setup changed. Reload before continuing.",409);
+ if(old.draft.flowVersion===2)return old;
+ const b=old.businessId?await tx.get("businesses",old.businessId):null;if(b&&b.ownerId!==account.id)throw new AppError("Business not found",404);
+ const resource=old.resourceId&&b?await tenantRecord(tx,"resources",old.resourceId,b.id):null;
+ const historicalOffering=old.offeringId&&b?await tenantRecord(tx,"offerings",old.offeringId,b.id):null;
+ const d=old.draft,draft:import("../domain/onboarding").OnboardingDraft={...d,flowVersion:2,step:0,workerName:b?.workerName??"",declarations:{licensed:b?.declarations?.licensed.answer??null,insured:b?.declarations?.insured.answer??null},additionalServices:[],profile:{...d.profile,addressPublic:false},schedule:{...d.schedule,...(resource?{name:resource.name,capacity:String(resource.capacity),hours:resource.hours}:{})}};
+ const next:OnboardingRecord={...old,...(historicalOffering?.configurations.some(c=>c.mode!=="SERVICE")?{legacyOfferingId:historicalOffering.id,offeringId:null}:{}),legacyDraft:old.legacyDraft??structuredClone(d),draft,revision:old.revision+1};account.onboarding=next;await tx.put("accounts",account);return next;
+ });
+}
+/** One owner-scoped transaction prepares every service, shared availability and declarations. */
 export async function prepareOnboarding(repo:Repository,token:string|undefined,expectedRevision:number,geocoder:Geocoder,now:Date) {
  const initial=await repo.transaction([],async tx=>{const {account}=await session(tx,token,now);return {accountId:account.id,progress:account.onboarding??emptyOnboarding(),business:(await tx.find("businesses",{ownerId:account.id}))[0]??null};});
- if(initial.progress.revision!==expectedRevision)throw new AppError("Setup changed. Reload before continuing.",409);
- const d=initial.progress.draft,c=setupConfiguration(d);
- const data=profile({...d.profile,modes:[...new Set([...(initial.business?.modes??[]),c.mode])],latitude:0,longitude:0,addressPublic:d.profile.addressPublic&&d.serving.some(v=>v==="VISIT"||v==="PICKUP")});
- if(!d.item.name.trim()||!d.item.description.trim())throw new AppError("Add an offering name and description");
- const schedule=c.mode==="QUOTE"?null:setupHours(d),capacity=c.mode==="QUOTE"?1:whole(Number(d.schedule.capacity),1,10000);
- if(initial.business&&initial.progress.businessId!==initial.business.id)throw new AppError("This business already has a dashboard. Manage its existing offerings there.",409);
+ if(initial.progress.revision!==expectedRevision||initial.progress.completedAt)throw new AppError("Setup changed. Reload before continuing.",409);
+ const d=initial.progress.draft;if(d.flowVersion!==2)throw new AppError("Review your saved answers in the simplified setup before continuing");
+ const workerName=string(d.workerName,120),licensed=declarationChoice(d.declarations?.licensed),insured=declarationChoice(d.declarations?.insured);
+ const services=[{key:"primary",item:d.item,serving:d.serving},...(d.additionalServices??[])].map(s=>({...s,configuration:setupConfiguration({...d,item:s.item,serving:s.serving})}));
+ for(const s of services)if(!s.item.name.trim()||!s.item.description.trim())throw new AppError("Add a service name and description");
+ const data=profile({...d.profile,modes:[...new Set([...(initial.business?.modes??[]),"SERVICE"])],latitude:0,longitude:0,addressPublic:false});
+ const schedule=setupHours(d),capacity=whole(Number(d.schedule.capacity),1,10000);
+ if(!Object.values(schedule.weekly).some(w=>w.length))throw new AppError("Choose working hours for at least one day");
+ if(initial.business&&initial.progress.businessId!==initial.business.id)throw new AppError("This business already has a dashboard. Manage its services there.",409);
  const point=await geocoder.address(data.address),discoveryPoint=await geocoder.zip(data.zip);
  const locks=["account:"+initial.accountId,"business-slug:"+data.slug,"owner-session:"+token?.slice(0,8),...(initial.business?["tenant:"+initial.business.id]:[])];
  return repo.transaction(locks,async tx=>{
   const {account}=await session(tx,token,now),current=account.onboarding??emptyOnboarding();
   if(current.revision!==expectedRevision||current.completedAt)throw new AppError("Setup changed. Reload before continuing.",409);
-  const existing=(await tx.find("businesses",{ownerId:account.id}))[0]??null;
-  if(existing?.id!==initial.business?.id)throw new AppError("Your business changed. Reload before continuing.",409);
+  const existing=(await tx.find("businesses",{ownerId:account.id}))[0]??null;if(existing?.id!==initial.business?.id)throw new AppError("Your business changed. Reload before continuing.",409);
   const within:Repository={transaction:async(_locks,fn)=>fn(tx)};
   let business=await saveProfile(within,token,{...data,...point},now,discoveryPoint);
-  const oldResource=current.resourceId?await tx.get("resources",current.resourceId):null;
-  const oldOffering=current.offeringId?await tx.get("offerings",current.offeringId):null;
-  const resource=schedule?await saveResource(within,token,business.id,current.resourceId,{name:string(d.schedule.name,100),capacity,hours:{...schedule,exceptions:oldResource?.hours.exceptions??{},blocked:oldResource?.hours.blocked??[]}},now):null;
-  const item=await saveOffering(within,token,business.id,current.offeringId,{name:d.item.name,description:d.item.description,photos:oldOffering?.photos??[],active:true,resourceId:resource?.id??null,configurations:[c]},now);
+  if(current.offeringId)await tenantRecord(tx,"offerings",current.offeringId,business.id);
+  for(const id of Object.values(current.serviceIds??{}))await tenantRecord(tx,"offerings",id,business.id);
+  const oldResource=current.resourceId?await tenantRecord(tx,"resources",current.resourceId,business.id):null;
+  const resource=await saveResource(within,token,business.id,current.resourceId,{name:string(d.schedule.name,100),capacity,hours:d.schedule.hours??{...schedule,exceptions:oldResource?.hours.exceptions??{},blocked:oldResource?.hours.blocked??[]}},now);
+  const serviceIds:Record<string,string>={...current.serviceIds};
+  for(const s of services){const id=s.key==="primary"?current.offeringId:(Object.hasOwn(serviceIds,s.key)?serviceIds[s.key]!:null),old=id?await tenantRecord(tx,"offerings",id,business.id):null;
+   const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
+  }
+  for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
+  business=(await tx.get("businesses",business.id))!;business.workerOnboardingVersion=2;business.workerName=workerName;
+  business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);
   if(!business.draft.headline||!business.draft.description){await autosave(within,token,business.id,business.revision,{...business.draft,headline:business.draft.headline||business.name,description:business.draft.description||business.description},now);business=(await tx.get("businesses",business.id))!;}
-  const next:OnboardingRecord={...current,revision:current.revision+1,businessId:business.id,resourceId:resource?.id??null,offeringId:item.id,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};
+  const next:OnboardingRecord={...current,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};
  });
 }
 export async function finishOnboarding(repo:Repository,token:string|undefined,now:Date) {
  const identity=await repo.transaction([],async tx=>(await session(tx,token,now)).account.id);
  return repo.transaction(["account:"+identity],async tx=>{
   const {account}=await session(tx,token,now),current=account.onboarding;
+  if(current?.draft.flowVersion===2&&current.preparedInputHash!==hash(preparationInput(current.draft)))throw new AppError("Prepare your saved setup before publishing");
   if(!current?.businessId)throw new AppError("Finish your setup before completing it");
   const b=await tx.get("businesses",current.businessId);
   if(!b||b.ownerId!==account.id)throw new AppError("Business not found",404);

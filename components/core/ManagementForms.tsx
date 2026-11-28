@@ -40,7 +40,7 @@ export function ProfileForm({ business, onSaved }: {
     <label>Business description<textarea name="description" defaultValue={business?.description} rows={3} maxLength={2000} required/></label>
 
     <div className="form-grid"><label>Operating address (private by default)<input name="address" defaultValue={business?.address} placeholder="100 Test Lane, Austin, TX 78701" required/></label><label>City<input name="city" defaultValue={business?.city ?? "Austin"} required/></label><label>ZIP<input name="zip" defaultValue={business?.zip ?? "78701"} pattern="[0-9]{5}" required/></label></div>
-    <label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business?.addressPublic ?? false}/>Show operating address publicly</label><label className="check"><input type="checkbox" name="directory" defaultChecked={business?.directory ?? true}/>Include my published business in the directory</label>
+    {business&&business.workerOnboardingVersion!==2&&<label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business.addressPublic}/>Show operating address publicly</label>}<label className="check"><input type="checkbox" name="directory" defaultChecked={business?.directory ?? true}/>Include my published business in the directory</label>
     <small>In the local sandbox, exact-address geocoding uses synthetic fixtures, including 100 Test Lane, Austin, TX 78701.</small>
     <button className="button" disabled={busy}>{busy ? "Saving..." : "Save business information"}</button>{error && <p className="error-text" role="alert">{error}</p>}
   </form>;

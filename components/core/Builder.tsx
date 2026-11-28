@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Business, Offering, WebsiteContent } from "@/lib/core/model";
 import { api, imageUpload, registerDraftFlush, query } from "./api";
 import { DraftSaver } from "@/lib/domain/draft-save";
+import { publicDeclarations } from "@/lib/domain/declarations";
 import { SiteView, PAGE_COLORS, COMPONENT_COLORS, TRIM_COLORS } from "./SiteView";
 export function Builder({ business, offerings, design }: {
     business: Business;
@@ -98,5 +99,5 @@ export function Builder({ business, offerings, design }: {
             if (window.confirm("I confirm this is a genuine testimonial shared with permission."))
                 change({ testimonials: [...value.testimonials, { name: "Customer", text: "Add the genuine testimonial", genuine: true }] });
         }}>Add genuine testimonial</button></details>
-  </section><section className="preview-panel" tabIndex={0} aria-label="Live website preview"><div className="preview-label">Live preview / unpublished changes</div><SiteView preview site={{ id: business.id, slug: business.slug, name: business.name, category: business.category, city: business.city, timeZone: business.timeZone, address: business.addressPublic ? business.address : null, content: value, offerings: offerings.filter(o => o.active).map(o => ({ ...o, configurations: o.configurations.filter(c => business.modes.includes(c.mode)) })) }}/></section></div>;
+  </section><section className="preview-panel" tabIndex={0} aria-label="Live website preview"><div className="preview-label">Live preview / unpublished changes</div><SiteView preview site={{ id: business.id, slug: business.slug, name: business.name, category: business.category, city: business.city, timeZone: business.timeZone, address: business.workerOnboardingVersion===2 ? null : business.addressPublic ? business.address : null, locationLabel:business.city+" "+business.zip,selfReported:publicDeclarations(business.declarations), content: value, offerings: offerings.filter(o => o.active).map(o => ({ ...o, configurations: o.configurations.filter(c => business.modes.includes(c.mode)) })) }}/></section></div>;
 }

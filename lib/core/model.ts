@@ -46,6 +46,9 @@ export interface WebsiteContent {
     theme: Theme;
 }
 export interface Business {
+    workerOnboardingVersion?:2;
+    workerName?:string;
+    declarations?:import("../domain/declarations").Declarations;
     id: string;
     ownerId: string;
     slug: string;

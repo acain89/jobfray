@@ -1,3 +1,4 @@
+import { declarations } from "../domain/declarations";
 import { servicePrice } from "../domain/service-catalog";
 import { recordedFee } from "../domain/fee-policy";
 import { onboardingRecord } from "../domain/onboarding";
@@ -11,6 +12,10 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
     if (table === "businesses") {
+        if(v.workerOnboardingVersion!==undefined&&v.workerOnboardingVersion!==2)throw new AppError("Invalid worker onboarding version",503);
+        if(v.workerName!==undefined)string(v.workerName,120);
+        if(v.declarations!==undefined)declarations(v.declarations);
+        if(v.workerOnboardingVersion===2&&(v.addressPublic!==false||v.status==="PUBLISHED"&&(!v.workerName||!v.declarations)))throw new AppError("Incomplete or unsafe worker publication",503);
         const fields = ["name", "slug", "category", "description", "email", "phone", "address", "addressPublic", "city", "zip", "latitude", "longitude", "timeZone", "modes", "directory"];
         profile(Object.fromEntries(fields.map(k => [k, v[k]])));
         if (v.discoveryPoint !== undefined) {

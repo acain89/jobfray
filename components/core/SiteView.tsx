@@ -13,6 +13,8 @@ export interface SiteData {
     name: string;
     category: string;
     city: string;
+    locationLabel?:string;
+    selfReported?:{licensed:boolean;insured:boolean};
     timeZone: string;
     address: string | null;
     content: WebsiteContent;
@@ -31,7 +33,8 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
 }) {
     const t = site.content.theme, style = { "--site-page": PAGE_COLORS[t.page], "--site-component": COMPONENT_COLORS[t.components], "--site-trim": TRIM_COLORS[t.trim], "--site-font": FONTS[t.letters], "--site-radius": t.button === "ROUND" ? "2rem" : t.button === "SQUARE" ? "0" : "0.6rem" } as CSSProperties;
     return <article className="business-site" style={style} aria-label={preview ? "Live website preview" : site.name}>
-    <header className="business-mast"><strong>{site.name}</strong><span>{site.city}</span></header>
+    <header className="business-mast"><strong>{site.name}</strong><span>{site.locationLabel??site.city}</span></header>
+    {(site.selfReported?.licensed||site.selfReported?.insured)&&<aside className="notice" aria-label="Self-reported credentials">{site.selfReported.licensed&&<p>Licensed - self-reported</p>}{site.selfReported.insured&&<p>Business liability insurance - self-reported</p>}<small>Reported by this business; not independently verified.</small></aside>}
     <section className="business-hero"><p className="eyebrow">{site.category} / {site.city}</p><h1>{site.content.headline || "Your business headline"}</h1><p className="lede">{site.content.description || "Describe what makes your business the right choice."}</p><a className="site-button" href={preview ? undefined : "#offerings"}>Explore offerings</a></section>
     <section id={preview ? undefined : "offerings"} className="business-section"><h2>What we offer</h2><div className="grid two">
       {site.offerings.map(o => <article className="business-card" key={o.id}>

@@ -2,12 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryRepository } from "../lib/core/repository";
 import { register, consumeAccountToken, login } from "../lib/core/security";
-import { readOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "../lib/core/onboarding";
-import { emptyOnboarding, onboardingDraft, onboardingRecord, setupConfiguration, setupHours, serveOptions } from "../lib/domain/onboarding";
+import { readOnboarding, upgradeOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "../lib/core/onboarding";
+import { emptyOnboarding, onboardingDraft, onboardingRecord, setupConfiguration, setupHours, serveOptions, legacyEmptyOnboarding, chooseServicePricing } from "../lib/domain/onboarding";
 import type { OnboardingDraft } from "../lib/domain/onboarding";
+import { DECLARATION_CHOICES } from "../lib/domain/declarations";
 import type { BusinessMode } from "../lib/core/model";
 import { MockGeocoder } from "../lib/core/providers";
-import { autosave, publish, workspace } from "../lib/core/business";
+import { autosave, publish, workspace, saveWorkerDetails, publishedSite } from "../lib/core/business";
 import { storedDocument } from "../lib/core/documents";
 
 const now = new Date("2026-11-27T12:00:00Z"), password = "Synthetic onboarding password 42!";
@@ -19,7 +20,7 @@ async function owner(repo = new MemoryRepository(), email = "setup@example.test"
   return { repo, token: auth.token, email };
 }
 function details(mode: BusinessMode = "SERVICE", slug = "setup-business"): OnboardingDraft {
-  const d = emptyOnboarding("start").draft;
+  const d = emptyOnboarding("start").draft; d.workerName="Synthetic worker";d.declarations={licensed:"NO",insured:"NOT_APPLICABLE"};
   d.profile = { name: "Synthetic workshop", slug, category: "Local work", description: "A synthetic business for isolated acceptance", email: "public@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", city: "Austin", zip: "78701", timeZone: "America/Chicago", addressPublic: false, directory: true };
   d.item = { ...d.item, mode, name: "First offering", description: "Synthetic offering description", amount: "12.34", priceKind: mode === "RENTAL" ? "HOURLY" : mode === "QUOTE" ? "VARIABLE" : "FIXED" };
   d.serving = mode === "RENTAL" ? ["DELIVERY", "PICKUP"] : ["VISIT", "TRAVEL"];
@@ -69,6 +70,7 @@ test("partial draft contract rejects unknown keys, unsupported methods and overs
   const d = details(); assert.deepEqual(onboardingDraft(d), d);
   for (const invalid of [{ ...d, serving: ["REMOTE"] }, { ...d, serving: ["SHIPPING"] }, { ...d, serving: ["VISIT", "VISIT"] }, { ...d, profile: { ...d.profile, description: "x".repeat(2001) } }, { ...d, businessId: "someone-else" }, { ...d, entry: "admin" }]) assert.throws(() => onboardingDraft(invalid));
   assert.throws(() => onboardingRecord({ ...emptyOnboarding(), completedAt: "invalid" }));
+  for(const key of ["__proto__","constructor","prototype"])assert.throws(()=>onboardingDraft({...d,additionalServices:[{key,item:d.item,serving:d.serving}]}));
 });
 for (const mode of ["SERVICE", "RENTAL", "QUOTE", "RESERVATION"] as const) test(`${mode} uses existing offering and fulfillment contracts`, async () => {
   const d = details(mode);
@@ -94,11 +96,11 @@ test("mobile base address stays private even if a client submits public=true", a
   await saveOnboarding(f.repo, f.token, { revision: 0, draft: d }, now);
   assert.equal((await prepareOnboarding(f.repo, f.token, 1, new MockGeocoder(), now)).business.addressPublic, false);
 });
-test("public visits address requires explicit opt-in", async () => {
+test("storefront operating address stays private in simplified onboarding", async () => {
   const f = await prepared(); assert.equal(f.business.addressPublic, false);
   const d = f.progress.draft; d.profile.addressPublic = true;
   await saveOnboarding(f.repo, f.token, { revision: f.progress.revision, draft: d }, now);
-  assert.equal((await prepareOnboarding(f.repo, f.token, f.progress.revision + 1, new MockGeocoder(), now)).business.addressPublic, true);
+  assert.equal((await prepareOnboarding(f.repo, f.token, f.progress.revision + 1, new MockGeocoder(), now)).business.addressPublic, false);
 });
 test("concurrent preparation cannot duplicate business, offering or resource", async () => {
   const f = await owner(); await saveOnboarding(f.repo, f.token, { revision: 0, draft: details() }, now);
@@ -144,4 +146,51 @@ test("legacy account documents remain valid without progress; malformed progress
   delete account.onboarding; assert.equal(storedDocument("accounts", account).onboarding, undefined);
   assert.throws(() => storedDocument("accounts", { ...account, onboarding: { version: 99 } }));
   await assert.rejects(saveOnboarding(f.repo, f.token, { revision: 0, draft: { ...emptyOnboarding().draft, step: 5 } }, now));
+});
+
+
+for(const licensed of DECLARATION_CHOICES)for(const insured of DECLARATION_CHOICES)test(`independent self-reported declarations: ${licensed}/${insured}`,async()=>{
+ const f=await owner(),d=details();d.declarations={licensed,insured};d.step=4;
+ const saved=await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);assert.equal(saved.declarationConfirmations?.licensed.confirmedAt,now.toISOString());
+ const prepared=await prepareOnboarding(f.repo,f.token,saved.revision,new MockGeocoder(),now);
+ assert.equal(prepared.business.declarations!.licensed.answer,licensed);assert.equal(prepared.business.declarations!.insured.answer,insured);
+ await publish(f.repo,f.token,prepared.business.id,now);const site=await publishedSite(f.repo,prepared.business.slug);assert.deepEqual(site!.selfReported,{licensed:licensed==="YES",insured:insured==="YES"});
+ const json=JSON.stringify(site);assert.ok(!json.includes(d.workerName!));assert.ok(!json.includes(d.profile.email));assert.ok(!json.includes(d.profile.phone));assert.ok(!json.includes(d.profile.address));assert.equal(site!.address,null);
+});
+for(const serving of [["TRAVEL"],["VISIT"],["TRAVEL","VISIT"]] as const)for(const price of ["FIXED","ESTIMATED","QUOTE_REQUIRED"] as const)test(`${serving.join("+")} ${price} retains service and private location contracts`,async()=>{
+ const f=await owner(),d=details();d.serving=[...serving];d.item.priceKind=price;d.item.maximumAmount="30.00";d.profile.addressPublic=true;
+ const extra={key:"second",item:{...d.item,name:"Second service"},serving:[...serving]};d.additionalServices=[extra];await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);
+ const prepared=await prepareOnboarding(f.repo,f.token,1,new MockGeocoder(),now);const items=await f.repo.transaction([],tx=>tx.find("offerings",{}));assert.equal(items.length,2);assert.ok(items.every(o=>o.resourceId===prepared.progress.resourceId));assert.equal(prepared.business.addressPublic,false);assert.ok(items.every(o=>o.configurations[0]!.price.kind===price));
+});
+test("declarations default unanswered, timestamps are server-owned and edits preserve the other declaration",async()=>{
+ assert.deepEqual(emptyOnboarding().draft.declarations,{licensed:null,insured:null});const f=await prepared();
+ const first=f.business.declarations!,later=new Date(now.getTime()+60000);const updated=await saveWorkerDetails(f.repo,f.token,f.business.id,{workerName:"Private updated name",licensed:"YES",insured:first.insured.answer},later);
+ assert.equal(updated.declarations.licensed.confirmedAt,later.toISOString());assert.deepEqual(updated.declarations.insured,first.insured);
+ for(const bad of [{workerName:"X",licensed:"YES",insured:"NO",confirmedAt:now.toISOString()},{workerName:"X",licensed:"YES",insured:"NO",verified:true},{workerName:"X",licensed:null,insured:"NO"}])await assert.rejects(saveWorkerDetails(f.repo,f.token,f.business.id,bad,later));
+ const other=await owner(f.repo,"other-declaration@example.test");await assert.rejects(saveWorkerDetails(f.repo,other.token,f.business.id,{workerName:"Intruder",licensed:"YES",insured:"YES"},later),/Forbidden|not found/i);
+ assert.deepEqual((await readOnboarding(f.repo,f.token,now)).business!.declarations,updated.declarations);
+ const patch=await saveWorkerDetails(f.repo,f.token,f.business.id,{insured:"YES"},new Date(later.getTime()+60000));assert.deepEqual(patch.declarations.licensed,updated.declarations.licensed);assert.equal(patch.declarations.insured.answer,"YES");
+});
+test("historical drafts are read unchanged and upgraded explicitly with original answers preserved",async()=>{
+ const f=await owner(),old=legacyEmptyOnboarding("grow");old.draft.item.mode="RENTAL";old.draft.item.priceKind="DAILY";old.draft.item.name="Historical item";old.draft.step=6;
+ await f.repo.transaction([],async tx=>{const a=(await tx.find("accounts",{email:f.email}))[0]!;a.onboarding=old;await tx.put("accounts",a);});
+ assert.deepEqual((await readOnboarding(f.repo,f.token,now)).progress,old);await assert.rejects(prepareOnboarding(f.repo,f.token,0,new MockGeocoder(),now),/simplified/);
+ const upgraded=await upgradeOnboarding(f.repo,f.token,0,now);
+ const explicit=chooseServicePricing({key:"primary",item:old.draft.item,serving:["DELIVERY","PICKUP"]},"FIXED");assert.equal(explicit.item.mode,"SERVICE");assert.deepEqual(explicit.serving,[]);assert.deepEqual(upgraded.legacyDraft,old.draft);assert.equal(upgraded.draft.item.mode,"RENTAL");assert.equal(upgraded.draft.flowVersion,2);await assert.rejects(saveOnboarding(f.repo,f.token,{revision:upgraded.revision,draft:old.draft},now),/downgraded/);
+});
+test("incomplete declarations and stale prepared answers cannot publish or complete onboarding",async()=>{
+ const f=await owner(),d=details();d.declarations={licensed:null,insured:"NO"};await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);await assert.rejects(prepareOnboarding(f.repo,f.token,1,new MockGeocoder(),now));assert.equal(await f.repo.transaction([],tx=>tx.count("businesses",{})),0);
+ const ready=await prepared();const changed={...ready.progress.draft,item:{...ready.progress.draft.item,amount:"99.00"}};await saveOnboarding(ready.repo,ready.token,{revision:ready.progress.revision,draft:changed},now);await assert.rejects(publish(ready.repo,ready.token,ready.business.id,now),/latest saved/);await assert.rejects(finishOnboarding(ready.repo,ready.token,now),/saved setup/);
+});
+test("exceptions, blocked time, per-service buffers and removed services preserve existing records",async()=>{
+ const f=await owner(),d=details();d.schedule.capacity="3";d.schedule.hours={weekly:{"1":[{start:600,end:900}],"2":[{start:660,end:1020}]},exceptions:{"2026-12-01":[]},blocked:[{start:"2026-11-30T16:00:00.000Z",end:"2026-11-30T17:00:00.000Z"}]};d.item.before="15";d.item.after="30";d.additionalServices=[{key:"extra",item:{...d.item,name:"Extra"},serving:["VISIT"]}];await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);const first=await prepareOnboarding(f.repo,f.token,1,new MockGeocoder(),now);
+ const resource=(await f.repo.transaction([],tx=>tx.get("resources",first.progress.resourceId!)))!;assert.deepEqual(resource.hours,d.schedule.hours);assert.equal(resource.capacity,3);
+ const next={...first.progress.draft,additionalServices:[]};await saveOnboarding(f.repo,f.token,{revision:first.progress.revision,draft:next},now);await prepareOnboarding(f.repo,f.token,first.progress.revision+1,new MockGeocoder(),now);const all=await f.repo.transaction([],tx=>tx.find("offerings",{}));assert.equal(all.length,2);assert.equal(all.filter(o=>o.active).length,1);assert.deepEqual((await f.repo.transaction([],tx=>tx.get("resources",resource.id)))!.hours,resource.hours);
+});
+
+
+test("large multi-service autosaves do not inherit the browser keepalive body ceiling",async()=>{
+ const {api}=await import("../components/core/api");const original=global.fetch;let last:boolean|undefined;
+ global.fetch=async(input,init)=>{if(String(input).includes("op=session"))return Response.json({available:true,sandbox:true,csrf:"synthetic-csrf"});last=init?.keepalive;return Response.json({revision:1});};
+ try{await api("onboarding-save",{draft:"synthetic"});assert.equal(last,true);await api("onboarding-save",{draft:"x".repeat(70000)});assert.equal(last,false);}finally{global.fetch=original;}
 });

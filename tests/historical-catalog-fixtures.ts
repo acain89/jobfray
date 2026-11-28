@@ -4,6 +4,7 @@ import { offering } from "../lib/core/validation";
 import type { Business } from "../lib/core/model";
 export interface HistoricalCatalogRepository extends Repository { acceptServiceCatalog?: () => Promise<void> }
 export async function seedHistoricalCatalog(repo: Repository, business: Business, modes: Business["modes"], input: unknown) {
+    delete business.workerOnboardingVersion;
     const row = offering(input, business.id, randomUUID());
     await repo.transaction([], async tx => { await tx.put("businesses", { ...business, modes }); await tx.put("offerings", row); });
     business.modes = modes;

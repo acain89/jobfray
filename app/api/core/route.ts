@@ -1,4 +1,5 @@
-import { readOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "@/lib/core/onboarding";
+import { saveWorkerDetails } from "@/lib/core/business";
+import { readOnboarding, upgradeOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "@/lib/core/onboarding";
 import { createRequestCapability } from "@/lib/core/request-capability";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { subscribePush, unsubscribePush } from "@/lib/core/push";
@@ -112,6 +113,8 @@ export async function POST(request: Request) {
             r.cookies.set(COOKIE, "", { httpOnly: true, secure: secure(), sameSite: "lax", path: "/", maxAge: 0 });
             return r;
         }
+        if (op === "onboarding-upgrade") return response(await upgradeOnboarding(app.repo,token,whole(v.revision,0,2147483647),now));
+        if (op === "save-worker-details") { const {businessId,...details}=v; return response(await saveWorkerDetails(app.repo,token,string(businessId,80),details,now)); }
         if (op === "onboarding-save") return response(await saveOnboarding(app.repo, token, data, now));
         if (op === "onboarding-prepare") return response(await prepareOnboarding(app.repo, token, whole(v.revision, 0, 2147483647), app.geocoder, now));
         if (op === "onboarding-complete") return response(await finishOnboarding(app.repo, token, now));

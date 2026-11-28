@@ -1,10 +1,12 @@
+import { preparationInput } from "../domain/onboarding";
+import { declarationChoice, declarations, confirmDeclarations, publicDeclarations } from "../domain/declarations";
 import { servicePrice } from "../domain/service-catalog";
 import { randomUUID } from "node:crypto";
 import type { Repository, Transaction } from "./repository";
 import type { Business, Offering, Resource } from "./model";
 import { EMPTY_CONTENT } from "./model";
 import { AppError, configuration, content, hours, offering, profile, string, whole, number } from "./validation";
-import { audit, ownerScope, session } from "./security";
+import { audit, hash, ownerScope, session } from "./security";
 import { record, keys } from "../domain/validation";
 import type { Geocoder, Point } from "./providers";
 import { distanceMiles } from "./providers";
@@ -26,7 +28,8 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
         if (duplicate && duplicate.id !== existing?.id)
             throw new AppError("That business slug is already in use", 409);
         if (data.modes.some(m => m !== "SERVICE" && !existing?.modes.includes(m))) throw new AppError("Only service businesses can be created; retired modes cannot be added");
-        const row: Business = existing ? { ...existing, ...data, revision: existing.revision + 1 } : { ...data, id: randomUUID(), ownerId: account.id, status: "DRAFT", revision: 1, draft: structuredClone(EMPTY_CONTENT), published: null, pushEnabled: false, suspensionReason: null };
+        if(!existing || existing.workerOnboardingVersion===2)data.addressPublic=false;
+        const row: Business = existing ? { ...existing, ...data, revision: existing.revision + 1 } : { ...data, workerOnboardingVersion:2, id: randomUUID(), ownerId: account.id, status: "DRAFT", revision: 1, draft: structuredClone(EMPTY_CONTENT), published: null, pushEnabled: false, suspensionReason: null };
         if (discoveryPoint)
             row.discoveryPoint = discoveryPoint;
         else if (existing?.zip !== data.zip)
@@ -136,8 +139,21 @@ export async function autosave(repo: Repository, token: string | undefined, busi
         return { revision: business.revision };
     });
 }
+export async function saveWorkerDetails(repo:Repository,token:string|undefined,businessId:string,input:unknown,now:Date) {
+ const v=record(input);keys(v,["workerName","licensed","insured"]);
+ return repo.transaction(["tenant:"+businessId],async tx=>{const scope=await ownerScope(tx,token,businessId,now),b=(await tx.get("businesses",businessId))!;
+ const name=string(v.workerName===undefined?b.workerName:v.workerName,120),licensed=declarationChoice(v.licensed===undefined?b.declarations?.licensed.answer:v.licensed),insured=declarationChoice(v.insured===undefined?b.declarations?.insured.answer:v.insured);
+ b.workerName=name;b.declarations=confirmDeclarations(licensed,insured,now,b.declarations);b.revision++;await tx.put("businesses",b);await audit(tx,b.id,"WORKER_DECLARATIONS_CONFIRMED",scope.accountId,now);return {workerName:b.workerName,declarations:b.declarations};});
+}
 export async function readiness(tx: Transaction, business: Business): Promise<string[]> {
     const errors: string[] = [];
+    if(business.workerOnboardingVersion===2){
+        if(!business.workerName?.trim())errors.push("Add your private worker name.");
+        try{declarations(business.declarations);}catch{errors.push("Confirm licensing and insurance separately before publishing.");}
+        const owner=await tx.get("accounts",business.ownerId),progress=owner?.onboarding;
+        if(progress?.businessId===business.id&&!progress.completedAt&&progress.preparedInputHash!==hash(preparationInput(progress.draft)))errors.push("Prepare the latest saved services and availability before publishing.");
+        if(business.addressPublic)errors.push("Your operating address must remain private.");
+    }
     if (!business.name || !business.category || !business.description || !business.phone || !business.email || !business.address || !business.zip)
         errors.push("Complete your business information and location.");
     if (!business.draft.headline || !business.draft.description)
@@ -197,7 +213,7 @@ export async function suspend(repo: Repository, token: string | undefined, busin
     });
 }
 export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: o.name, description: o.description, photos: o.photos, configurations: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)) }; }
-export function publicBusiness(b: Business, offerings: Offering[]) { return { id: b.id, slug: b.slug, name: b.name, category: b.category, city: b.city, timeZone: b.timeZone, address: b.addressPublic ? b.address : null, content: b.published!, offerings: offerings.filter(o => o.active).map(o => publicOffering(o, b)).filter(o => o.configurations.length) }; }
+export function publicBusiness(b: Business, offerings: Offering[]) { return { id: b.id, slug: b.slug, name: b.name, category: b.category, city: b.city, timeZone: b.timeZone, address: b.workerOnboardingVersion===2 ? null : b.addressPublic ? b.address : null, locationLabel:b.city+" "+b.zip, selfReported:publicDeclarations(b.declarations), content: b.published!, offerings: offerings.filter(o => o.active).map(o => publicOffering(o, b)).filter(o => o.configurations.length) }; }
 export async function publishedSite(repo: Repository, slug: string) {
     return repo.transaction([], async (tx) => {
         const b = (await tx.find("businesses", { slug, status: "PUBLISHED" }))[0];

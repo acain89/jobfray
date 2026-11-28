@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { workspace } from "@/lib/core/business";
 import type { Offering, Resource } from "@/lib/core/model";
 import { api, appSession, query, money } from "./api";
+import { WorkerDetails } from "./WorkerDetails";
 import { ProfileForm, ResourceForm, OfferingForm } from "./ManagementForms";
 import { PushControls } from "./PushControls";
 import { Onboarding } from "./Onboarding";
@@ -73,7 +74,7 @@ export function Dashboard() {
                         }}>Mark operationally closed / release future capacity</button>}</article>;
             })}</div>
       </section>
-      <section hidden={tab !== "Business"}><ProfileForm key={b.revision} business={b} onSaved={() => void load()}/></section>
+      <section hidden={tab !== "Business"}><ProfileForm key={b.revision} business={b} onSaved={() => void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></section>
       <section hidden={tab !== "Offerings"}><div className="section-heading"><h2>Your offerings</h2><button onClick={() => setEditing(null)}>New offering</button></div><div className="pills">{data.offerings.map(o => <button key={o.id} onClick={() => setEditing(o)}>{o.name}{o.active ? "" : " (inactive)"}</button>)}</div><OfferingForm key={editing?.id ?? "new"} business={b} resources={data.resources} offering={editing} onSaved={() => { setEditing(null); void load(); }}/></section>
       <section hidden={tab !== "Availability"}><div className="section-heading"><h2>Shared availability</h2><button onClick={() => setPool(null)}>New capacity pool</button></div><div className="pills">{data.resources.map(r => <button key={r.id} onClick={() => setPool(r)}>{r.name} / {r.capacity} units</button>)}</div><ResourceForm key={pool?.id ?? "new"} business={b} resource={pool} onSaved={() => { setPool(null); void load(); }}/></section>
       <section hidden={tab !== "Website content" && tab !== "Website design"}><Builder key={b.revision} business={b} offerings={data.offerings} design={tab === "Website design"}/></section>
