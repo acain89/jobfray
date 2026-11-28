@@ -80,7 +80,7 @@ export class MockPaymentAdapter implements PaymentAdapter {
     event(intent: PaymentIntent) { return this.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "mock_charge_" + intent.id, requestId: intent.requestId, amountCents: intent.amountCents, currency: "USD" }); }
 }
 export interface NotificationTransport {
-    send(item: Outbox): Promise<void>;
+    send(item: Outbox): Promise<void|{providerId:string}>;
 }
 export class MockNotificationTransport implements NotificationTransport {
     readonly delivered = new Map<string, Outbox>();

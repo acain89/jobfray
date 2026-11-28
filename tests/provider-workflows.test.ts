@@ -1,3 +1,4 @@
+import {attachFinancialFixture} from "./financial-provider-fixture";
 import { historicalQuoteCheckout } from "./historical-fee-fixtures";
 import { createRequestCapability } from "../lib/core/request-capability";
 import test from "node:test";
@@ -38,7 +39,7 @@ async function setup(mode: BusinessMode) {
         }
         return new Response(JSON.stringify(value));
     }, () => now.getTime());
-    const booking = new BookingService(f.repo, f.geo, adapter, key, "v1", {}, true), operations = new PaymentOperations(f.repo, adapter, booking);
+    const booking = new BookingService(f.repo, f.geo, adapter, key, "v1", {}, true), operations = new PaymentOperations(f.repo, attachFinancialFixture(adapter,f.repo), booking);
     const selection = input(f, mode);
     const storage: MediaStorage = { put: async (b, id) => ({ provider: "CLOUDINARY", publicId: "jobfray/" + b + "/" + id, version: 1 }), url: () => "", read: async () => Buffer.from("synthetic"), remove: async () => { } };
     if (mode === "QUOTE") {
@@ -116,11 +117,11 @@ test("Refund amount mismatch remains failed and auditable rather than falsely re
     assert.equal(row.amountCents, 1);
     assert.equal(row.providerStatus, "succeeded");
 });
-test("Signed dispute creates a deduplicated operator alert without changing booking finances", async () => {
+test("Signed dispute creates a deduplicated durable reconciliation job without changing booking finances before verification", async () => {
     const f = await setup("SERVICE"), payload = JSON.stringify({ id: "evt_dispute", type: "charge.dispute.created", livemode: false, data: { object: { id: "dp_synthetic" } } }), stamp = now.getTime() / 1000, signature = "t=" + stamp + ",v1=" + createHmac("sha256", webhook).update(stamp + "." + payload).digest("hex");
     await f.operations.receive(payload, signature, now);
     await f.operations.receive(payload, signature, now);
-    const alerts = await f.repo.transaction([], tx => tx.find("operations", { kind: "PAYMENT_ALERT", state: "FAILED" }));
+    const alerts = await f.repo.transaction([], tx => tx.find("operations", { kind: "FINANCIAL_EVENT", state: "PENDING" }));
     assert.equal(alerts.length, 1);
     assert.equal((await f.booking.confirmation(f.checkout.confirmationToken)).status, "PENDING_PAYMENT");
 });

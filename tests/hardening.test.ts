@@ -17,6 +17,8 @@ test("raw PostgreSQL serialization and deadlock SQLSTATEs retry; constraint erro
  assert.equal(isRetryableTransactionError(error("P2034")),true);
  for(const state of ["40001","40P01"])assert.equal(isRetryableTransactionError(error("P2010",state)),true);
  assert.equal(isRetryableTransactionError(error("P2010","23514")),false);
+ assert.equal(isRetryableTransactionError(new Prisma.PrismaClientKnownRequestError("synthetic",{code:"P2028",clientVersion:"5.22",meta:{error:"Unable to start a transaction in the given time."}})),true);
+ assert.equal(isRetryableTransactionError(new Prisma.PrismaClientKnownRequestError("synthetic",{code:"P2028",clientVersion:"5.22",meta:{error:"Transaction already closed: expired transaction"}})),false);
  assert.equal(isRetryableTransactionError(new Error("secret")),false);
 });
 test("bounded query keysets and range/set predicates preserve tenant isolation",async()=>{

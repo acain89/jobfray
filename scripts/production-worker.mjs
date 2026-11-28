@@ -1,7 +1,7 @@
 // Alternate scheduler client. Importing this module never runs a worker.
 import { pathToFileURL } from "node:url";
 export function workerMode(env) {
-    const mode = env.JOBFRAY_WORKER_MODE ?? "read_only";
+    const mode = env.JOBFRAY_WORKER_MODE;
     if (!["read_only", "nonfinancial", "financial"].includes(mode)) throw new Error("Invalid worker mode");
     if (mode !== "read_only" && ["JOBFRAY_PRODUCTION_PROVIDERS", "JOBFRAY_PROVIDER_OPERATIONS_ENABLED", "JOBFRAY_RELEASE_PROVIDERS_VERIFIED"].some(key => env[key] !== "1")) throw new Error("Provider worker transition is not authorized");
     if (mode === "financial" && ["JOBFRAY_DATABASE_ENABLED", "JOBFRAY_RELEASE_DB_VERIFIED"].some(key => env[key] !== "1")) throw new Error("Financial worker transition is not authorized");

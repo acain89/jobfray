@@ -1,3 +1,4 @@
+import {immutableFinancialOperation} from "../domain/financial-facts";
 import { reviewMutation } from "../domain/reviews";
 import { mkdir, readFile, writeFile, rename, rm, open, stat } from "node:fs/promises";
 import { resolve, join, relative, isAbsolute } from "node:path";
@@ -78,13 +79,13 @@ function transactionFor(state: State): Transaction {
             return rows.slice(0, limit).map(row => storedDocument(table, structuredClone(row)));
         },
         async put(table, row) {
-            if(table==="operations"&&state.operations[row.id])reviewMutation(state.operations[row.id],row);
+            if(table==="operations"&&state.operations[row.id]){reviewMutation(state.operations[row.id],row);immutableFinancialOperation(state.operations[row.id],row);}
             if ((table === "snapshots" || table === "events" || table === "audits") && state[table][row.id])
                 throw new AppError("Immutable record", 409);
             (state[table] as Record<string, Tables[typeof table]>)[row.id] = structuredClone(row);
         },
         async remove(table, id) {
-            if(table==="operations"&&["VERIFIED_REVIEW","REVIEW_REPORT"].includes(state.operations[id]?.kind??""))throw new AppError("Review evidence cannot be deleted",409);
+            if(table==="operations"&&["VERIFIED_REVIEW","REVIEW_REPORT","FINANCIAL_FACT","PAYMENT_ATTEMPT"].includes(state.operations[id]?.kind??""))throw new AppError("Review evidence cannot be deleted",409);
             if (["snapshots", "events", "audits", "requests", "refunds"].includes(table))
                 throw new AppError("Historical record cannot be deleted", 409);
             delete state[table][id];

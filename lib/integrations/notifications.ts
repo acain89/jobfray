@@ -1,3 +1,4 @@
+import { ProviderFailure } from "./provider-failure";
 import { randomUUID } from "node:crypto";
 import * as webpush from "web-push";
 import { networkTransport, type Transport } from "./http";
@@ -13,7 +14,7 @@ export class ProductionNotifications implements NotificationTransport {
         vapidPublic?: string;
         vapidPrivate?: string;
         vapidSubject?: string;
-    }, private transport: Transport = networkTransport) { }
+    }, private transport: Transport = networkTransport,private clock:()=>number=Date.now) { }
     async send(item: Outbox) {
         if (item.channel === "PUSH") {
             await this.push(item);
@@ -21,12 +22,12 @@ export class ProductionNotifications implements NotificationTransport {
         }
         if (item.channel !== "EMAIL")
             throw new AppError("Unsupported notification channel", 400);
-        const id = "notification:" + hash(item.key), now = new Date();
+        const id = "notification:" + hash(item.key), now = new Date(this.clock());
         const state = await this.repo.transaction([id], async (tx) => {
             const previous = await tx.get("operations", id);
             if (previous?.state === "DONE")
                 return "DONE";
-            if (previous && (Date.parse(String(previous.payload.startedAt)) + 86400000 < Date.now())) {
+            if (previous && (Date.parse(String(previous.payload.startedAt)) + 86400000 < this.clock())) {
                 await tx.put("operations", { ...previous, state: "FAILED" });
                 return "UNCERTAIN";
             }
@@ -36,19 +37,20 @@ export class ProductionNotifications implements NotificationTransport {
         if (state === "DONE")
             return;
         if (state === "UNCERTAIN")
-            throw new AppError("Uncertain notification requires operator reconciliation", 503);
-        await this.email.send(item);
-        await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE" }); });
+            throw new ProviderFailure("DELIVERY_UNCERTAIN",false);
+        let receipt:void|{providerId:string};
+        try{receipt=await this.email.send(item);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
+        await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE",payload:{...row.payload,...(receipt?{providerId:receipt.providerId}:{})} }); });
     }
     private async push(item: Outbox) {
         const { vapidPublic, vapidPrivate, vapidSubject } = this.config;
         if (!vapidPublic || !vapidPrivate || !vapidSubject)
-            return;
+            throw new ProviderFailure("PUSH_NOT_CONFIGURED",false);
         if (!item.businessId)
             throw new AppError("Push tenant required");
         const devices = await this.repo.transaction([], tx => tx.find("push", { businessId: item.businessId!, accountId: item.destination, active: true }, { limit: 100 }));
         for (const device of devices) {
-            const alive = await this.repo.transaction([], async (tx) => { const sessions = await tx.find("sessions", { accountId: device.accountId, tokenHash: device.sessionHash }); return sessions.some(s => Date.parse(s.expiresAt) > Date.now()); });
+            const alive = await this.repo.transaction([], async (tx) => { const sessions = await tx.find("sessions", { accountId: device.accountId, tokenHash: device.sessionHash }); return sessions.some(s => Date.parse(s.expiresAt) > this.clock()); });
             if (!alive) {
                 await this.repo.transaction(["push:" + device.id], tx => tx.put("push", { ...device, active: false }));
                 continue;
@@ -58,29 +60,32 @@ export class ProductionNotifications implements NotificationTransport {
                 const old = await tx.get("operations", key);
                 if (old?.state === "DONE")
                     return false;
-                if (old?.leaseUntil && Date.parse(old.leaseUntil) > Date.now())
+                if (old?.leaseUntil && Date.parse(old.leaseUntil) > this.clock())
                     throw new AppError("Push delivery already in progress", 503);
-                await tx.put("operations", { id: key, businessId: item.businessId, kind: "PUSH", state: "RUNNING", availableAt: new Date().toISOString(), attempts: (old?.attempts ?? 0) + 1, leaseToken, leaseUntil: new Date(Date.now() + 60000).toISOString(), payload: {} });
+                await tx.put("operations", { id: key, businessId: item.businessId, kind: "PUSH", state: "RUNNING", availableAt: new Date(this.clock()).toISOString(), attempts: (old?.attempts ?? 0) + 1, leaseToken, leaseUntil: new Date(this.clock() + 60000).toISOString(), payload: {} });
                 return true;
             });
             if (!claimed)
                 continue;
-            const details = await webpush.generateRequestDetails({ endpoint: pushEndpoint(device.endpoint), keys: device.keys }, JSON.stringify({ deliveryKey: hash(item.key), title: "New JobFray request", body: "Open your dashboard for details.", url: "/dashboard" }), { TTL: 60, vapidDetails: { subject: vapidSubject, publicKey: vapidPublic, privateKey: vapidPrivate } });
+            let details:ReturnType<typeof webpush.generateRequestDetails>;
+            try{details=webpush.generateRequestDetails({endpoint:pushEndpoint(device.endpoint),keys:device.keys},JSON.stringify({deliveryKey:hash(item.key),title:"JobFray dashboard update",body:"Open your dashboard for details.",url:"/dashboard"}),{TTL:60,vapidDetails:{subject:vapidSubject,publicKey:vapidPublic,privateKey:vapidPrivate}});}catch{await this.repo.transaction([key],async tx=>{const row=await tx.get("operations",key);if(row?.leaseToken===leaseToken)await tx.put("operations",{...row,state:"FAILED",leaseUntil:null,payload:{failure:"PUSH_CONFIGURATION_OR_SUBSCRIPTION_INVALID"}});});throw new ProviderFailure("PUSH_CONFIGURATION_OR_SUBSCRIPTION_INVALID",false);}
             const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000);
             try {
                 const response = await this.transport(device.endpoint, { method: details.method, headers: details.headers as Record<string, string>, body: details.body ? new Uint8Array(details.body) : null, signal: controller.signal, redirect: "error" });
                 if ([404, 410].includes(response.status)) {
                     await this.repo.transaction(["push:" + device.id], tx => tx.put("push", { ...device, active: false }));
+                    await this.repo.transaction([key],async tx=>{const row=await tx.get("operations",key);if(row?.leaseToken===leaseToken)await tx.put("operations",{...row,state:"DONE",leaseUntil:null,payload:{invalidDestination:true}});});
                     continue;
                 }
                 if (!response.ok)
-                    throw new AppError("Push temporarily unavailable", 503);
+                    throw new ProviderFailure("PUSH_REJECTED",response.status===429||response.status>=500);
                 await this.repo.transaction([key], async (tx) => {
                     const current = await tx.get("operations", key);
                     if (current?.leaseToken === leaseToken)
                         await tx.put("operations", { ...current, state: "DONE", leaseUntil: null });
                 });
             }
+            catch(error){await this.repo.transaction([key],async tx=>{const row=await tx.get("operations",key);if(row?.leaseToken===leaseToken&&row.state==="RUNNING")await tx.put("operations",{...row,state:error instanceof ProviderFailure&&!error.retryable?"FAILED":"PENDING",leaseUntil:null,payload:{failure:error instanceof ProviderFailure?error.code:"PUSH_TRANSIENT"}});});throw error;}
             finally {
                 clearTimeout(timer);
             }

@@ -1,3 +1,5 @@
+import {hash} from "../lib/core/security";
+import {RefundFixtureAdapter} from "./financial-provider-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -18,7 +20,7 @@ async function refundFixture() {
     const row = (await f.repo.transaction([], tx => tx.find("refunds", { requestId: checkout.requestId })))[0]!;
     return { ...f, checkout, row };
 }
-const adapter = (methods: Partial<StripeAdapter>) => methods as StripeAdapter;
+const adapter = (methods: Partial<StripeAdapter>) => new RefundFixtureAdapter(methods);
 
 test("concurrent refund workers claim one lease, preserve stable key and poll the saved refund rather than recreate it", async () => {
     const f = await refundFixture(); let creates = 0, reads = 0, unblock!: () => void, began!: () => void;
@@ -59,7 +61,7 @@ test("refund lease fencing ignores a stale provider result and crash recovery re
     const ops = new PaymentOperations(f.repo, adapter({ refund: async (_id, key) => { keys.push(key); if (!stolen) { stolen = true; await f.repo.transaction([], async tx => { const o = (await tx.get("operations", "refund-operation:" + f.row.id))!; await tx.put("operations", { ...o, leaseToken: "new-owner" }); }); } return { id: "re_same", state: "succeeded", amountCents: 300 }; } }), f.service);
     await ops.run(at); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.providerId, undefined);
     await ops.run(new Date(at.getTime() + 61000));
-    assert.equal(keys.length, 2); assert.equal(keys[0], keys[1]); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.state, "REFUNDED");
+    assert.equal(keys.length, 1); assert.equal(keys[0], "jf-refund:"+hash(f.row.id)); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.providerId,"re_same");assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.state, "REFUNDED");
 });
 
 test("duplicate refund rows cannot issue separate provider refunds for one payment", async () => {

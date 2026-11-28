@@ -2,7 +2,7 @@
 export function providerConfiguration(env: Readonly<Record<string, string | undefined>> = process.env) {
     const required = (name: string) => {
         const v = env[name];
-        if (!v || v.includes("PLACEHOLDER") || /[\r\n]/.test(v))
+        if (!v || v.trim()!==v || v.includes("PLACEHOLDER") || /[\r\n]/.test(v))
             throw new Error("Missing or invalid " + name);
         return v;
     };

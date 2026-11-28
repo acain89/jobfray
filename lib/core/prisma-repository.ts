@@ -133,7 +133,7 @@ export class PrismaRepository implements Repository {
                         },
                     };
                     return fn(tx);
-                }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+                }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
             }
             catch (error) {
                 if (isRetryableTransactionError(error) && attempt < 7) {
@@ -151,5 +151,5 @@ export class PrismaRepository implements Repository {
 export function isRetryableTransactionError(error: unknown): boolean {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError))
         return false;
-    return error.code === "P2034" || error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code));
+    return error.code === "P2034" || error.code === "P2028" && typeof error.meta?.error==="string" && /^Unable to start a transaction in the given time\.?$/.test(error.meta.error) || error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code));
 }

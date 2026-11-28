@@ -1,3 +1,5 @@
+import {financialFacts,financialTotals} from "../domain/financial-facts";
+import { ProviderFailure } from "../integrations/provider-failure";
 import { eligibleSlots } from "./availability";
 import { APPOINTMENT_DISCLOSURE_VERSION } from "./model";
 import { appointmentCapacity } from "./appointment-capacity";
@@ -345,14 +347,18 @@ export class BookingService {
                 throw new AppError("Confirmation not found", 404);
             const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId: request.id }))[0]!;
             const refunds = await tx.find("refunds", { businessId: request.businessId, requestId: request.id });
-            const refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
+            let refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
                 : refunds.some(r => r.state === "REQUIRED" || r.state === "PROCESSING") ? "PENDING" as const
                 : refunds.some(r => r.state === "REFUNDED") ? "REFUNDED" as const : null;
+            const financialRow=request.settledPaymentId?await tx.get("operations","financial:"+hash(request.settledPaymentId)):null;
+            const totals=financialRow?financialTotals(financialFacts(financialRow.payload.facts)):null;
+            if(totals&&totals.refundedCents===snapshot.platformFeeCents)refundState="REFUNDED";
+            const financialSummary=totals?{refundedCents:totals.refundedCents,pendingRefundCents:totals.pendingRefundCents,refundStatus:totals.refundStatus,underReview:totals.refundRestricted}:null;
             const business=await tx.get("businesses",request.businessId),bookingHref=business?"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE":null;
             if (!request.confirmedAt)
-                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState };
+                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary };
             const appointment=await appointmentView(tx,request);
-            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState, appointment, request:{...request,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
+            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary, appointment, request:{...request,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
         });
     }
     async reconcile(now: Date, limit = 100) {
@@ -410,17 +416,18 @@ export async function deliverNotifications(repo: Repository, transport: import("
             return false; await tx.put("outbox", { ...current, leaseUntil: new Date(now.getTime() + performance.now() - began + 60000).toISOString() }); return true; });
         if (!owned)
             continue;
-        let sent = false;
+        let sent = false,permanent=false,code="TRANSIENT_DELIVERY";
         try {
             await transport.send(row);
             sent = true;
         }
-        catch { /* no payloads or private data in logs */ }
+        catch(error) { if(error instanceof ProviderFailure){permanent=!error.retryable;code=error.code;} /* no private data in logs */ }
         await repo.transaction(["outbox:" + row.id], async (tx) => {
             const current = await tx.get("outbox", row.id);
             if (!current || current.state === "SENT" || current.leaseToken !== row.leaseToken)
                 return;
-            await tx.put("outbox", { ...current, state: sent ? "SENT" : "PENDING", attempts: current.attempts + 1, leaseUntil: null, availableAt: new Date(now.getTime() + Math.min(3600000, 30000 * 2 ** Math.min(current.attempts, 7))).toISOString() });
+            const terminal=!sent&&(permanent||current.attempts+1>=8);
+            await tx.put("outbox", { ...current, state: sent ? "SENT" : terminal?"FAILED":"PENDING", ...(terminal?{failureCode:code,failedAt:now.toISOString(),retryable:!permanent}:{}), attempts: current.attempts + 1, leaseUntil: null, availableAt: new Date(now.getTime() + Math.min(3600000, 30000 * 2 ** Math.min(current.attempts, 7))).toISOString() });
         });
     }
     return batch.length;

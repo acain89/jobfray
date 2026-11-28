@@ -1,3 +1,4 @@
+import {financialReport,operationalIssues,retryOperational,retentionPlan} from "@/lib/core/operational-admin";
 import { Reviews } from "@/lib/core/reviews";
 import { workerJobs } from "@/lib/core/worker-dashboard";
 import { Appointments } from "@/lib/core/appointments";
@@ -70,6 +71,9 @@ export async function GET(request: Request) {
         if(op==="worker-jobs"){const p=new URL(request.url).searchParams;return response(await workerJobs(app.repo,token,string(p.get("businessId"),80),{view:p.get("view")==="history"?"history":"upcoming",text:p.get("text")??"",service:p.get("service")??"",status:p.get("status")??"",from:p.get("from")??"",to:p.get("to")??"",...(p.get("after")?{after:p.get("after")!}:{})},new Date()));}
         if(op==="review-access"){if(!app.sandbox)await rateLimit(app.repo,"review-edge:"+trustedPrincipal(request),60,new Date(),1);return response(await new Reviews(app.repo).access(jar.get(CONFIRMATION)?.value??"",string(new URL(request.url).searchParams.get("requestId"),80),new Date()));}
         if(op==="worker-reviews"||op==="admin-reviews"){const p=new URL(request.url).searchParams;return response(await new Reviews(app.repo).list(token,op==="worker-reviews"?string(p.get("businessId"),80):undefined,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),p.get("after")??undefined,p.get("reviewId")??undefined,p.get("reportAfter")??undefined));}
+        if(op==="admin-financial"){const p=new URL(request.url).searchParams;return response(await financialReport(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),{from:p.get("from")??"",to:p.get("to")??"",...(p.get("after")?{after:p.get("after")!}:{})},new Date()));}
+        if(op==="admin-issues")return response(await operationalIssues(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined,new URL(request.url).searchParams.get("notificationAfter")??undefined,new URL(request.url).searchParams.get("abuseAfter")??undefined));
+        if(op==="admin-retention-preview")return response(await retentionPlan(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),Number(new URL(request.url).searchParams.get("days")),new Date()));
         if(op==="worker-workspace")return response(await workspace(app.repo,token,new Date(),undefined,false));
         if (op === "workspace")
             return response(await workspace(app.repo, token, new Date(), new URL(request.url).searchParams.get("after") ?? undefined));
@@ -107,6 +111,7 @@ export async function POST(request: Request) {
             return response(await unsubscribePush(app.repo, token, now));
         // Do not trust forwarded IP. Global + normalized subject limits supplement provider edge limits.
         await rateLimit(app.repo, "http:" + op + ":" + hash(token ?? cookieValue(request, "__Host-jf_csrf") ?? cookieValue(request, "jf_csrf") ?? "anonymous"), 200, now, 1);
+        if(op==="admin-retry-operation")return response(await retryOperational(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.id,100),string(v.kind,30),string(v.evidence,500),now));
         if (op === "register")
             return response(await register(app.repo, data, now));
         if (op === "login") {

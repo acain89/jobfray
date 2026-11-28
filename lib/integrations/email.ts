@@ -1,3 +1,4 @@
+import {ProviderFailure} from "./provider-failure";
 import type { NotificationTransport } from "../core/providers";
 import type { Outbox } from "../core/model";
 import { AppError, email as validateEmail } from "../core/validation";
@@ -9,11 +10,11 @@ export class ResendAdapter implements NotificationTransport {
     async send(item: Outbox) {
         if (item.channel !== "EMAIL")
             throw new AppError("Email channel required");
-        validateEmail(item.destination);
+        try{validateEmail(item.destination);}catch{throw new ProviderFailure("INVALID_EMAIL_DESTINATION",false);}
         const accountLink = item.kind === "QUOTE_BOOKING_CONFIRMED" ? "/confirmation#access=" : item.kind === "FREE_QUOTE_RESPONSE" ? "/quote#access=" : item.kind === "VERIFY_EMAIL" ? "/verify-email#token=" : item.kind === "RESET_PASSWORD" ? "/reset-password#token=" : null;
         const title = item.kind.startsWith("APPOINTMENT_CHANGED") ? "Your JobFray appointment was updated" : item.kind === "QUOTE_BOOKING_CONFIRMED" ? "Your JobFray appointment is confirmed" : item.kind === "FREE_QUOTE_RESPONSE" ? "Your free JobFray quote is ready" : item.kind === "FREE_QUOTE_SUBMITTED" ? "New free JobFray quote request" : item.kind === "VERIFY_EMAIL" ? "Verify your JobFray email" : item.kind === "RESET_PASSWORD" ? "Reset your JobFray password" : item.kind === "SECURITY" ? "JobFray account security" : "New confirmed JobFray request";
         const content = accountLink ? "Open this secure link: " + this.origin + accountLink + encodeURIComponent(item.body) : item.body + (item.kind==="APPOINTMENT_CHANGED_CUSTOMER"?"":"\n" + this.origin + "/dashboard");
         const result = object(await request(this.transport, "https://api.resend.com/emails", { method: "POST", headers: { Authorization: "Bearer " + this.key, "Content-Type": "application/json", "Idempotency-Key": item.key }, body: JSON.stringify({ from: this.sender, to: [item.destination], subject: title, text: content, html: "<h1>" + escape(title) + "</h1><p>" + escape(content).replace(/\n/g, "<br>") + "</p>"+(accountLink?'<p><a href="'+escape(this.origin+accountLink+encodeURIComponent(item.body))+'">'+(item.kind==="FREE_QUOTE_RESPONSE"?"View your protected quote":item.kind==="QUOTE_BOOKING_CONFIRMED"?"View your protected booking":"Open secure account link")+'</a></p>':'') }) }));
-        text(result.id);
+        return {providerId:text(result.id)};
     }
 }

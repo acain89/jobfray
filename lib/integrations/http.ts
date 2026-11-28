@@ -1,3 +1,4 @@
+import { ProviderFailure } from "./provider-failure";
 import { AppError } from "../core/validation";
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
 export const networkTransport: Transport = async (url, init) => {
@@ -10,7 +11,7 @@ export async function request(transport: Transport, url: string, init: RequestIn
     try {
         const response = await transport(url, { ...init, signal: controller.signal, redirect: "error" });
         if (!response.ok)
-            throw new AppError(response.status === 429 || response.status >= 500 ? "Provider temporarily unavailable" : "Provider rejected operation", response.status === 429 || response.status >= 500 ? 503 : 502);
+            throw new ProviderFailure(response.status === 429 || response.status >= 500 ? "PROVIDER_TRANSIENT" : [401,403].includes(response.status)?"PROVIDER_AUTHORIZATION":[400,422].includes(response.status)?"PROVIDER_INVALID_REQUEST":"PROVIDER_REJECTED",response.status === 429 || response.status >= 500);
         const reader = response.body?.getReader();
         let size = 0;
         const chunks: Uint8Array[] = [];

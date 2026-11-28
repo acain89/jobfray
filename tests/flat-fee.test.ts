@@ -1,3 +1,4 @@
+import {attachFinancialFixture} from "./financial-provider-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, input, now } from "./provider-fixtures";
@@ -76,7 +77,7 @@ for (const subtotal of [0, 3001, 7501, 15100]) test(`historical v2 fee/refund re
         if (url.endsWith("/account")) return Response.json({ id: "acct_synthetic" });
         assert.ok(url.endsWith("/refunds")); calls++; return Response.json({ id: "re_historical_" + subtotal, payment_intent: refund.paymentId, currency: "usd", amount: expected, status: "succeeded" });
     });
-    const operations = new PaymentOperations(legacy, stripe, service, admins); await operations.run(now); await operations.run(now);
+    const operations = new PaymentOperations(legacy, attachFinancialFixture(stripe,legacy), service, admins); await operations.run(now); await operations.run(now);
     assert.equal(calls, 1); assert.equal((await legacy.transaction([], tx => tx.get("refunds", refund.id)))?.amountCents, expected);
     const receipt = await service.confirmation(r.confirmationToken); assert.equal(receipt.refundState, "REFUNDED"); assert.deepEqual(receipt.snapshot, before);
     assert.equal(await legacy.transaction([], tx => tx.count("events", { requestId: r.requestId })), 1);

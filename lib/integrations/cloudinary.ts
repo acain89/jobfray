@@ -66,3 +66,5 @@ export class CloudinaryAdapter implements MediaStorage {
     async remove(asset: Asset) { this.validate(asset); const result = object(await request(this.transport, "https://api.cloudinary.com/v1_1/" + this.cloud + "/image/destroy", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(this.params({ public_id: asset.publicId, type: "authenticated", invalidate: "true", timestamp: String(Math.floor(this.clock() / 1000)) })).toString() })); if (!["ok", "not found"].includes(text(result.result)))
         throw new AppError("Image deletion not acknowledged", 503); }
 }
+
+export function storedAsset(value:unknown):Asset{const v=object(value);if(v.provider!=="CLOUDINARY"||typeof v.publicId!=="string"||!/^jobfray\/[a-zA-Z0-9-]+\/[a-zA-Z0-9-]+$/.test(v.publicId)||typeof v.version!=="number"||!Number.isSafeInteger(v.version)||v.version<0)throw new AppError("Invalid stored tenant asset",400);return {provider:"CLOUDINARY",publicId:v.publicId,version:v.version};}

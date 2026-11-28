@@ -1,3 +1,4 @@
+import {RefundFixtureAdapter} from "./financial-provider-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -76,7 +77,7 @@ test("re-registration supersedes recovery tokens and recovery revokes sessions a
     await assert.rejects(consumeAccountToken(repo, old.token, "VERIFY_EMAIL", null, now));
     await login(repo, address, firstPassword, now);
 });
-const adapter = (methods: Partial<StripeAdapter>) => methods as StripeAdapter;
+const adapter = (methods: Partial<StripeAdapter>) => new RefundFixtureAdapter(methods);
 async function settled() {
     const f = await fixture(), checkout = await f.service.checkout(input(f), f.capability, "stabilization", now, "synthetic-browser-capability-binding");
     await paid(f, checkout); return { ...f, checkout };
@@ -144,7 +145,7 @@ test("confirmation abuse is principal-isolated and does not persist access token
 test("Node scheduler sends financial mode with Checkout off, rejects unsupported modes and never silently downgrades", async () => {
     const gates = { JOBFRAY_PRODUCTION_PROVIDERS: "1", JOBFRAY_PROVIDER_OPERATIONS_ENABLED: "1", JOBFRAY_RELEASE_PROVIDERS_VERIFIED: "1", JOBFRAY_DATABASE_ENABLED: "1", JOBFRAY_RELEASE_DB_VERIFIED: "1", JOBFRAY_CHECKOUT_ENABLED: "0" };
     const env = { ...gates, JOBFRAY_WORKER_MODE: "financial", JOBFRAY_PUBLIC_ORIGIN: "https://jobfray.com", JOBFRAY_BASE_HOST: "jobfray.com", JOBFRAY_WORKER_KEY: "synthetic-worker-key-".repeat(3) };
-    assert.equal(workerMode(env), "financial"); assert.equal(workerMode({}), "read_only");
+    assert.equal(workerMode(env), "financial"); assert.throws(()=>workerMode({}),/Invalid worker mode/);assert.equal(workerMode({JOBFRAY_WORKER_MODE:"read_only"}),"read_only");
     for (const mode of ["full", "", "typo"]) assert.throws(() => workerMode({ ...env, JOBFRAY_WORKER_MODE: mode }), /Invalid/);
     assert.throws(() => workerMode({ ...env, JOBFRAY_RELEASE_DB_VERIFIED: "0" }), /not authorized/);
     let calls = 0;

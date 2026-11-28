@@ -66,7 +66,7 @@ export async function operatorRequest(request, env) {
     return ['GET', 'HEAD'].includes(request.method) || request.method === 'POST' && ['/api/acceptance', '/api/worker', '/api/stripe/webhook', '/__jobfray/scheduler-check'].includes(url.pathname);
 }
 export function createWorker(originFetch = fetch) {
-    const scheduledMode = env => { const mode = env.SCHEDULER_MODE ?? 'read_only'; if (!['read_only', 'nonfinancial', 'financial'].includes(mode)) throw new Error('Invalid scheduler mode'); return mode; };
+    const scheduledMode = env => { const mode = env.SCHEDULER_MODE; if (!['read_only', 'nonfinancial', 'financial'].includes(mode)) throw new Error('Invalid scheduler mode'); return mode; };
     const runScheduler = async (env, scheduledAt) => {
         if (env.SCHEDULER_ENABLED !== '1' || !env.JOBFRAY_EDGE_SECRET || !env.JOBFRAY_WORKER_KEY) return { executed: false, reason: 'disabled' };
         const request = new Request('https://jobfray.com/api/worker', { method: 'POST', redirect: 'manual', headers: { Authorization: 'Bearer ' + env.JOBFRAY_WORKER_KEY, 'x-jf-edge-secret': env.JOBFRAY_EDGE_SECRET, 'x-jf-client-ip': '192.0.2.1', 'x-forwarded-proto': 'https', 'x-jobfray-worker-mode': scheduledMode(env), ...(Number.isSafeInteger(scheduledAt) ? { 'x-jobfray-scheduled-at': String(scheduledAt) } : {}) } });

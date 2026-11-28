@@ -1,3 +1,4 @@
+import {financialFacts} from "../domain/financial-facts";
 import { verifiedReview,reviewReport } from "../domain/reviews";
 import { appointmentDocument } from "../domain/appointments";
 import { freeQuote,acceptedQuote } from "../domain/quotes";
@@ -14,6 +15,8 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="operations"&&(v.kind==="FINANCIAL_FACT"||v.kind==="FINANCIAL_STATE")){const p=record(v.payload);financialFacts(p.facts);if(!v.businessId||v.state!=="DONE")throw new AppError("Invalid financial scope",503);}
+    if(table==="outbox"){if(!["PENDING","SENDING","SENT","FAILED"].includes(String(v.state)))throw new AppError("Invalid delivery state",503);if(v.failureCode!==undefined)string(v.failureCode,80);}
     if(table==="operations"&&v.kind==="REVIEW_REPORT"){reviewReport(v.payload);if(!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid report scope",503);}
     if(table==="operations"&&v.kind==="VERIFIED_REVIEW"){const r=verifiedReview(v.payload);if(v.id!=="review:"+r.requestId||!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid review scope",503);}
     if(table==="operations"&&v.kind==="APPOINTMENT"){const a=appointmentDocument(v.payload);if(v.businessId!==a.businessId||v.id!=="appointment:"+a.requestId||v.state!=="DONE")throw new AppError("Invalid appointment scope",503);}

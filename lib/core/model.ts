@@ -234,7 +234,11 @@ export interface Outbox {
     kind: string;
     body: string;
     key: string;
-    state: "PENDING" | "SENDING" | "SENT";
+    state: "PENDING" | "SENDING" | "SENT" | "FAILED";
+    failureCode?: string;
+    failedAt?: string;
+    retryable?: boolean;
+    manualRetries?: number;
     attempts: number;
     availableAt: string;
     leaseUntil: string | null;
