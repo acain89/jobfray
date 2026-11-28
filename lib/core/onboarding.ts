@@ -1,13 +1,13 @@
 import type { Repository } from "./repository";
 import { session } from "./security";
-import { saveProfile, saveResource, saveOffering, autosave, readiness } from "./business";
+import { saveProfile, saveResource, saveOffering, autosave, readiness, businessOfferings } from "./business";
 import { AppError, profile, string, whole } from "./validation";
 import { record, keys } from "../domain/validation";
 import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours } from "../domain/onboarding";
 import type { OnboardingRecord } from "../domain/onboarding";
 import type { Geocoder } from "./providers";
 export async function readOnboarding(repo:Repository, token:string|undefined, now:Date) {
- return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;return {progress:account.onboarding??emptyOnboarding(),business,offerings:business?await tx.find("offerings",{businessId:business.id}):[]};});
+ return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;return {progress:account.onboarding??emptyOnboarding(),business,offerings:business?await businessOfferings(tx,business.id):[]};});
 }
 export async function saveOnboarding(repo:Repository,token:string|undefined,input:unknown,now:Date) {
  const v=record(input);keys(v,["revision","draft"]);const revision=whole(v.revision,0,2147483647),draft=onboardingDraft(v.draft);

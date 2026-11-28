@@ -1,3 +1,4 @@
+import { servicePriceLabel } from "@/lib/domain/service-catalog";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 import type { CSSProperties } from "react";
 import Link from "next/link";
@@ -36,8 +37,8 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
       {site.offerings.map(o => <article className="business-card" key={o.id}>
         {o.photos[0] && <img className="offering-image" src={"/media/" + o.photos[0]} alt={o.name} width={640} height={400}/>}
         <div className="pills">{o.configurations.map(c => <span key={c.mode}>{c.mode}</span>)}</div><h3>{o.name}</h3><p>{o.description}</p>
-        {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
-          {!preview && <Link className="site-button" href={`${platformOrigin}/request/${site.slug}/${o.id}?mode=${c.mode}`}>{c.mode === "QUOTE" ? "Request a quote" : c.mode === "RENTAL" ? "Choose rental dates" : c.mode === "RESERVATION" ? "Make a reservation" : "Book a service"}</Link>}
+        {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED" ? servicePriceLabel(c.price) : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
+          {!preview && <Link className="site-button" href={`${platformOrigin}/request/${site.slug}/${o.id}?mode=${c.mode}`}>{c.price.kind === "QUOTE_REQUIRED" || c.mode === "QUOTE" ? "Quote requests temporarily unavailable" : c.mode === "RENTAL" ? "Choose rental dates" : c.mode === "RESERVATION" ? "Make a reservation" : "Book a service"}</Link>}
         </div>)}
       </article>)}
     </div></section>

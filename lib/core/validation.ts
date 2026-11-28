@@ -1,3 +1,4 @@
+import { servicePrice } from "../domain/service-catalog";
 import { businessMode, fulfillment, integer, keys, parseBusinessModes, parseFulfillments, record } from "../domain/validation";
 import type { Business, Hours, ModeConfig, Offering, Price, Selection, WebsiteContent } from "./model";
 export class AppError extends Error {
@@ -88,6 +89,7 @@ export function hours(input: unknown): Hours {
 }
 function price(input: unknown): Price {
     const v = record(input);
+    if (v.kind === "ESTIMATED" || v.kind === "QUOTE_REQUIRED") return servicePrice(v);
     if (v.kind === "VARIABLE") {
         keys(v, ["kind"]);
         return { kind: "VARIABLE" };
@@ -98,13 +100,13 @@ function price(input: unknown): Price {
     const cents = integer(v.cents);
     if (v.kind === "FREE" && cents !== 0)
         throw new AppError("Free pricing must be zero");
-    return { kind: v.kind as Exclude<Price["kind"], "VARIABLE">, cents };
+    return { kind: v.kind as Exclude<Price["kind"], "VARIABLE" | "ESTIMATED" | "QUOTE_REQUIRED">, cents };
 }
 export function configuration(input: unknown): ModeConfig {
     const v = record(input), mode = businessMode(v.mode), p = price(v.price);
     const base = { mode, price: p, fulfillments: [...parseFulfillments(v.fulfillments)], radiusMiles: number(v.radiusMiles, 0, 500) };
     const common = ["mode", "price", "fulfillments", "radiusMiles"];
-    const allowed = mode === "RENTAL" ? ["HOURLY", "DAILY"] : mode === "SERVICE" ? ["FIXED", "STARTING", "VARIABLE"] : mode === "RESERVATION" ? ["FIXED", "PER_PERSON", "PER_NIGHT", "FREE"] : ["VARIABLE"];
+    const allowed = mode === "RENTAL" ? ["HOURLY", "DAILY"] : mode === "SERVICE" ? ["FIXED", "ESTIMATED", "QUOTE_REQUIRED", "STARTING", "VARIABLE"] : mode === "RESERVATION" ? ["FIXED", "PER_PERSON", "PER_NIGHT", "FREE"] : ["VARIABLE"];
     if (!allowed.includes(p.kind))
         throw new AppError("Price type is not applicable to this mode");
     if (base.fulfillments.includes("MOBILE") && base.radiusMiles <= 0)
@@ -132,13 +134,18 @@ export function configuration(input: unknown): ModeConfig {
 }
 export function offering(input: unknown, businessId: string, id: string): Offering {
     const v = record(input);
-    keys(v, ["name", "description", "photos", "active", "resourceId", "configurations"]);
+    keys(v, ["name", "description", "photos", "active", "resourceId", "configurations", "catalogVersion"]);
     const configurations = list(v.configurations, 4).map(configuration);
     if (!configurations.length || new Set(configurations.map(c => c.mode)).size !== configurations.length)
         throw new AppError("Select unique offering modes");
     if (configurations.some(c => c.mode !== "QUOTE") && typeof v.resourceId !== "string")
         throw new AppError("Scheduled offerings need a shared capacity pool");
-    return { id, businessId, name: string(v.name, 120), description: string(v.description, 2000), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
+    if (v.catalogVersion !== undefined && v.catalogVersion !== 2) throw new AppError("Invalid service catalog version");
+    if (v.catalogVersion === 2) {
+        if (configurations.length !== 1 || configurations[0]?.mode !== "SERVICE") throw new AppError("New offerings must be services");
+        servicePrice(configurations[0].price);
+    }
+    return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120), description: string(v.description, 2000), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
 }
 export function profile(input: unknown): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);

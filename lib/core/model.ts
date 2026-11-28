@@ -1,3 +1,4 @@
+import type { ServicePrice } from "../domain/service-catalog";
 import type { OnboardingRecord } from "../domain/onboarding";
 import type { BusinessMode, Fulfillment, CheckoutSnapshot } from "../domain/types";
 export type { BusinessMode, Fulfillment };
@@ -92,7 +93,7 @@ export interface Resource {
     capacity: number;
     hours: Hours;
 }
-export type Price = {
+export type Price = ServicePrice | {
     kind: "VARIABLE";
 } | {
     kind: "FIXED" | "STARTING" | "PER_PERSON" | "PER_NIGHT" | "HOURLY" | "DAILY" | "FREE";
@@ -127,6 +128,7 @@ export type ModeConfig = ConfigBase & ({
     arrivalInstructions: string;
 });
 export interface Offering {
+    catalogVersion?: 2;
     id: string;
     businessId: string;
     name: string;

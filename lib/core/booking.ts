@@ -1,3 +1,4 @@
+import { servicePrice as parseServicePrice, servicePriceLabel } from "../domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "../domain/fee-policy";
 import { refundAuthorizationAction } from "./refund-authorization";
 import { requestCapability } from "./request-capability";
@@ -26,18 +27,21 @@ function capacity(existing: Allocation[], candidate: Allocation, limit: number, 
 }
 function selectionPrice(s: Selection, config: import("./model").ModeConfig, timing: ReturnType<typeof checkSchedule> | null) {
     let subtotal: number | null = null, priceLabel = "Variable price - arrange the underlying price directly with the business";
+    if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
+    if (config.price.kind === "ESTIMATED") return { subtotal: null, priceLabel: servicePriceLabel(config.price), servicePrice: { ...config.price } };
     if (config.price.kind !== "VARIABLE") {
         const factor = config.mode === "RENTAL" ? s.quantity * (timing?.durationUnits ?? 1) : config.price.kind === "PER_PERSON" ? s.partySize : config.price.kind === "PER_NIGHT" ? (timing?.durationUnits ?? 1) : 1;
         integer(factor, 1);
         subtotal = integer(config.price.cents * factor);
         priceLabel = config.price.kind === "STARTING" ? "Advertised minimum; final price is agreed directly with the business" : "Underlying price; pay the business directly";
     }
-    return { subtotal, priceLabel };
+    return { subtotal, priceLabel, ...(config.mode === "SERVICE" && config.price.kind === "FIXED" ? { servicePrice: { kind: "FIXED" as const, cents: config.price.cents } } : {}) };
 }
 function assertAcceptedReview(accepted:unknown,facts:object){
  if(accepted===undefined)return;
  if(!accepted||typeof accepted!=="object"||Array.isArray(accepted))throw new AppError("Review the current price before checkout");
  const expected=accepted as Record<string,unknown>,actual=facts as Record<string,unknown>;
+ if(JSON.stringify(expected.servicePrice===undefined?undefined:parseServicePrice(expected.servicePrice))!==JSON.stringify(actual.servicePrice===undefined?undefined:parseServicePrice(actual.servicePrice)))throw new AppError("Service pricing changed. Review your request again.",409);
  for(const key of ["underlyingSubtotalCents","platformFeeCents","quantity","partySize","durationUnits","durationUnit","customerPhone","priceLabel","pricingPolicyVersion"])if(expected[key]!==actual[key])throw new AppError("Price or request details changed. Review your request again.",409);
 }
 export interface CheckoutResult {
@@ -75,7 +79,7 @@ export class BookingService {
             }
             return null;
         };
-        const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); return replay(tx); });
+        const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); const previous = await replay(tx); if (previous) return previous; const item = await tx.get("offerings", s.offeringId); if (item?.businessId === s.businessId && item.configurations.find(c => c.mode === s.mode)?.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503); return null; });
         if (cached)
             return cached;
         requireAppointment(s.mode);
@@ -93,6 +97,7 @@ export class BookingService {
             const config = offering.configurations.find(c => c.mode === s.mode);
             if (!config || !config.fulfillments.includes(s.fulfillment))
                 throw new AppError("Unsupported offering or fulfillment");
+            if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
             if (s.fulfillment === "MOBILE" && (!point || distanceMiles(point, business) > config.radiusMiles))
                 throw new AppError("The exact service address is outside the business service radius");
             if (s.fulfillment !== "MOBILE" && s.contact.address)
@@ -127,11 +132,11 @@ export class BookingService {
             }
             else
                 await tx.put("requests", { ...this.request(s, id, expiresAt, hash(token), business, null, offering.name, now, ""), browserHash: hash(browser), idempotencyKey: key, payloadHash });
-            const { subtotal, priceLabel } = selectionPrice(s, config, timing);
+            const { subtotal, priceLabel, servicePrice } = selectionPrice(s, config, timing);
             const snapshot: Snapshot = Object.freeze({ id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
                 durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null,
-                priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: config.price.kind === "VARIABLE" ? null : config.price.cents,
-                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, policyDisclosureVersion: "jf-booking-v3-2026-11-27" });
+                priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: "cents" in config.price ? config.price.cents : null,
+                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: "jf-booking-v3-2026-11-27" });
             assertAcceptedReview(acceptedReview,snapshot);
             await tx.put("snapshots", snapshot);
             await audit(tx, business.id, "CHECKOUT_HELD", "BROWSER_CAPABILITY", now, id);
@@ -145,6 +150,7 @@ export class BookingService {
             const business = await tx.get("businesses", s.businessId), offering = await tx.get("offerings", s.offeringId), config = offering?.configurations.find(c => c.mode === s.mode);
             if (!business?.published || business.status !== "PUBLISHED" || !offering?.active || offering.businessId !== business.id || !business.modes.includes(s.mode) || !config || !config.fulfillments.includes(s.fulfillment))
                 throw new AppError("Offering unavailable", 404);
+            if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
             let timing: ReturnType<typeof checkSchedule> | null = null;
             if (config.mode !== "QUOTE") {
                 const resource = offering.resourceId ? await tx.get("resources", offering.resourceId) : null;
@@ -152,8 +158,8 @@ export class BookingService {
                     throw new AppError("Capacity unavailable");
                 timing = checkSchedule(s, config, resource.hours, business.timeZone, now);
             }
-            const { subtotal, priceLabel } = selectionPrice(s, config, timing);
-            return {pricingPolicyVersion:PRICING_POLICY_VERSION, underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), priceLabel, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null, durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null, customerPhone: s.contact.phone };
+            const { subtotal, priceLabel, servicePrice } = selectionPrice(s, config, timing);
+            return {...(servicePrice ? {servicePrice} : {}), pricingPolicyVersion:PRICING_POLICY_VERSION, underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), priceLabel, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null, durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null, customerPhone: s.contact.phone };
         });
     }
     private request(s: Selection, id: string, expiresAt: string, confirmationHash: string, b: {

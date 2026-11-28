@@ -1,8 +1,9 @@
+import { servicePrice } from "../domain/service-catalog";
 import { randomUUID } from "node:crypto";
 import type { Repository, Transaction } from "./repository";
 import type { Business, Offering, Resource } from "./model";
 import { EMPTY_CONTENT } from "./model";
-import { AppError, content, hours, offering, profile, string, whole, number } from "./validation";
+import { AppError, configuration, content, hours, offering, profile, string, whole, number } from "./validation";
 import { audit, ownerScope, session } from "./security";
 import { record, keys } from "../domain/validation";
 import type { Geocoder, Point } from "./providers";
@@ -24,6 +25,7 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
         const duplicate = (await tx.find("businesses", { slug: data.slug }))[0];
         if (duplicate && duplicate.id !== existing?.id)
             throw new AppError("That business slug is already in use", 409);
+        if (data.modes.some(m => m !== "SERVICE" && !existing?.modes.includes(m))) throw new AppError("Only service businesses can be created; retired modes cannot be added");
         const row: Business = existing ? { ...existing, ...data, revision: existing.revision + 1 } : { ...data, id: randomUUID(), ownerId: account.id, status: "DRAFT", revision: 1, draft: structuredClone(EMPTY_CONTENT), published: null, pushEnabled: false, suspensionReason: null };
         if (discoveryPoint)
             row.discoveryPoint = discoveryPoint;
@@ -38,6 +40,15 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
 export async function ownerBusiness(repo: Repository, rawSession: string | undefined, now: Date): Promise<Business | null> {
     return repo.transaction([], async (tx) => { const { account } = await session(tx, rawSession, now); return (await tx.find("businesses", { ownerId: account.id }))[0] ?? null; });
 }
+/** Paginate storage reads rather than imposing a service-count ceiling on owners. */
+export async function businessOfferings(tx: Transaction, businessId: string): Promise<Offering[]> {
+    const rows: Offering[] = []; let afterId: string | undefined;
+    while (true) {
+        const page = await tx.find("offerings", { businessId }, { limit: 100, ...(afterId ? { afterId } : {}) });
+        rows.push(...page); if (page.length < 100) return rows;
+        afterId = page.at(-1)!.id;
+    }
+}
 export async function workspace(repo: Repository, rawSession: string | undefined, now: Date, afterId?: string) {
     return repo.transaction([], async (tx) => {
         const { account } = await session(tx, rawSession, now), business = (await tx.find("businesses", { ownerId: account.id }))[0] ?? null;
@@ -46,7 +57,7 @@ export async function workspace(repo: Repository, rawSession: string | undefined
             throw new AppError("Invalid history cursor");
         const requests = business ? await tx.find("requests", { businessId: business.id }, { limit: 100, afterId, orderBy: "createdAt", ...(cursor ? { afterValue: cursor.createdAt } : {}), ranges: [{ field: "confirmedAt", operator: "notNull" }] }) : [];
         const snapshots = business && requests.length ? await tx.find("snapshots", { businessId: business.id }, { oneOf: { field: "requestId", values: requests.map(r => r.id) }, limit: 100 }) : [];
-        return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await tx.find("offerings", { businessId: business.id }) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests, snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
+        return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await businessOfferings(tx, business.id) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests, snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
     });
 }
 export async function saveResource(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
@@ -79,6 +90,18 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const scope = await ownerScope(tx, token, businessId, now), business = (await tx.get("businesses", businessId))!;
         const previous = id ? await tenantRecord(tx, "offerings", id, businessId) : null;
+        const retired = data.configurations.some(c => c.mode !== "SERVICE");
+        if (previous?.configurations.some(c => c.mode !== "SERVICE") && !retired) throw new AppError("Historical retired configurations must be retained; create a separate service instead");
+        if (retired) {
+            if (!previous || JSON.stringify(data.configurations.filter(c => c.mode !== "SERVICE")) !== JSON.stringify(previous.configurations.map(configuration).filter(c => c.mode !== "SERVICE")) || data.resourceId !== previous.resourceId || !previous.active && data.active)
+                throw new AppError("Retired offering configurations cannot be created, changed or reactivated");
+            for (const c of data.configurations.filter(c => c.mode === "SERVICE")) if (JSON.stringify(c) !== JSON.stringify(previous.configurations.filter(old => old.mode === "SERVICE").map(configuration)[0])) servicePrice(c.price);
+        } else {
+            if (data.configurations.length !== 1) throw new AppError("Choose exactly one service pricing type");
+            servicePrice(data.configurations[0]!.price);
+            data.catalogVersion = 2;
+        }
+
         if (data.configurations.some(c => !business.modes.includes(c.mode) && !previous?.configurations.some(old => old.mode === c.mode)))
             throw new AppError("Enable the business mode before adding it to an offering");
         if (data.resourceId)
@@ -121,7 +144,7 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
         errors.push("Add a website headline and description.");
     if (!business.modes.length)
         errors.push("Enable at least one business mode.");
-    const offerings = (await tx.find("offerings", { businessId: business.id })).filter(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)));
+    const offerings = (await businessOfferings(tx, business.id)).filter(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)));
     if (!offerings.length)
         errors.push("Add at least one active offering in an enabled mode.");
     const resources = new Map((await tx.find("resources", { businessId: business.id })).map(resource => [resource.id, resource]));
@@ -173,14 +196,14 @@ export async function suspend(repo: Repository, token: string | undefined, busin
         return { suspended: true };
     });
 }
-export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: o.name, description: o.description, photos: o.photos, configurations: o.configurations.filter(c => b.modes.includes(c.mode)) }; }
+export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: o.name, description: o.description, photos: o.photos, configurations: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)) }; }
 export function publicBusiness(b: Business, offerings: Offering[]) { return { id: b.id, slug: b.slug, name: b.name, category: b.category, city: b.city, timeZone: b.timeZone, address: b.addressPublic ? b.address : null, content: b.published!, offerings: offerings.filter(o => o.active).map(o => publicOffering(o, b)).filter(o => o.configurations.length) }; }
 export async function publishedSite(repo: Repository, slug: string) {
     return repo.transaction([], async (tx) => {
         const b = (await tx.find("businesses", { slug, status: "PUBLISHED" }))[0];
         if (!b?.published)
             return null;
-        return publicBusiness(b, await tx.find("offerings", { businessId: b.id }));
+        return publicBusiness(b, await businessOfferings(tx, b.id));
     });
 }
 export async function directory(repo: Repository, query: {
@@ -191,6 +214,7 @@ export async function directory(repo: Repository, query: {
     point?: Point;
     after?: string;
 }, geocoder: Geocoder) {
+    if (query.mode && query.mode !== "SERVICE") return [];
     const point = query.point ?? (query.zip ? await geocoder.zip(query.zip) : null);
     if (repo.searchDirectory)
         return repo.searchDirectory({ text: query.text, mode: query.mode, fulfillment: query.fulfillment, point, ...(query.after ? { after: query.after } : {}) });
@@ -200,7 +224,8 @@ export async function directory(repo: Repository, query: {
     while (true) {
         const page = await repo.transaction([], async (tx) => {
             const businesses = await tx.find("businesses", { status: "PUBLISHED", directory: true }, { limit: 100, afterId });
-            const offerings = businesses.length ? await tx.find("offerings", { active: true }, { oneOf: { field: "businessId", values: businesses.map(b => b.id) } }) : [];
+            const offerings: Offering[] = [];
+            for (const business of businesses) offerings.push(...(await businessOfferings(tx, business.id)).filter(o=>o.active));
             return { businesses, offerings };
         });
         for (const b of page.businesses) {
@@ -212,10 +237,10 @@ export async function directory(repo: Repository, query: {
                 if (centroids.size < 1000)
                     centroids.set(b.zip, publicPoint);
             }
-            const matching = page.offerings.filter(o => o.businessId === b.id && (!query.text || (b.category + " " + o.name + " " + o.description).toLowerCase().includes(query.text.toLowerCase())) && o.configurations.some(c => b.modes.includes(c.mode) && (!query.mode || c.mode === query.mode) && (!query.fulfillment || c.fulfillments.includes(query.fulfillment as "MOBILE" | "STOREFRONT")) && (!point || query.fulfillment !== "MOBILE" || distanceMiles(point, publicPoint) <= c.radiusMiles + 5)));
+            const matching = page.offerings.filter(o => o.businessId === b.id && (!query.text || (b.category + " " + o.name + " " + o.description).toLowerCase().includes(query.text.toLowerCase())) && o.configurations.some(c => c.mode === "SERVICE" && b.modes.includes(c.mode) && (!query.mode || c.mode === query.mode) && (!query.fulfillment || c.fulfillments.includes(query.fulfillment as "MOBILE" | "STOREFRONT")) && (!point || query.fulfillment !== "MOBILE" || distanceMiles(point, publicPoint) <= c.radiusMiles + 5)));
             if (!matching.length)
                 continue;
-            result.push({ slug: b.slug, name: b.name, category: b.category, city: b.city, distance: point ? Math.round(distanceMiles(point, publicPoint) / 5) * 5 : null, offerings: matching.map(o => ({ name: o.name, modes: o.configurations.filter(c => b.modes.includes(c.mode)).map(c => c.mode) })) });
+            result.push({ slug: b.slug, name: b.name, category: b.category, city: b.city, distance: point ? Math.round(distanceMiles(point, publicPoint) / 5) * 5 : null, offerings: matching.map(o => ({ name: o.name, modes: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)).map(c => c.mode) })) });
         }
         result.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0) || a.name.localeCompare(b.name));
         result.splice(100);

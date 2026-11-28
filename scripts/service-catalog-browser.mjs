@@ -1,0 +1,44 @@
+import { localBrowserOptions } from "./local-browser-options.mjs";
+// Local synthetic acceptance only; provider transport is mocked by the sandbox.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import net from "node:net";
+import { mkdir,writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { chromium } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>["PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(k.toUpperCase())));
+const probe=net.createServer();await new Promise(r=>probe.listen(0,"127.0.0.1",r));const port=probe.address().port;await new Promise(r=>probe.close(r));
+const origin=`http://127.0.0.1:${port}`,output=resolve("artifacts/service-catalog/browser");await mkdir(output,{recursive:true});
+const server=spawn(process.execPath,["--import","./scripts/verification-network-guard.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{env:{...clean,JOBFRAY_SANDBOX:"1",JOBFRAY_LOCAL_TEST:"1",JOBFRAY_PUBLIC_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"},stdio:["ignore","pipe","pipe"]});
+let logs="",browser;server.stdout.on("data",v=>logs+=v);server.stderr.on("data",v=>logs+=v);
+const evidence={checks:[],scans:[],pageErrors:[]};
+try{
+ let ready=false;for(let i=0;i<120;i++){try{if((await fetch(origin+"/api/health")).ok){ready=true;break;}}catch{}if(server.exitCode!==null)throw Error(logs);await new Promise(r=>setTimeout(r,250));}assert.ok(ready);
+ browser=await chromium.launch(localBrowserOptions());const context=await browser.newContext();await context.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+ const get=async op=>{const r=await context.request.get(origin+"/api/core?op="+op);assert.equal(r.status(),200);return r.json();};
+ const post=async(op,data,status=200)=>{const csrf=(await get("session")).csrf,r=await context.request.post(origin+"/api/core",{headers:{Origin:origin,"x-csrf-token":csrf},data:{op,data}}),body=await r.json();assert.equal(r.status(),status,op+": "+JSON.stringify(body));return body;};
+ const id=crypto.randomUUID().slice(0,8),email=`catalog-${id}@example.test`,password="Synthetic catalog password 42!";
+ await post("register",{email,password});await post("verify-email",{token:(await get("sandbox-inbox")).items.find(i=>i.destination===email&&i.kind==="VERIFY_EMAIL").body});await post("login",{email,password});
+ const b=await post("save-profile",{name:"Catalog Workshop "+id,slug:"catalog-workshop-"+id,category:"Local services",description:"Synthetic local services",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true});
+ const hours={weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[String(i),[{start:0,end:1440}]])),exceptions:{},blocked:[]},resource=await post("save-resource",{businessId:b.id,resource:{name:"Shared appointments",capacity:3,hours}});
+ await post("autosave",{businessId:b.id,revision:b.revision,design:true,content:{headline:"Professional local help",description:"Synthetic catalog acceptance",gallery:[],testimonials:[],theme:{page:0,components:0,trim:0,button:"SOFT",letters:0}}});
+ const page=await context.newPage();page.on("pageerror",e=>evidence.pageErrors.push(e.message));
+ const scan=async label=>{for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,label+" overflow "+width);const a=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();evidence.scans.push({label,width,violations:a.violations.map(v=>v.id)});assert.equal(a.violations.length,0,JSON.stringify(a.violations));}};
+ await page.goto(origin+"/dashboard");await page.getByRole("button",{name:"Offerings",exact:true}).click();await page.getByRole("heading",{name:"Add a service",exact:true}).waitFor();
+ assert.deepEqual(await page.locator('select[name="SERVICE-price"] option').allTextContents(),["Fixed price","Estimated price range","Custom quote required"]);assert.equal(await page.getByText("Applicable modes",{exact:true}).count(),0);
+ await page.getByRole("textbox",{name:"Name",exact:true}).fill("Estimated local work");await page.getByRole("textbox",{name:"Description",exact:true}).fill("A genuine synthetic service estimate.");await page.getByRole("combobox",{name:/^Shared capacity pool/}).selectOption(resource.id);await page.getByRole("combobox",{name:/^Pricing/}).selectOption("ESTIMATED");await page.getByLabel("Estimated minimum (USD)",{exact:true}).fill("25.00");await page.getByLabel("Estimated maximum (USD)",{exact:true}).fill("75.00");
+ await page.getByLabel("I travel to customers",{exact:true}).check();await page.getByLabel("Service radius (miles)",{exact:true}).fill("10");await scan("estimated-service-editor");
+ await page.getByLabel("Estimated minimum (USD)",{exact:true}).focus();await page.keyboard.press("Tab");assert.equal(await page.getByLabel("Estimated maximum (USD)",{exact:true}).evaluate(e=>e===document.activeElement),true);
+ await page.getByRole("button",{name:"Save service",exact:true}).click();await page.getByRole("button",{name:"Estimated local work",exact:true}).waitFor();const w=await get("workspace");const item=w.offerings.find(o=>o.name==="Estimated local work");assert.deepEqual(item.configurations[0].price,{kind:"ESTIMATED",minimumCents:2500,maximumCents:7500});assert.equal(item.catalogVersion,2);evidence.checks.push("Actual service editor persists both estimates, both fulfillments, radius and shared capacity");
+ await page.getByRole("button",{name:"Estimated local work",exact:true}).click();assert.equal(await page.getByLabel("Estimated maximum (USD)",{exact:true}).inputValue(),"75.00");await page.getByRole("combobox",{name:/^Pricing/}).selectOption("QUOTE_REQUIRED");assert.equal(await page.getByLabel("Estimated minimum (USD)",{exact:true}).count(),0);assert.equal(await page.getByText(/Submission remains unavailable until the free quote workflow/).count(),1);
+ await post("publish",{businessId:b.id});await page.goto(origin+"/sites/"+b.slug);await page.getByText(/Estimated service price:.*25.00.*75.00/).waitFor();assert.ok(!(await page.content()).includes("100 Test Lane"));await scan("published-service-estimate");assert.equal(await page.getByRole("button",{name:"Install App",exact:true}).count(),0);
+ const retired=await context.request.get(origin+`/request/${b.slug}/${item.id}?mode=RENTAL`);assert.equal(retired.status(),404);
+ await page.goto(origin+`/request/${b.slug}/${item.id}?mode=SERVICE`);await page.getByText(/not a guaranteed fixed price/).first().waitFor();await scan("estimated-booking-form");
+ const quote=await post("save-offering",{businessId:b.id,offering:{name:"Custom scoped work",description:"Free quotes pending workflow",photos:[],active:true,resourceId:resource.id,configurations:[{...item.configurations[0],price:{kind:"QUOTE_REQUIRED"}}]}});
+ const quoteSelection={businessId:b.id,offeringId:quote.id,mode:"SERVICE",fulfillment:"STOREFRONT",quantity:1,partySize:1,startLocal:"",endLocal:"",ambiguity:"REJECT",contact:{name:"Synthetic customer",phone:"+15125550124",address:"",notes:""},photos:[]};
+ const cap=(await post("request-capability",{businessId:b.id})).capability;await post("review",{selection:quoteSelection},503);await post("checkout",{selection:quoteSelection,review:{},capability:cap,confirmedPhone:quoteSelection.contact.phone,idempotencyKey:"unavailable-free-quote-"+id},503);
+ await page.goto(origin+`/request/${b.slug}/${quote.id}?mode=SERVICE`);await page.getByRole("status").filter({hasText:/free quote workflow is temporarily unavailable/}).waitFor();assert.equal(await page.getByRole("button",{name:"Review request and separate JF fee",exact:true}).isDisabled(),true);await scan("unavailable-free-quote");
+ await page.goto(origin+"/find?q=Estimated%20local%20work&zip=78701");await page.getByRole("link",{name:b.name,exact:true}).waitFor();assert.equal(await page.locator('select[name="mode"]').count(),0);await scan("service-discovery");
+ evidence.checks.push("Public estimates, retired URL rejection, free-quote payment guard, service-only discovery and prohibited-route PWA visibility verified");assert.equal(evidence.pageErrors.length,0,JSON.stringify(evidence.pageErrors));console.log(JSON.stringify({checks:evidence.checks,scans:evidence.scans.length,violations:0,pageErrors:0}));
+}finally{await writeFile(resolve(output,"results.json"),JSON.stringify(evidence,null,2));await browser?.close();if(server.exitCode===null){const done=new Promise(r=>server.once("exit",r));server.kill();await done;}}

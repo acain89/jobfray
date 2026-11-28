@@ -1,3 +1,5 @@
+import type { Snapshot } from "../lib/core/model";
+import type { ServicePrice } from "../lib/domain/service-catalog";
 // Invoked only by the fresh-cluster acceptance controller; not an application entry point.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -52,6 +54,7 @@ async function main() {
         async function probe(policy: string, requestMode: string, snapshotMode: string | null, amount: number, subtotal: number | null, valid: boolean) {
             const id = randomUUID(), r = { ...parent, id, mode: requestMode, idempotencyKey: id, reference: id, confirmationHash: id, ...(requestMode === "QUOTE" ? { start: null, end: null } : {}) };
             const s = { ...original, id: randomUUID(), requestId: id, mode: snapshotMode, platformFeeCents: amount, underlyingSubtotalCents: subtotal, pricingPolicyVersion: policy, priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", unitAmountCents: subtotal };
+            delete s.servicePrice; // Probe historical snapshots without the additive service-price contract.
             try {
                 await client.$transaction(async sql => {
                     await sql.$executeRawUnsafe('INSERT INTO "JfRequest" (id,"businessId","offeringId",mode,status,"idempotencyKey","payloadHash",document) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)', r.id, r.businessId, r.offeringId, r.mode, r.status, r.idempotencyKey, r.payloadHash, JSON.stringify(r));
@@ -72,9 +75,50 @@ async function main() {
         await probe(BOOKING_FEE_POLICY, "QUOTE", "SERVICE", 300, null, false);
         await probe(BOOKING_FEE_POLICY, "SERVICE", null, 300, null, false);
         await probe("unrecognized-policy", "SERVICE", "SERVICE", 300, 0, false);
+        let acceptedServices=0,rejectedServices=0;
+        const oldOffering=(await repo.transaction([],tx=>tx.find("offerings",{})))[0]!, serviceConfig=oldOffering.configurations.find(c=>c.mode==="SERVICE")!;
+        async function catalogProbe(price:unknown,valid:boolean,mode="SERVICE",radius=10) {
+            const row={...oldOffering,id:randomUUID(),catalogVersion:2,configurations:[{...serviceConfig,mode,price,radiusMiles:radius}]};
+            try { await client.$transaction(async sql=>{
+                await sql.$executeRawUnsafe('INSERT INTO "JfOffering"(id,"businessId","resourceId",document)VALUES($1,$2,$3,$4::jsonb)',row.id,row.businessId,row.resourceId,JSON.stringify(row));
+                const projection=await sql.$queryRawUnsafe<Array<{document:{offerings:Array<{id:string;configurations:unknown[]}>};modes:string[]}>>('SELECT document,modes FROM "JfDirectoryBusiness" WHERE id=$1',row.businessId);
+                assert.deepEqual(projection[0]!.modes,["SERVICE"]);assert.deepEqual(projection[0]!.document.offerings.find(o=>o.id===row.id)!.configurations,row.configurations);
+                throw Error("PROBE_ROLLBACK");
+            }); } catch(error) {
+                if(valid){assert.ok(error instanceof Error&&error.message==="PROBE_ROLLBACK",String(error));acceptedServices++;}
+                else {const e=error as {meta?:{code?:string}};assert.equal(e.meta?.code,"23514",String(error));rejectedServices++;}
+            }
+        }
+        for(const p of [{kind:"FIXED",cents:0},{kind:"ESTIMATED",minimumCents:100,maximumCents:200},{kind:"QUOTE_REQUIRED"}])await catalogProbe(p,true);
+        for(const p of [{kind:"FIXED",cents:-1},{kind:"FIXED",cents:0.5},{kind:"FIXED",cents:"100"},{kind:"FIXED",cents:100,maximumCents:200},{kind:"ESTIMATED",minimumCents:100,maximumCents:100},{kind:"ESTIMATED",minimumCents:200,maximumCents:100},{kind:"ESTIMATED",minimumCents:0,maximumCents:9007199254740992},{kind:"ESTIMATED",minimumCents:0},{kind:"QUOTE_REQUIRED",cents:0},{kind:"VARIABLE"}])await catalogProbe(p,false);
+        for(const mode of ["RENTAL","RESERVATION","QUOTE"])await catalogProbe({kind:"FIXED",cents:100},false,mode);
+        await catalogProbe({kind:"FIXED",cents:100},false,"SERVICE",0);
+        let acceptedSnapshots=0,rejectedSnapshots=0;
+        async function snapshotProbe(price:ServicePrice,tamper:"missing"|"bounds"|"subtotal"|"offering"|null) {
+            const offeringId=randomUUID(),id=randomUUID(),config={...serviceConfig,price},item={...oldOffering,id:offeringId,catalogVersion:2,configurations:[config]};
+            const r={...parent,id,offeringId,mode:"SERVICE",idempotencyKey:id,reference:id,confirmationHash:id};
+            const amount=price.kind==="FIXED"?price.cents:null;
+            const s:{-readonly [K in keyof Snapshot]:Snapshot[K]}={...original,id:randomUUID(),requestId:id,offeringId:offeringId as Snapshot["offeringId"],mode:"SERVICE",servicePrice:price,underlyingSubtotalCents:amount,unitAmountCents:amount,priceKind:amount===null?"UNKNOWN":"KNOWN",priceBasis:amount===null?null:"FIXED",platformFeeCents:300,pricingPolicyVersion:BOOKING_FEE_POLICY};
+            if(tamper==="missing")delete s.servicePrice;
+            if(tamper==="bounds")s.servicePrice={kind:"ESTIMATED",minimumCents:100,maximumCents:999};
+            if(tamper==="subtotal"){s.underlyingSubtotalCents=100;s.unitAmountCents=100;}
+            if(tamper==="offering")s.offeringId="unrelated-offering" as Snapshot["offeringId"];
+            try {await client.$transaction(async sql=>{
+                await sql.$executeRawUnsafe('INSERT INTO "JfOffering"(id,"businessId","resourceId",document)VALUES($1,$2,$3,$4::jsonb)',item.id,item.businessId,item.resourceId,JSON.stringify(item));
+                await sql.$executeRawUnsafe('INSERT INTO "JfRequest"(id,"businessId","offeringId",mode,status,"idempotencyKey","payloadHash",document)VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)',r.id,r.businessId,r.offeringId,r.mode,r.status,r.idempotencyKey,r.payloadHash,JSON.stringify(r));
+                await sql.$executeRawUnsafe('INSERT INTO "JfCheckoutSnapshot"(id,"businessId","requestId","platformFeeCents","underlyingSubtotalCents","pricingPolicyVersion",document)VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)',s.id,s.businessId,s.requestId,300,s.underlyingSubtotalCents,s.pricingPolicyVersion,JSON.stringify(s));
+                throw Error("PROBE_ROLLBACK");
+            });}catch(error){if(tamper===null&&price.kind!=="QUOTE_REQUIRED"){assert.ok(error instanceof Error&&error.message==="PROBE_ROLLBACK",String(error));acceptedSnapshots++;}else{const e=error as {meta?:{code?:string}};assert.equal(e.meta?.code,"23514",String(error));rejectedSnapshots++;}}
+        }
+        await snapshotProbe({kind:"FIXED",cents:100},null);await snapshotProbe({kind:"ESTIMATED",minimumCents:100,maximumCents:200},null);
+        for(const t of ["missing","bounds","subtotal","offering"] as const)await snapshotProbe({kind:"ESTIMATED",minimumCents:100,maximumCents:200},t);
+        await snapshotProbe({kind:"QUOTE_REQUIRED"},null);
+        const converted={...oldOffering,catalogVersion:2,configurations:[serviceConfig]};
+        await assert.rejects(client.$executeRawUnsafe('UPDATE "JfOffering" SET document=$1::jsonb WHERE id=$2',JSON.stringify(converted),oldOffering.id),/Historical retired configurations/);
+        const projection=await client.$queryRawUnsafe<Array<{modes:string[]}>>('SELECT modes FROM "JfDirectoryBusiness"');assert.ok(projection.every(p=>p.modes.every(m=>m==="SERVICE")));
         for (const table of ["JfCheckoutSnapshot", "JfPaymentEvent", "JfAudit"]) await assert.rejects(client.$executeRawUnsafe(`UPDATE "${table}" SET document=document`));
         assert.deepEqual(await financial(), before);
-        console.log(JSON.stringify({ historicalHashesPreserved: true, acceptedRollbackProbes: accepted, rejectedSqlProbes: rejected, immutableTablesProtected: 3 }));
+        console.log(JSON.stringify({ historicalHashesPreserved: true, acceptedRollbackProbes: accepted, rejectedSqlProbes: rejected, immutableTablesProtected: 3, acceptedServiceProbes:acceptedServices,rejectedServiceProbes:rejectedServices,serviceOnlyProjection:true,acceptedServiceSnapshots:acceptedSnapshots,rejectedServiceSnapshots:rejectedSnapshots }));
     } finally { await client.$disconnect(); }
 }
 void main().catch(error => {

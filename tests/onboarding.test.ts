@@ -71,19 +71,21 @@ test("partial draft contract rejects unknown keys, unsupported methods and overs
   assert.throws(() => onboardingRecord({ ...emptyOnboarding(), completedAt: "invalid" }));
 });
 for (const mode of ["SERVICE", "RENTAL", "QUOTE", "RESERVATION"] as const) test(`${mode} uses existing offering and fulfillment contracts`, async () => {
-  const d = details(mode), config = setupConfiguration(d);
+  const d = details(mode);
+  if(mode!=="SERVICE"){assert.throws(()=>setupConfiguration(d),/services/);await assert.rejects(prepared(mode),/services/);assert.equal(onboardingDraft(d).item.mode,mode);return;}
+  const config = setupConfiguration(d);
   assert.equal(config.mode, mode); assert.deepEqual([...config.fulfillments].sort(), ["MOBILE", "STOREFRONT"]);
   assert.equal(config.radiusMiles, 10);
-  if (config.price.kind !== "VARIABLE") assert.equal(config.price.cents, 1234);
+  if ("cents" in config.price) assert.equal(config.price.cents, 1234);
   const f = await prepared(mode); assert.equal(f.business.status, "DRAFT"); assert.equal(f.progress.completedAt, null);
   const read = await readOnboarding(f.repo, f.token, now); assert.equal(read.offerings.length, 1); assert.equal(read.offerings[0]!.configurations[0]!.mode, mode);
-  const resources = await f.repo.transaction([], tx => tx.find("resources", {})); assert.equal(resources.length, mode === "QUOTE" ? 0 : 1);
-  assert.deepEqual(serveOptions(mode).map(o => o.value), mode === "RENTAL" ? ["DELIVERY", "PICKUP"] : ["VISIT", "TRAVEL"]);
+  const resources = await f.repo.transaction([], tx => tx.find("resources", {})); assert.equal(resources.length, 1);
+  assert.deepEqual(serveOptions(mode).map(o => o.value), ["VISIT", "TRAVEL"]);
 });
 test("only relevant radius, pricing and calendar values are accepted", () => {
   const d = details(); d.serving = ["VISIT"]; d.item.radius = "not relevant"; assert.equal(setupConfiguration(d).radiusMiles, 0);
   d.serving = ["TRAVEL"]; assert.throws(() => setupConfiguration(d)); d.item.radius = "5";
-  d.item.amount = "12.345"; assert.throws(() => setupConfiguration(d)); d.item.priceKind = "VARIABLE"; assert.equal(setupConfiguration(d).price.kind, "VARIABLE");
+  d.item.amount = "12.345"; assert.throws(() => setupConfiguration(d)); d.item.priceKind = "QUOTE_REQUIRED"; assert.equal(setupConfiguration(d).price.kind, "QUOTE_REQUIRED");
   d.schedule.close = "08:00"; assert.throws(() => setupHours(d)); d.schedule.close = "17:00"; d.schedule.days = []; assert.throws(() => setupHours(d));
   d.serving = ["PICKUP"]; assert.throws(() => setupConfiguration(d));
 });

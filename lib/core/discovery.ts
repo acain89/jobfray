@@ -24,6 +24,7 @@ export interface DirectoryQuery {
     after?: string;
 }
 export async function indexedDirectory(client: PrismaClient, q: DirectoryQuery): Promise<DirectoryRow[]> {
+    if (q.mode && q.mode !== "SERVICE") return [];
     let cursor: {
         rank: number;
         name: string;
@@ -66,9 +67,9 @@ export async function indexedDirectory(client: PrismaClient, q: DirectoryQuery):
     }[]>(Prisma.sql `
  SELECT d.id,d.slug,d.name,d.category,d.city,${rank} AS rank,matched.offerings
  FROM "JfDirectoryBusiness" d
- CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('name',o->>'name','modes',o->'modes')) AS offerings FROM jsonb_array_elements(d.document->'offerings') o
+ CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('name',o->>'name','modes','["SERVICE"]'::jsonb)) AS offerings FROM jsonb_array_elements(d.document->'offerings') o
   WHERE (${q.text}='' OR position(lower(${q.text}) IN lower(d.category||' '||(o->>'name')||' '||(o->>'description')))>0)
-  AND EXISTS(SELECT 1 FROM jsonb_array_elements(o->'configurations') c WHERE (${q.mode}='' OR c->>'mode'=${q.mode}) AND (${q.fulfillment}='' OR c->'fulfillments' ? ${q.fulfillment}) AND (${!p || q.fulfillment !== "MOBILE"} OR ${rank} <= (c->>'radiusMiles')::float8+5))) matched
+  AND EXISTS(SELECT 1 FROM jsonb_array_elements(o->'configurations') c WHERE c->>'mode'='SERVICE' AND (${q.mode}='' OR c->>'mode'=${q.mode}) AND (${q.fulfillment}='' OR c->'fulfillments' ? ${q.fulfillment}) AND (${!p || q.fulfillment !== "MOBILE"} OR ${rank} <= (c->>'radiusMiles')::float8+5))) matched
  WHERE matched.offerings IS NOT NULL ${mode} ${fulfillment} ${pair} ${geo} ${bounding} ${after}
  AND (${q.text}='' OR d."searchText" ILIKE ${pattern}) ORDER BY ${order} LIMIT 100`);
     return rows.map(row => ({ slug: row.slug, name: row.name, category: row.category, city: row.city, distance: p ? Math.round(row.rank / 5) * 5 : null, offerings: row.offerings, cursor: Buffer.from(JSON.stringify({ rank: row.rank, name: row.name, id: row.id })).toString("base64url") }));

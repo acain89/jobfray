@@ -1,3 +1,4 @@
+import { servicePrice } from "../domain/service-catalog";
 import { recordedFee } from "../domain/fee-policy";
 import { onboardingRecord } from "../domain/onboarding";
 import type { Table, Tables } from "./model";
@@ -74,6 +75,10 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         string(v.pricingPolicyVersion, 100);
         if ((v.priceKind === "UNKNOWN") !== (v.underlyingSubtotalCents === null))
             throw new AppError("Invalid stored pricing facts", 503);
+        if (v.servicePrice !== undefined) {
+            const p = servicePrice(v.servicePrice);
+            if (v.mode !== "SERVICE" || v.quantity !== 1 || p.kind === "QUOTE_REQUIRED" || p.kind === "ESTIMATED" && (v.underlyingSubtotalCents !== null || v.unitAmountCents !== null || v.priceKind !== "UNKNOWN" || v.priceBasis !== null) || p.kind === "FIXED" && (p.cents !== v.underlyingSubtotalCents || p.cents !== v.unitAmountCents || v.priceKind !== "KNOWN" || v.priceBasis !== "FIXED")) throw new AppError("Invalid stored service pricing snapshot", 503);
+        }
         recordedFee({ mode: v.mode, underlyingSubtotalCents: v.underlyingSubtotalCents, pricingPolicyVersion: v.pricingPolicyVersion, platformFeeCents: v.platformFeeCents });
         // Historical reads validate their recorded policy, never today's policy.
     }

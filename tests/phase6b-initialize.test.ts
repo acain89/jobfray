@@ -25,8 +25,8 @@ test('accepts only pinned Render identity; never returns owner password in diagn
   assert.throws(()=>targetFrom(bad),error=>error instanceof Error&&!error.message.includes('mock-owner-secret'));
  }
 });
-test('all eight exact file checksums are pinned; altered fixtures stop',()=>{
- assert.equal(migrations.length,8);assert.equal(baseline.snapshots.length,9);
+test('all nine exact file checksums are pinned; altered fixtures stop',()=>{
+ assert.equal(migrations.length,9);assert.equal(baseline.snapshots.length,10);
  const changed=structuredClone(baseline);changed.migrations[0]!.checksum='bad';assert.throws(()=>migrationsFromDisk(changed));
 });
 test('preflight fails closed for NULL, unexpected objects/data, ledger failures and insufficient capacity',()=>{
@@ -37,7 +37,7 @@ test('full initialization orders TLS and schema checks before migration, then ve
  const sql=initialization(migrations,baseline,'mock-verifier');
  assert.ok(sql.indexOf('pg_stat_ssl')<sql.indexOf('CREATE TABLE IF NOT EXISTS'));
  assert.ok(sql.indexOf('pg_advisory_xact_lock')<sql.indexOf('pg_stat_ssl'));
- assert.equal((sql.match(/DO \$migration\$/g)??[]).length,8);
+ assert.equal((sql.match(/DO \$migration\$/g)??[]).length,9);
  assert.ok(sql.lastIndexOf('Effective application table privilege mismatch')<sql.lastIndexOf('COMMIT;'));
  assert.ok(!sql.includes('ALTER ROLE'));assert.ok(!sql.includes('GRANT ALL'));assert.ok(sql.includes("IF NOT EXISTS(SELECT FROM pg_roles"));
 });

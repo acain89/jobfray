@@ -1,4 +1,5 @@
 "use client";
+import { servicePriceLabel } from "@/lib/domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "@/lib/domain/fee-policy";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -103,10 +104,10 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                 setPhotos(v => [...v, ...added]);
             })}/><small>Up to 5 MB per image; private, validated and metadata-stripped.</small></label><div className="pills">{photos.map((id, i) => <button type="button" key={id} onClick={() => setPhotos(v => v.filter(x => x !== id))}>Photo {i + 1} / remove</button>)}</div></>}
       <aside className="notice"><h2>Before you continue</h2><p>{DISCLOSURE}</p><Link href="/terms">Read the draft Terms and privacy information</Link></aside>
-      {!result && <button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
+      {!result && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>
     </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Underlying subtotal: <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE"} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
+    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE"} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
 
     <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;if(e.shiftKey&&document.activeElement===yesButton.current){e.preventDefault();noButton.current?.focus();}else if(!e.shiftKey&&document.activeElement===noButton.current){e.preventDefault();yesButton.current?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
         setPhoneModal(false); }}>
@@ -136,10 +137,11 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             });
         }}>Yes — Continue to Payment</button><button type="button" ref={noButton} className="phone-confirm-no" onClick={editPhone}>No — Edit Phone Number</button></div>
     </dialog>
-    {config.mode === "QUOTE" && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}
+    {(config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}
   </section>;
 }
 function priceDescription(c: ModeConfig) {
+    if (c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED") return servicePriceLabel(c.price);
     if (c.mode === "QUOTE")
         return "Quote requests are free. This workflow is temporarily unavailable.";
     if (c.price.kind === "VARIABLE")

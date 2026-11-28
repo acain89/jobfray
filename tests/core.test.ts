@@ -1,3 +1,4 @@
+import { seedHistoricalCatalog, acceptServiceCatalog, replaceHistoricalOffering } from "./historical-catalog-fixtures";
 import { historicalQuoteCheckout } from "./historical-fee-fixtures";
 import { createRequestCapability } from "../lib/core/request-capability";
 import test from "node:test";
@@ -36,12 +37,13 @@ async function fixture(capacity = 10) {
     const token = await repo.transaction([], async (tx) => (await tx.find("outbox", { kind: "VERIFY_EMAIL" }))[0]!.body);
     await consumeAccountToken(repo, token, "VERIFY_EMAIL", null, now);
     const owner = await login(repo, profile.email, password, now);
-    const business = await saveProfile(repo, owner.token, profile, now), resource = await saveResource(repo, owner.token, business.id, null, { name: "Shared pool", capacity, hours: openHours }, now);
-    const offering = await saveOffering(repo, owner.token, business.id, null, { name: "One multi-mode offering", description: "Synthetic test offering", photos: [], active: true, resourceId: resource.id, configurations: profile.modes.map(m => config(m as BusinessMode)) }, now);
+    const business = await saveProfile(repo, owner.token, { ...profile, modes: ["SERVICE"] }, now, await new MockGeocoder().zip(profile.zip)), resource = await saveResource(repo, owner.token, business.id, null, { name: "Shared pool", capacity, hours: openHours }, now);
+    const offering = await seedHistoricalCatalog(repo, business, profile.modes as BusinessMode[], { name: "One multi-mode offering", description: "Synthetic test offering", photos: [], active: true, resourceId: resource.id, configurations: profile.modes.map(m => config(m as BusinessMode)) });
     await autosave(repo, owner.token, business.id, business.revision, { ...EMPTY_CONTENT, headline: "Synthetic business", description: "A genuine test fixture" }, now);
     await publish(repo, owner.token, business.id, now);
     const capability = (await createRequestCapability(repo, business.id, "synthetic-browser-capability-binding", now)).capability;
     const payments = new MockPaymentAdapter("synthetic-mock-payment-signing-key-123456789"), geo = new MockGeocoder(), service = new BookingService(repo, geo, payments, "synthetic-confirmation-signing-key-123456789");
+    await acceptServiceCatalog(repo);
     return { repo, owner, business, resource, offering, capability, payments, geo, service };
 }
 function input(f: Awaited<ReturnType<typeof fixture>>, mode: BusinessMode = "SERVICE"): Selection { return { businessId: f.business.id, offeringId: f.offering.id, mode, fulfillment: "STOREFRONT", quantity: mode === "RENTAL" ? 2 : 1, partySize: mode === "RESERVATION" ? 3 : 1, startLocal: mode === "QUOTE" ? "" : "2026-11-24T10:00", endLocal: mode === "QUOTE" ? "" : mode === "RENTAL" ? "2026-11-24T12:00" : "2026-11-24T11:00", ambiguity: "REJECT", contact: { name: "Synthetic customer", phone: "+15125550124", address: "", notes: mode === "QUOTE" ? "A short synthetic job description" : "" }, photos: [] }; }
@@ -127,7 +129,7 @@ test("concurrent competing offerings cannot overbook one shared capacity pool", 
     const { id: _, businessId: __, ...payload } = f.offering;
     void _;
     void __;
-    const alternate = await saveOffering(f.repo, f.owner.token, f.business.id, null, payload, now);
+    const alternate = await saveOffering(f.repo, f.owner.token, f.business.id, null, {...payload, configurations: payload.configurations.filter(c=>c.mode==="SERVICE")}, now);
     const attempts = await Promise.allSettled([f.service.checkout(input(f), f.capability, "race-a", now, "synthetic-browser-capability-binding"), f.service.checkout({ ...input(f), offeringId: alternate.id }, f.capability, "race-b", now, "synthetic-browser-capability-binding")]);
     assert.equal(attempts.filter(r => r.status === "fulfilled").length, 1);
     assert.equal(attempts.filter(r => r.status === "rejected").length, 1);
@@ -290,7 +292,7 @@ test("per-night reservations price calendar nights and preserve overnight closed
     void __;
     const c = config("RESERVATION");
     assert.ok(c.mode === "RESERVATION");
-    const o = await saveOffering(f.repo, f.owner.token, f.business.id, f.offering.id, { ...payload, configurations: [{ ...c, price: { kind: "PER_NIGHT", cents: 3000 }, interval: "MULTIDAY", capacityUnit: "SPACE" }] }, now);
+    const o = await replaceHistoricalOffering(f.repo, { ...payload, configurations: [{ ...c, price: { kind: "PER_NIGHT", cents: 3000 }, interval: "MULTIDAY", capacityUnit: "SPACE" }] }, f.business.id, f.offering.id);
     const result = await f.service.checkout({ ...input(f, "RESERVATION"), offeringId: o.id, startLocal: "2026-11-24T15:00", endLocal: "2026-11-26T10:00" }, f.capability, "nights", now, "synthetic-browser-capability-binding");
     assert.equal(result.snapshot.durationUnits, 2);
     assert.equal(result.snapshot.underlyingSubtotalCents, 6000);
@@ -302,7 +304,7 @@ test("starting prices remain minimums; free reservation uses the known-zero fee 
         void _;
         void __;
         const c = config(mode);
-        await saveOffering(f.repo, f.owner.token, f.business.id, f.offering.id, { ...payload, configurations: [{ ...c, price }] }, now);
+        await replaceHistoricalOffering(f.repo, { ...payload, configurations: [{ ...c, price }] }, f.business.id, f.offering.id);
         const r = await f.service.checkout(input(f, mode), f.capability, "pricing", now, "synthetic-browser-capability-binding");
         assert.equal(r.snapshot.platformFeeCents, 300);
         if (mode === "SERVICE")

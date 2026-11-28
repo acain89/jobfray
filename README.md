@@ -42,8 +42,11 @@ The sandbox must only be bound to loopback and must never be deployed publicly.
 Business website creation/operation is free. No subscriptions, commissions,
 Connect, customer accounts, internal messaging, employee assignment management,
 taxes, discounts, extras, deposits or underlying-business payment collection.
-Four modes share a catalog, dashboard, scheduling and payment infrastructure.
-See [approved policies](docs/PHASE2_DECISIONS.md).
+New catalog entries are services with fixed prices, estimated price ranges or
+custom quotes required. Mobile, storefront and combined fulfillment reuse the
+existing scheduling and capacity infrastructure. Legacy modes remain for history.
+See [service catalog contracts and acceptance](docs/SERVICE_CATALOG_SIMPLIFICATION.md);
+[Phase 2 policies](docs/PHASE2_DECISIONS.md) describe the historical multi-mode model.
 
 New appointment bookings use the immutable flat 300-cent policy
 `jobfray-booking-fee-v3-2026-11-27`. Workers collect service payments independently;

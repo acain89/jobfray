@@ -1,0 +1,83 @@
+// Creates its own empty loopback cluster. Never accepts an application database URL.
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes, createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, readdirSync, realpathSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import net from "node:net";
+const bin="C:/Program Files/PostgreSQL/17/bin", clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>["PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(k.toUpperCase())));
+assert.ok(existsSync(join(bin,"initdb.exe")),"PostgreSQL 17 binaries required");
+const root=mkdtempSync(join(tmpdir(),"jf-service-catalog-disposable-")), data=join(root,"data"), nonce=randomUUID(), admin="jf_owner_"+nonce.replaceAll("-","").slice(0,12), app="jf_app_"+nonce.replaceAll("-","").slice(0,12), password=randomBytes(30).toString("hex"), database="jf_disposable";
+const output=resolve("artifacts/service-catalog"), generated=join(output,"postgres-service-tests.ts");mkdirSync(output,{recursive:true});
+writeFileSync(join(root,"ownership.json"),JSON.stringify({nonce,root}));
+const probe=net.createServer();await new Promise(r=>probe.listen(0,"127.0.0.1",r));const port=probe.address().port;await new Promise(r=>probe.close(r));
+let started=false;let result;
+const sql=(db,input)=>execFileSync(join(bin,"psql.exe"),["-X","-h","127.0.0.1","-p",String(port),"-U",admin,"-d",db,"-qAt","-v","ON_ERROR_STOP=1"],{input:"SET search_path TO public;\n"+input,encoding:"utf8",env:clean,stdio:["pipe","pipe","pipe"]});
+try {
+  assert.equal(existsSync(data),false);execFileSync(join(bin,"initdb.exe"),["-D",data,"-U",admin,"-A","trust","--no-locale","-E","UTF8"],{env:clean,stdio:"pipe"});
+  writeFileSync(join(data,"pg_hba.conf"),`host all ${admin} 127.0.0.1/32 trust\nhost ${database},jf_catalog ${app} 127.0.0.1/32 scram-sha-256\nhost all all 0.0.0.0/0 reject\nhost all all ::0/0 reject\n`);
+  execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-l",join(root,"postgres.log"),"-o",`-h 127.0.0.1 -p ${port}`,"-w","start"],{env:clean,stdio:"ignore",timeout:30000});started=true;
+  const identity=sql("postgres","SELECT system_identifier FROM pg_control_system();").trim();assert.match(identity,/^\d+$/);
+  sql("postgres",`CREATE DATABASE ${database}; CREATE ROLE ${app} LOGIN PASSWORD '${password}' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION; REVOKE ALL ON DATABASE ${database} FROM PUBLIC; GRANT CONNECT ON DATABASE ${database} TO ${app};`);
+  sql(database,`CREATE TABLE public.fixture_identity(nonce text PRIMARY KEY); INSERT INTO public.fixture_identity VALUES('${nonce}'); REVOKE ALL ON public.fixture_identity FROM PUBLIC; GRANT SELECT ON public.fixture_identity TO ${app};`);
+  // Recreate historical catalog boundaries and prove prior snapshots/checksums unchanged.
+  sql("postgres","CREATE DATABASE jf_catalog;");
+  const names=readdirSync("prisma/migrations",{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort();
+  assert.equal(names.length,9);
+  const catalog=()=>JSON.parse(sql("jf_catalog",readFileSync("scripts/phase6b/catalog.sql","utf8")));
+  const old=JSON.parse(readFileSync("scripts/phase6b/baseline.json","utf8")), snapshots=[catalog()], hashes=[];
+  for(const name of names.slice(0,8)){const bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");hashes.push({name,checksum:createHash("sha256").update(bytes).digest("hex")});sql("jf_catalog",(name.includes("flat_booking_fee_v3")?'SET search_path TO "$user",public;\n':"")+bytes.toString());snapshots.push(catalog());}
+  assert.deepEqual(hashes,old.migrations.slice(0,8));assert.deepEqual(snapshots,old.snapshots.slice(0,9));
+  sql("jf_catalog",`CREATE TABLE "_prisma_migrations" (id varchar(36) PRIMARY KEY,checksum varchar(64) NOT NULL,finished_at timestamptz,migration_name varchar(255) NOT NULL,logs text,rolled_back_at timestamptz,started_at timestamptz NOT NULL DEFAULT now(),applied_steps_count integer NOT NULL DEFAULT 0);`+hashes.map(h=>`INSERT INTO "_prisma_migrations"(id,checksum,finished_at,migration_name,applied_steps_count)VALUES('${randomUUID()}','${h.checksum}',now(),'${h.name}',1);`).join(""));
+  sql("jf_catalog",`CREATE SCHEMA isolation; CREATE TABLE isolation.fixture_identity(nonce text PRIMARY KEY); INSERT INTO isolation.fixture_identity VALUES('${nonce}'); GRANT USAGE ON SCHEMA isolation,public TO ${app}; GRANT SELECT ON isolation.fixture_identity TO ${app}; GRANT CONNECT ON DATABASE jf_catalog TO ${app}; GRANT SELECT,INSERT,UPDATE ON ALL TABLES IN SCHEMA public TO ${app}; GRANT DELETE ON "JfSession","JfToken","JfRateBucket","JfMedia","JfDirectoryBusiness" TO ${app}; REVOKE UPDATE ON "JfCheckoutSnapshot","JfPaymentEvent","JfAudit" FROM ${app}; REVOKE ALL ON "_prisma_migrations" FROM ${app}; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${app};`);
+  const settings={url:`postgresql://${app}:${password}@127.0.0.1:${port}/jf_catalog?connection_limit=4`,nonce,app,port,hashes:join(output,"historical-hashes.json")};
+  const acceptance=mode=>{assert.equal(sql("postgres","SELECT system_identifier FROM pg_control_system();").trim(),identity);const r=spawnSync(process.execPath,["--import","tsx","tests/fee-migration-support.ts",mode],{env:{...clean,NODE_ENV:"test",JF_DISPOSABLE_FIXTURE:JSON.stringify(settings)},encoding:"utf8",timeout:180000});writeFileSync(join(output,"migration-"+mode+".log"),(r.stdout??"")+(r.stderr??""));console.log(r.stdout);assert.equal(r.status,0,"Historical migration "+mode+" failed");};
+  acceptance("seed");
+  const deployed=spawnSync(process.execPath,["node_modules/prisma/build/index.js","migrate","deploy"],{env:{...clean,DATABASE_URL:`postgresql://${admin}@127.0.0.1:${port}/jf_catalog`,NEXT_TELEMETRY_DISABLED:"1"},encoding:"utf8",timeout:180000});writeFileSync(join(output,"migration-deploy.log"),(deployed.stdout??"")+(deployed.stderr??""));assert.equal(deployed.status,0,"Prisma migration deploy failed");
+  assert.equal(Number(sql("jf_catalog",'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;').trim()),9);
+  sql("jf_catalog",`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${app};`);
+  acceptance("verify");snapshots.push(catalog());
+  const last=names[8],bytes=readFileSync("prisma/migrations/"+last+"/migration.sql");hashes.push({name:last,checksum:createHash("sha256").update(bytes).digest("hex")});
+  if(old.migrations.length===9){assert.deepEqual(old.migrations.slice(0,8),hashes.slice(0,8));assert.deepEqual(old.snapshots.slice(0,9),snapshots.slice(0,9));if(old.migrations[8].checksum!==hashes[8].checksum){const tracked=spawnSync("git",["ls-tree","-r","--name-only","HEAD","--","prisma/migrations/"+last+"/migration.sql"],{env:clean,encoding:"utf8"});assert.equal(tracked.status,0);assert.equal(tracked.stdout.trim(),"","Never repin a committed migration");writeFileSync("scripts/phase6b/baseline.json",JSON.stringify({...old,migrations:hashes,snapshots:[...old.snapshots.slice(0,9),snapshots[9]]},null,2)+"\n");}else assert.deepEqual(old.snapshots,snapshots);}else{assert.equal(old.migrations.length,8);writeFileSync("scripts/phase6b/baseline.json",JSON.stringify({...old,migrations:hashes,snapshots:[...old.snapshots,snapshots[9]]},null,2)+"\n");}
+  console.log("Verified all prior catalog boundaries and appended only the v3 boundary.");
+  const migrations=readdirSync("prisma/migrations",{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().slice(0,8).map(name=>readFileSync("prisma/migrations/"+name+"/migration.sql","utf8")).join("\n");
+  const helper=`
+import { PrismaClient } from "@prisma/client";
+import { PrismaRepository } from "../../lib/core/prisma-repository";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { after } from "node:test";
+const clients:PrismaClient[]=[];
+const settings=JSON.parse(process.env.JF_DISPOSABLE_FIXTURE!);
+class DisposableRepository extends PrismaRepository {
+ acceptServiceCatalog: () => Promise<void>;
+ constructor(){
+  const run=(input:string)=>execFileSync(settings.psql,["-X","-h","127.0.0.1","-p",String(settings.port),"-U",settings.admin,"-d",settings.database,"-qAt","-v","ON_ERROR_STOP=1"],{input,encoding:"utf8",env:{PATH:process.env.PATH,SYSTEMROOT:process.env.SYSTEMROOT}});
+  if(run("SELECT system_identifier FROM pg_control_system();").trim()!==settings.identity)throw Error("Disposable cluster identity mismatch");
+  if(run("SELECT nonce FROM public.fixture_identity;").trim()!==settings.nonce)throw Error("Disposable fixture identity mismatch");
+  const schema="owned_"+randomUUID().replaceAll("-","");
+  run('CREATE SCHEMA "'+schema+'"; SET search_path TO "'+schema+'";'+settings.migrations+'GRANT USAGE ON SCHEMA "'+schema+'" TO '+settings.app+'; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA "'+schema+'" TO '+settings.app+'; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA "'+schema+'" TO '+settings.app+'; REVOKE UPDATE,DELETE ON "JfCheckoutSnapshot","JfPaymentEvent","JfAudit" FROM '+settings.app+'; REVOKE DELETE ON "JfRequest","JfRefund" FROM '+settings.app+';');
+  const client=new PrismaClient({datasources:{db:{url:settings.url+"?schema="+schema+"&connection_limit=4"}}});clients.push(client);super(client);
+  this.acceptServiceCatalog=async()=>{run('SET search_path TO "'+schema+'";'+settings.newMigration.replaceAll('SET search_path TO public','SET search_path TO "'+schema+'"')+'GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA "'+schema+'" TO '+settings.app+';');};
+ }
+}
+after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
+`;
+  const source=readFileSync("tests/service-catalog.test.ts","utf8").replaceAll('"../lib/','"../../lib/').replaceAll('"../components/','"../../components/').replace('"./provider-fixtures"','"../../tests/provider-fixtures"').replaceAll("await fixture()","await fixture(10, new DisposableRepository())").replace('import { MemoryRepository } from "../../lib/core/repository";','');
+  writeFileSync(generated,helper+source);
+  const url=`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`;
+  // Native Prisma connections are constrained by the fresh cluster, role, nonce and grants;
+  // a JavaScript network guard is not relied upon for native-engine isolation.
+  result=spawnSync(process.execPath,["--import","tsx","--test",generated],{env:{...clean,NODE_ENV:"test",JF_DISPOSABLE_FIXTURE:JSON.stringify({psql:join(bin,"psql.exe"),port,admin,database,identity,nonce,app,migrations,newMigration:bytes.toString(),url})},encoding:"utf8",timeout:240000});
+  writeFileSync(join(output,"postgres-tests.log"),(result.stdout??"")+(result.stderr??""));
+  console.log(result.stdout);if(result.status!==0)throw Error("Disposable PostgreSQL service catalog regressions failed; see sanitized test log");
+  assert.equal(sql(database,`SELECT rolname,rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname='${app}';`).trim(),`${app}|f|f|f`);
+  writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:9,tests:11,restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
+} finally {
+  if(started || existsSync(join(data,"postmaster.pid")))execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-m","fast","-w","stop"],{env:clean,stdio:"ignore",timeout:30000});
+  if(existsSync(generated))rmSync(generated);
+  const marker=JSON.parse(readFileSync(join(root,"ownership.json"),"utf8"));assert.equal(marker.nonce,nonce);assert.equal(realpathSync(root),realpathSync(marker.root));assert.ok(root.startsWith(join(tmpdir(),"jf-service-catalog-disposable-")));
+  rmSync(root,{recursive:true});
+  const report=join(output,"postgres-results.json");if(existsSync(report)){const value=JSON.parse(readFileSync(report,"utf8"));value.cleanup="cluster stopped and owned temporary storage removed";writeFileSync(report,JSON.stringify(value,null,2));}console.log("Disposable cluster stopped; owned temporary storage removed.");
+}

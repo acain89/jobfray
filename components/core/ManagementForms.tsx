@@ -1,10 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 "use client";
 import { useState } from "react";
-import type { Business, BusinessMode, Offering, Resource, ModeConfig } from "@/lib/core/model";
+import type { Business, Offering, Resource, ModeConfig } from "@/lib/core/model";
 import { api, imageUpload } from "./api";
 import { localInstant, localParts } from "@/lib/core/time";
-const MODES: BusinessMode[] = ["RENTAL", "SERVICE", "QUOTE", "RESERVATION"];
 function cents(value: FormDataEntryValue | null): number {
     const s = String(value ?? "0");
     if (!/^\d+(?:\.\d{1,2})?$/.test(s))
@@ -26,7 +25,7 @@ export function ProfileForm({ business, onSaved }: {
             setError("");
             const f = new FormData(e.currentTarget);
             try {
-                await api("save-profile", { name: f.get("name"), slug: f.get("slug"), category: f.get("category"), description: f.get("description"), email: f.get("email"), phone: f.get("phone"), address: f.get("address"), addressPublic: f.has("addressPublic"), city: f.get("city"), zip: f.get("zip"), latitude: 0, longitude: 0, timeZone: f.get("timeZone"), modes: MODES.filter(m => f.has(m)), directory: f.has("directory") });
+                await api("save-profile", { name: f.get("name"), slug: f.get("slug"), category: f.get("category"), description: f.get("description"), email: f.get("email"), phone: f.get("phone"), address: f.get("address"), addressPublic: f.has("addressPublic"), city: f.get("city"), zip: f.get("zip"), latitude: 0, longitude: 0, timeZone: f.get("timeZone"), modes: [...new Set([...(business?.modes ?? []), "SERVICE"])], directory: f.has("directory") });
                 onSaved();
             }
             catch (err) {
@@ -39,7 +38,7 @@ export function ProfileForm({ business, onSaved }: {
     <h2>{business ? "Business information" : "1. Tell us about your business"}</h2><p>Your website is free. Banking information is never required.</p>
     <div className="form-grid"><label>Business name<input name="name" defaultValue={business?.name} maxLength={120} required/></label><label>Website slug<input name="slug" defaultValue={business?.slug} pattern="[a-z][a-z0-9\-]{1,38}[a-z0-9]" maxLength={40} required/><small>3-40 lowercase letters, numbers or hyphens.</small></label><label>Category<input name="category" defaultValue={business?.category} maxLength={100} required/></label><label>Business email<input name="email" type="email" defaultValue={business?.email} required/></label><label>Business phone<input name="phone" type="tel" placeholder="+15125550123" defaultValue={business?.phone} required/></label><label>Time zone<input name="timeZone" defaultValue={business?.timeZone ?? "America/Chicago"} required/></label></div>
     <label>Business description<textarea name="description" defaultValue={business?.description} rows={3} maxLength={2000} required/></label>
-    <fieldset><legend>Business modes</legend><div className="check-row">{MODES.map(m => <label key={m}><input type="checkbox" name={m} defaultChecked={business?.modes.includes(m) ?? false}/>{m}</label>)}</div></fieldset>
+
     <div className="form-grid"><label>Operating address (private by default)<input name="address" defaultValue={business?.address} placeholder="100 Test Lane, Austin, TX 78701" required/></label><label>City<input name="city" defaultValue={business?.city ?? "Austin"} required/></label><label>ZIP<input name="zip" defaultValue={business?.zip ?? "78701"} pattern="[0-9]{5}" required/></label></div>
     <label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business?.addressPublic ?? false}/>Show operating address publicly</label><label className="check"><input type="checkbox" name="directory" defaultChecked={business?.directory ?? true}/>Include my published business in the directory</label>
     <small>In the local sandbox, exact-address geocoding uses synthetic fixtures, including 100 Test Lane, Austin, TX 78701.</small>
@@ -89,21 +88,21 @@ export function ResourceForm({ business, resource, onSaved }: {
     <p>Today through the next 29 local dates. Checkout holds last 15 minutes. Existing confirmed obligations remain intact when these settings change.</p><button className="button">Save availability and capacity</button>{error && <p role="alert" className="error-text">{error}</p>}
   </form>;
 }
-function ModeFields({ mode, config }: {
-    mode: BusinessMode;
-    config: ModeConfig | undefined;
-}) {
+function ServiceFields({ config }: { config: ModeConfig | undefined }) {
     const [mobile, setMobile] = useState(config?.fulfillments.includes("MOBILE") ?? false);
-    const [kind, setKind] = useState(config?.price.kind ?? (mode === "RENTAL" ? "HOURLY" : "FIXED"));
-    const [interval, setInterval] = useState(config?.mode === "RESERVATION" ? config.interval : "SLOT");
-    return <fieldset><legend>{mode} settings</legend><div className="check-row"><label className="check"><input name={mode + "-MOBILE"} type="checkbox" checked={mobile} onChange={e => setMobile(e.target.checked)}/>{mode === "RENTAL" ? "Business delivery" : "Mobile"}</label><label className="check"><input name={mode + "-STOREFRONT"} type="checkbox" defaultChecked={config?.fulfillments.includes("STOREFRONT") ?? true}/>{mode === "RENTAL" ? "Customer pickup" : "Storefront"}</label></div>
-    <div className="form-grid">{mobile ? <label>Mobile/delivery radius (miles)<input type="number" name={mode + "-radius"} min={0} max={500} defaultValue={config?.radiusMiles ?? 10}/></label> : <input type="hidden" name={mode + "-radius"} value="0"/>}
-    {mode !== "QUOTE" && <><label>Pricing<select name={mode + "-price"} value={kind} onChange={e => { const price = e.target.value as ModeConfig["price"]["kind"]; setKind(price); if (price === "PER_NIGHT") setInterval("MULTIDAY"); }}>{(mode === "RENTAL" ? ["HOURLY", "DAILY"] : mode === "SERVICE" ? ["FIXED", "STARTING", "VARIABLE"] : ["FIXED", "PER_PERSON", "PER_NIGHT", "FREE"]).map(v => <option value={v} key={v}>{v.replaceAll("_", " ")}</option>)}</select></label>{kind !== "VARIABLE" && kind !== "FREE" && <label>Underlying price (USD)<input type="number" min={0} step="0.01" name={mode + "-cents"} defaultValue={config?.price.kind !== "VARIABLE" && config?.price.cents !== undefined ? (config.price.cents / 100).toFixed(2) : "0.00"}/></label>}<label>Minimum notice (minutes)<input type="number" name={mode + "-notice"} min={0} max={43200} defaultValue={config?.mode !== "QUOTE" ? config?.noticeMinutes ?? 60 : 60}/></label></>}
-    {mode === "SERVICE" && <><label>Appointment minutes<input type="number" name="SERVICE-duration" min={15} max={1440} defaultValue={config?.mode === "SERVICE" ? config.durationMinutes : 60}/></label><label>Buffer before (minutes)<input type="number" name="SERVICE-before" min={0} max={1440} defaultValue={config?.mode === "SERVICE" ? config.bufferBefore : 0}/></label><label>Buffer after (minutes)<input type="number" name="SERVICE-after" min={0} max={1440} defaultValue={config?.mode === "SERVICE" ? config.bufferAfter : 0}/></label></>}
-    {mode === "RENTAL" && <><label>Minimum rental units<input type="number" name="RENTAL-minimum" min={1} max={720} defaultValue={config?.mode === "RENTAL" ? config.minimumUnits : 1}/></label><label>Turnaround minutes<input type="number" name="RENTAL-turnaround" min={0} max={1440} defaultValue={config?.mode === "RENTAL" ? config.turnaroundMinutes : 0}/></label></>}
-    {mode === "RESERVATION" && <><label>Capacity counted by<select name="RESERVATION-capacity" defaultValue={config?.mode === "RESERVATION" ? config.capacityUnit : "SPACE"}><option value="SPACE">Pooled spaces</option><option value="PERSON">People</option></select></label><label>Reservation intervals<select name="RESERVATION-interval" value={interval} onChange={e => setInterval(e.target.value === "MULTIDAY" ? "MULTIDAY" : "SLOT")}><option value="SLOT" disabled={kind === "PER_NIGHT"}>Fixed time slots</option><option value="MULTIDAY">Multi-day intervals</option></select></label>{interval === "SLOT" ? <label>Slot minutes<input type="number" name="RESERVATION-slot" min={15} max={1440} defaultValue={config?.mode === "RESERVATION" ? config.slotMinutes : 60}/></label> : <input type="hidden" name="RESERVATION-slot" value="60"/>}<label>Minimum party size<input type="number" name="RESERVATION-minimum" min={1} max={10000} defaultValue={config?.mode === "RESERVATION" ? config.minimumParty : 1}/></label><label>Maximum party size<input type="number" name="RESERVATION-maximum" min={1} max={10000} defaultValue={config?.mode === "RESERVATION" ? config.maximumParty : 10}/></label><label>Arrival instructions<textarea name="RESERVATION-instructions" maxLength={500} defaultValue={config?.mode === "RESERVATION" ? config.arrivalInstructions : ""}/></label></>}
-    </div>{mode === "QUOTE" && <p>Quote requests and accepting quotes are free. The free quote workflow is temporarily unavailable. Quotes do not reserve time or start a payment.</p>}
-  </fieldset>;
+    const [kind, setKind] = useState(config ? ["FIXED", "ESTIMATED", "QUOTE_REQUIRED"].includes(config.price.kind) ? config.price.kind : "" : "FIXED");
+    return <fieldset><legend>Service settings</legend><div className="check-row"><label className="check"><input name="SERVICE-MOBILE" type="checkbox" checked={mobile} onChange={e => setMobile(e.target.checked)}/>I travel to customers</label><label className="check"><input name="SERVICE-STOREFRONT" type="checkbox" defaultChecked={config?.fulfillments.includes("STOREFRONT") ?? true}/>Customers visit my location</label></div>
+    <div className="form-grid">{mobile ? <label>Service radius (miles)<input type="number" name="SERVICE-radius" min="0.01" step="any" max={500} required defaultValue={config?.radiusMiles ?? 10}/></label> : <input type="hidden" name="SERVICE-radius" value="0"/>}
+    <label>Pricing<select name="SERVICE-price" required value={kind} onChange={e => setKind(e.target.value)}>{kind === "" && <option value="">Choose a service pricing type</option>}<option value="FIXED">Fixed price</option><option value="ESTIMATED">Estimated price range</option><option value="QUOTE_REQUIRED">Custom quote required</option></select></label>
+    {kind === "FIXED" && <label>Fixed service price (USD)<input name="SERVICE-cents" type="number" min={0} step="0.01" required defaultValue={config && "cents" in config.price ? (config.price.cents / 100).toFixed(2) : "0.00"}/></label>}
+    {kind === "ESTIMATED" && <><label>Estimated minimum (USD)<input name="SERVICE-minimum-price" type="number" min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.minimumCents / 100).toFixed(2) : ""}/></label><label>Estimated maximum (USD)<input name="SERVICE-maximum-price" type="number" min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.maximumCents / 100).toFixed(2) : ""}/></label><p>An estimate is not a guaranteed fixed price. Agree the final service price directly with your customer.</p></>}
+    <label>Estimated appointment duration (minutes)<input name="SERVICE-duration" type="number" min={15} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.durationMinutes : 60}/></label>
+    <label>Buffer before (minutes)<input name="SERVICE-before" type="number" min={0} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.bufferBefore : 0}/></label>
+    <label>Buffer after (minutes)<input name="SERVICE-after" type="number" min={0} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.bufferAfter : 0}/></label>
+    <label>Minimum notice (minutes)<input name="SERVICE-notice" type="number" min={0} max={43200} required defaultValue={config?.mode === "SERVICE" ? config.noticeMinutes : 60}/></label></div>
+    {kind === "" && <p>Historical pricing is retained until you explicitly choose a service pricing type. No price is converted automatically.</p>}
+    {kind === "QUOTE_REQUIRED" && <p>Quote requests are free. Submission remains unavailable until the free quote workflow is ready. This option never starts a payment.</p>}
+    </fieldset>;
 }
 export function OfferingForm({ business, resources, offering, onSaved }: {
     business: Business;
@@ -111,27 +110,25 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
     offering: Offering | null;
     onSaved: () => void;
 }) {
-    const [selected, setSelected] = useState<BusinessMode[]>(offering?.configurations.map(c => c.mode) ?? []), [photos, setPhotos] = useState(offering?.photos ?? []), [error, setError] = useState("");
+    const retired = offering?.configurations.some(c => c.mode !== "SERVICE") ?? false;
+    const [photos, setPhotos] = useState(offering?.photos ?? []), [error, setError] = useState("");
     return <form className="card stack" onSubmit={async (e) => {
             e.preventDefault();
             setError("");
             const f = new FormData(e.currentTarget);
             try {
-                const configs = selected.map(mode => {
-                    const kind = String(f.get(mode + "-price") ?? "VARIABLE"), base = { mode, fulfillments: (["MOBILE", "STOREFRONT"] as const).filter(v => f.has(mode + "-" + v)), radiusMiles: Number(f.get(mode + "-radius")), price: kind === "VARIABLE" ? { kind } : { kind, cents: kind === "FREE" ? 0 : cents(f.get(mode + "-cents")) } };
-                    return { ...base, ...(mode === "SERVICE" ? { durationMinutes: Number(f.get("SERVICE-duration")), bufferBefore: Number(f.get("SERVICE-before")), bufferAfter: Number(f.get("SERVICE-after")), noticeMinutes: Number(f.get(mode + "-notice")) } : mode === "RENTAL" ? { minimumUnits: Number(f.get("RENTAL-minimum")), turnaroundMinutes: Number(f.get("RENTAL-turnaround")), noticeMinutes: Number(f.get(mode + "-notice")) } : mode === "RESERVATION" ? { capacityUnit: f.get("RESERVATION-capacity"), interval: f.get("RESERVATION-interval"), slotMinutes: Number(f.get("RESERVATION-slot")), minimumParty: Number(f.get("RESERVATION-minimum")), maximumParty: Number(f.get("RESERVATION-maximum")), noticeMinutes: Number(f.get(mode + "-notice")), arrivalInstructions: f.get("RESERVATION-instructions") } : {}) };
-                });
-                await api("save-offering", { businessId: business.id, id: offering?.id, offering: { name: f.get("name"), description: f.get("description"), photos, active: f.has("active"), resourceId: f.get("resourceId") || null, configurations: configs } });
+                const kind = String(f.get("SERVICE-price"));
+                const price = kind === "QUOTE_REQUIRED" ? { kind } : kind === "ESTIMATED" ? { kind, minimumCents: cents(f.get("SERVICE-minimum-price")), maximumCents: cents(f.get("SERVICE-maximum-price")) } : { kind, cents: cents(f.get("SERVICE-cents")) };
+                const configs = retired ? offering!.configurations : [{ mode: "SERVICE", fulfillments: (["MOBILE", "STOREFRONT"] as const).filter(v => f.has("SERVICE-" + v)), radiusMiles: Number(f.get("SERVICE-radius")), price, durationMinutes: Number(f.get("SERVICE-duration")), bufferBefore: Number(f.get("SERVICE-before")), bufferAfter: Number(f.get("SERVICE-after")), noticeMinutes: Number(f.get("SERVICE-notice")) }];
+                await api("save-offering", { businessId: business.id, id: offering?.id, offering: { name: f.get("name"), description: f.get("description"), photos, active: f.has("active"), resourceId: retired ? offering!.resourceId : f.get("resourceId") || null, configurations: configs } });
                 onSaved();
             }
             catch (err) {
                 setError((err as Error).message);
             }
         }}>
-    <h2>{offering ? "Edit offering" : "Add an offering"}</h2><label>Name<input name="name" defaultValue={offering?.name} maxLength={120} required/></label><label>Description<textarea name="description" defaultValue={offering?.description} maxLength={2000} required/></label>
-    <fieldset><legend>Applicable modes</legend><div className="check-row">{[...new Set([...business.modes, ...(offering?.configurations.map(c => c.mode) ?? [])])].map(mode => <label key={mode}><input type="checkbox" checked={selected.includes(mode)} onChange={e => setSelected(a => e.target.checked ? [...a, mode] : a.filter(v => v !== mode))}/>{mode}</label>)}</div></fieldset>
-    <label>Shared capacity pool<select name="resourceId" defaultValue={offering?.resourceId ?? ""}><option value="">No scheduled capacity (quote only)</option>{resources.map(r => <option value={r.id} key={r.id}>{r.name} / {r.capacity} units</option>)}</select></label>
-    {selected.map(mode => <ModeFields key={mode} mode={mode} config={offering?.configurations.find(c => c.mode === mode)}/>)}
+    <h2>{offering ? "Edit service" : "Add a service"}</h2><label>Name<input name="name" defaultValue={offering?.name} maxLength={120} required/></label><label>Description<textarea name="description" defaultValue={offering?.description} maxLength={2000} required/></label>
+    {retired ? <p>Historical offering. Its retired configurations and capacity pool are preserved; they cannot be changed or reactivated. Create a service for new work.</p> : <><label>Shared capacity pool<select name="resourceId" required defaultValue={offering?.resourceId ?? ""}><option value="">Choose availability and capacity</option>{resources.map(r => <option value={r.id} key={r.id}>{r.name} / {r.capacity} units</option>)}</select></label><ServiceFields config={offering?.configurations.find(c => c.mode === "SERVICE")}/></>}
     <label>Offering photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={async (e) => {
             try {
                 const ids: string[] = [];
@@ -143,6 +140,6 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
                 setError((err as Error).message);
             }
         }}/></label><div className="photo-grid">{photos.map(id => <div key={id}><img src={"/media/" + id} alt="Offering preview" width={160} height={110}/><button type="button" onClick={() => setPhotos(a => a.filter(v => v !== id))}>Remove photo</button></div>)}</div>
-    <label className="check"><input type="checkbox" name="active" defaultChecked={offering?.active ?? true}/>Active for new requests</label><button className="button">Save offering</button>{error && <p className="error-text" role="alert">{error}</p>}
+    <label className="check"><input type="checkbox" name="active" defaultChecked={offering?.active ?? true} disabled={retired && !offering?.active}/>Active for new requests</label><button className="button">Save service</button>{error && <p className="error-text" role="alert">{error}</p>}
   </form>;
 }
