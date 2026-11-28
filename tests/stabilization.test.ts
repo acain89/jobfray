@@ -89,7 +89,7 @@ test("all administrator reasons have authority-checked, idempotent financial pro
         assert.equal(refund.id, duplicate.id);
         assert.equal((await f.service.confirmation(f.checkout.confirmationToken)).refundState, "PENDING");
         let creates = 0, polls = 0;
-        const ops = new PaymentOperations(f.repo, adapter({ refund: async () => { creates++; return { id: "re_synthetic", state: "pending", amountCents: 200 }; }, refundStatus: async () => { polls++; return { id: "re_synthetic", paymentId: refund.paymentId, state: "succeeded", amountCents: 200 }; } }), f.service, admins);
+        const ops = new PaymentOperations(f.repo, adapter({ refund: async () => { creates++; return { id: "re_synthetic", state: "pending", amountCents: 300 }; }, refundStatus: async () => { polls++; return { id: "re_synthetic", paymentId: refund.paymentId, state: "succeeded", amountCents: 300 }; } }), f.service, admins);
         await ops.run(now); assert.equal((await f.service.confirmation(f.checkout.confirmationToken)).refundState, "PENDING");
         await ops.run(new Date(now.getTime() + 120000)); await ops.run(new Date(now.getTime() + 180000));
         assert.equal(creates, 1); assert.equal(polls, 1);
@@ -114,7 +114,7 @@ test("refund authority rejects non-admin, cross-tenant, malformed, missing and r
 test("failed provider refunds project attention without claiming completion", async () => {
     const f = await settled(), admins = ["owner@example.test"];
     await requestRefund(f.repo, f.owner.token, admins, f.business.id, f.checkout.requestId, "LEGAL_REQUIREMENT", now);
-    await new PaymentOperations(f.repo, adapter({ refund: async () => ({ id: "re_failed", state: "failed", amountCents: 200 }) }), f.service, admins).run(now);
+    await new PaymentOperations(f.repo, adapter({ refund: async () => ({ id: "re_failed", state: "failed", amountCents: 300 }) }), f.service, admins).run(now);
     const receipt = await f.service.confirmation(f.checkout.confirmationToken);
     assert.equal(receipt.refundState, "FAILED"); assert.equal(receipt.request?.payment, "REFUND_REQUIRED");
 });
@@ -128,7 +128,7 @@ test("bounded refund cursor advances past leased and delayed operations to later
             await tx.put("operations", { id: "refund-operation:" + id, businessId: row.businessId, kind: "REFUND", state: i % 2 ? "RUNNING" : "PENDING", availableAt: new Date(now.getTime() + 3600000).toISOString(), leaseUntil: i % 2 ? new Date(now.getTime() + 3600000).toISOString() : null, attempts: 1, payload: {} });
         }
     });
-    let calls = 0; const ops = new PaymentOperations(f.repo, adapter({ refund: async () => { calls++; return { id: "re_eligible", state: "succeeded", amountCents: 200 }; } }), f.service, admins);
+    let calls = 0; const ops = new PaymentOperations(f.repo, adapter({ refund: async () => { calls++; return { id: "re_eligible", state: "succeeded", amountCents: 300 }; } }), f.service, admins);
     assert.equal((await ops.run(now)).refunds, 0);
     assert.equal((await ops.run(now)).refunds, 1); assert.equal(calls, 1);
 });
@@ -159,10 +159,10 @@ test("Node scheduler sends financial mode with Checkout off, rejects unsupported
  test("duplicate-charge refund preserves the fulfilled booking and its original settled payment", async () => {
     const f = await settled();
     const original = (await f.repo.transaction([], tx => tx.get("requests", f.checkout.requestId)))!;
-    const event = f.payments.signed({ eventId: "duplicate-financial-event", intentId: original.paymentIntentId!, paymentId: "mock_duplicate_charge", requestId: original.id, amountCents: 200, currency: "USD" });
+    const event = f.payments.signed({ eventId: "duplicate-financial-event", intentId: original.paymentIntentId!, paymentId: "mock_duplicate_charge", requestId: original.id, amountCents: 300, currency: "USD" });
     await f.service.paymentEvent(event.payload, event.signature, now);
     let calls = 0;
-    const ops = new PaymentOperations(f.repo, adapter({ refund: async id => { calls++; assert.equal(id, "mock_duplicate_charge"); return { id: "re_duplicate", state: "succeeded", amountCents: 200 }; } }), f.service);
+    const ops = new PaymentOperations(f.repo, adapter({ refund: async id => { calls++; assert.equal(id, "mock_duplicate_charge"); return { id: "re_duplicate", state: "succeeded", amountCents: 300 }; } }), f.service);
     await ops.run(now); await f.service.paymentEvent(event.payload, event.signature, now); await ops.run(now);
     const receipt = await f.service.confirmation(f.checkout.confirmationToken);
     assert.equal(calls, 1); assert.equal(receipt.status, "CONFIRMED"); assert.equal(receipt.request?.payment, "SUCCEEDED");

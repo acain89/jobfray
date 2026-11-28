@@ -5,7 +5,7 @@ import { parseDirectoryQuery } from "../lib/domain/policy";
 import { parseBusinessModes, parseFulfillments, parseModeConfig, validateOffering } from "../lib/domain/validation";
 import { assertCapacity } from "../lib/domain/capacity";
 import { validateAvailabilityRule, validateSchedulingPolicy } from "../lib/domain/scheduling";
-import { calculatePlatformFee, createCheckoutSnapshot, PRICING_POLICY_VERSION } from "../lib/server/fees";
+import { calculateHistoricalPlatformFee as calculatePlatformFee, createCheckoutSnapshot, PRICING_POLICY_VERSION } from "../lib/server/fees";
 import { prepareCheckout } from "../lib/server/checkout";
 import type { CheckoutStore, StoredCheckout } from "../lib/server/checkout";
 import { mapOfferingModeRow } from "../lib/server/catalog-mapping";
@@ -79,20 +79,18 @@ test("snapshot includes quantity, rental duration, fixed and unknown prices", ()
   const rental = offering("RENTAL", { kind: "KNOWN", unitAmountCents: 2500, basis: "QUANTITY_DURATION" });
   const snapshot = createCheckoutSnapshot(scope, modes, rental, "request", { mode: "RENTAL", fulfillment: "STOREFRONT", quantity: 2, durationUnits: 3 }, now);
   assert.equal(snapshot.underlyingSubtotalCents, 15000);
-  assert.equal(snapshot.platformFeeCents, 400);
+  assert.equal(snapshot.platformFeeCents, 300);
   assert.equal(snapshot.durationUnits, 3);
   assert.equal(snapshot.durationUnit, "DAY");
   assert.equal(snapshot.pricingPolicyVersion, PRICING_POLICY_VERSION);
   assert.equal(snapshot.processingCostPayer, "JOBFRAY");
   assert.ok(Object.isFrozen(snapshot));
   const fixed = createCheckoutSnapshot(scope, modes, offering("SERVICE", { kind: "KNOWN", basis: "FIXED", unitAmountCents: 0 }), "request", selection, now);
-  assert.equal(fixed.platformFeeCents, 200);
+  assert.equal(fixed.platformFeeCents, 300);
   const unknown = createCheckoutSnapshot(scope, modes, offering("RESERVATION", { kind: "UNKNOWN" }), "request", { ...selection, mode: "RESERVATION" }, now);
   assert.equal(unknown.underlyingSubtotalCents, null);
   assert.equal(unknown.platformFeeCents, 300);
-  const quote = createCheckoutSnapshot(scope, modes, offering("QUOTE"), "request", { ...selection, mode: "QUOTE", quantity: 100 }, now);
-  assert.equal(quote.underlyingSubtotalCents, 100000);
-  assert.equal(quote.platformFeeCents, 300);
+  assert.throws(() => createCheckoutSnapshot(scope, modes, offering("QUOTE"), "request", { ...selection, mode: "QUOTE", quantity: 100 }, now), /free.*unavailable/i);
 });
 test("checkout rejects overrides, unsafe totals and invalid selections", () => {
   for (const values of [
@@ -117,7 +115,7 @@ test("idempotent replay returns historical snapshot without reading changed pric
   const first = await prepareCheckout(store, scope, "request", "key", selection, now);
   assert.equal(await prepareCheckout(store, scope, "request", "key", selection, now), first);
   assert.equal(reads, 1);
-  assert.equal(first.platformFeeCents, 200);
+  assert.equal(first.platformFeeCents, 300);
   await assert.rejects(prepareCheckout(store, scope, "request", "key", { ...selection, quantity: 2 }, now), /conflict/);
   await assert.rejects(prepareCheckout(store, scope, "request", "different-key", selection, now), /conflict/);
   await assert.rejects(prepareCheckout(store, { ...scope, businessId: other }, "request", "key", selection, now), /scope/);

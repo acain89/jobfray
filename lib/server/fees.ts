@@ -1,19 +1,10 @@
 // Node-only module: never import into a Client Component. No provider dependencies.
 import { randomUUID } from "node:crypto";
-import type { BusinessMode, CheckoutSnapshot, FeeCents, Offering } from "../domain/types";
+import type { BusinessMode, CheckoutSnapshot, Offering } from "../domain/types";
 import { businessMode, count, fulfillment, integer, keys, parseModeConfig, record, text, validateOffering } from "../domain/validation";
 import type { TenantScope } from "../domain/access";
-export const PRICING_POLICY_VERSION = "jobfray-platform-fees-v2-2026-11-23";
-/** The sole fee calculator. Null is permitted only for a genuinely unknown stored price. */
-export function calculatePlatformFee(mode: BusinessMode, underlyingSubtotalCents: number | null): FeeCents {
-  businessMode(mode);
-  if (underlyingSubtotalCents !== null) integer(underlyingSubtotalCents);
-  if (mode === "QUOTE" || underlyingSubtotalCents === null) return 300;
-  if (underlyingSubtotalCents <= 3000) return 200;
-  if (underlyingSubtotalCents <= 7500) return 300;
-  if (underlyingSubtotalCents <= 15099) return 400;
-  return 500;
-}
+export { BOOKING_FEE_POLICY as PRICING_POLICY_VERSION, LEGACY_FEE_POLICY as LEGACY_PRICING_POLICY_VERSION, bookingFee as calculatePlatformFee, historicalPlatformFee as calculateHistoricalPlatformFee } from "../domain/fee-policy";
+import { BOOKING_FEE_POLICY as PRICING_POLICY_VERSION, bookingFee as calculatePlatformFee } from "../domain/fee-policy";
 function multiply(...factors: number[]): number {
   return factors.reduce((total, factor) => integer(total * integer(factor)), 1);
 }
@@ -32,6 +23,7 @@ export function createCheckoutSnapshot(scope: TenantScope, enabledModes: readonl
   keys(value, ["mode", "fulfillment", "quantity", "durationUnits"]);
   const mode = businessMode(value.mode);
   if (!enabledModes.includes(mode)) throw new Error("Business mode is disabled");
+  calculatePlatformFee(mode, null); // No new quote-only payment snapshots.
   const selectedFulfillment = fulfillment(value.fulfillment);
   const rawConfig = offering.configurations.find(c => c.mode === mode);
   if (!rawConfig) throw new Error("Unsupported offering mode");

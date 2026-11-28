@@ -47,14 +47,16 @@ test("all consolidated and registration routes retain the original PWA boundary"
   for (const route of ["/","/dashboard","/admin"]) assert.equal(isInstallationRoute(route),true);
   for (const route of ["/register","/find","/for-businesses","/how-it-works","/start-a-business","/get-your-business-online","/grow-your-business","/sites/example"]) assert.equal(isInstallationRoute(route),false);
 });
-test("Discover keeps every existing fee tier and direct-payment disclosure", () => {
+test("Discover discloses flat booking fees, free quotes and historical preservation", () => {
   const html=renderToStaticMarkup(createElement(PaymentDisclosures));
-  for (const band of ["$0.00 to $30.00","$30.01 to $75.00","$75.01 to $150.99","$151.00 and above"]) assert.ok(html.includes(band));
-  for(const fee of [2,3,4,5]) assert.ok(html.includes(`$${fee}`));
-  assert.match(html,/Customers pay businesses directly/);assert.match(html,/genuinely unknown offering price/);
+  assert.match(html,/flat.*\$3/);assert.match(html,/Quote requests are free/);
+  assert.doesNotMatch(html,/\$2|\$4|\$5/);
+  assert.match(html,/Customers pay businesses directly/);
   assert.match(html,/Later pricing changes do not recalculate historical transactions/);
-  assert.match(html,/Public customer Checkout remains disabled/);assert.doesNotMatch(html,/\$1(?:\D|$)|Stripe Connect/);
+  assert.match(html,/Public customer Checkout remains disabled/);
+  assert.match(html,/tax-exempt/);
 });
+
 test("public header is only home, sign in and existing canonical installation control", () => {
   const source=readFileSync("components/SiteShell.tsx","utf8"),header=source.slice(source.indexOf("export function SiteHeader"),source.indexOf("export function SiteFooter"));
   assert.equal((header.match(/<Link/g)??[]).length,2);assert.match(header,/href="\/login"/);assert.match(header,/canonicalHost=\{new URL\(siteOrigin\).hostname\}/);

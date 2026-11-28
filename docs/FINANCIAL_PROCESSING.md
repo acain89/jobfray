@@ -1,3 +1,5 @@
+> Historical operational evidence: the November 27 v3 policy supersedes new-transaction pricing below. Existing financial facts and canary amounts are unchanged. See [flat booking fee v3](FLAT_BOOKING_FEE_V3.md). This local change does not enable production Checkout.
+
 # JobFray recurring financial processing and public activation
 
 ## Processing contract

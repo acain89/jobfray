@@ -131,6 +131,8 @@ export type CustomerRequest = {
       readonly holdExpiresAt: Instant | null }
 );
 export type FeeCents = 200 | 300 | 400 | 500;
+/** New appointments; FeeCents remains broad solely for historical reads/refunds. */
+export type BookingFeeCents = 300;
 export interface CheckoutSnapshot {
   readonly id: string;
   readonly businessId: BusinessId;

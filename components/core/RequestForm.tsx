@@ -1,4 +1,5 @@
 "use client";
+import { QUOTE_UNAVAILABLE } from "@/lib/domain/fee-policy";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -77,7 +78,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             });
         }}>
       <fieldset className="stack request-fields" disabled={busy}>
-      <div className="form-grid"><label>Request type<select value={config.mode} disabled={busy} onChange={e => { setMode(e.target.value); setPhotos([]); const next = offering.configurations.find(c => c.mode === e.target.value)!; setPartySize(next.mode === "RESERVATION" ? next.minimumParty : 1); setSlots([]); setSlot(""); setFulfillment(offering.configurations.find(c => c.mode === e.target.value)!.fulfillments[0]!); }}>{offering.configurations.map(c => <option value={c.mode} key={c.mode}>{c.mode}</option>)}</select></label><label>Fulfillment<select value={fulfillment} disabled={busy} onChange={e => { setFulfillment(e.target.value as "MOBILE" | "STOREFRONT"); setSlots([]); setSlot(""); }}>{config.fulfillments.map(v => <option value={v} key={v}>{v === "MOBILE" ? config.mode === "RENTAL" ? "Business delivery" : "At your location" : config.mode === "RENTAL" ? "Customer pickup" : "At the business"}</option>)}</select></label></div>
+      <div className="form-grid"><label>Request type<select value={config.mode} disabled={busy} onChange={e => { setMode(e.target.value); setPhotos([]); setResult(null); pending.current = null; setPhoneModal(false); const next = offering.configurations.find(c => c.mode === e.target.value)!; setPartySize(next.mode === "RESERVATION" ? next.minimumParty : 1); setSlots([]); setSlot(""); setFulfillment(offering.configurations.find(c => c.mode === e.target.value)!.fulfillments[0]!); }}>{offering.configurations.map(c => <option value={c.mode} key={c.mode}>{c.mode}</option>)}</select></label><label>Fulfillment<select value={fulfillment} disabled={busy} onChange={e => { setFulfillment(e.target.value as "MOBILE" | "STOREFRONT"); setSlots([]); setSlot(""); }}>{config.fulfillments.map(v => <option value={v} key={v}>{v === "MOBILE" ? config.mode === "RENTAL" ? "Business delivery" : "At your location" : config.mode === "RENTAL" ? "Customer pickup" : "At the business"}</option>)}</select></label></div>
       <p>{priceDescription(config)} A separate customer-paid JF platform fee is shown before payment.</p>
       {config.mode === "RENTAL" && <label>Quantity<input name="quantity" type="number" min={1} max={10000} defaultValue={1} required/></label>}
       {config.mode === "RESERVATION" && <label>Party size<input name="party" type="number" min={config.minimumParty} max={config.maximumParty} value={partySize} onChange={e => { setPartySize(Number(e.target.value)); setSlots([]); setSlot(""); }} required/></label>}
@@ -102,10 +103,10 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                 setPhotos(v => [...v, ...added]);
             })}/><small>Up to 5 MB per image; private, validated and metadata-stripped.</small></label><div className="pills">{photos.map((id, i) => <button type="button" key={id} onClick={() => setPhotos(v => v.filter(x => x !== id))}>Photo {i + 1} / remove</button>)}</div></>}
       <aside className="notice"><h2>Before you continue</h2><p>{DISCLOSURE}</p><Link href="/terms">Read the draft Terms and privacy information</Link></aside>
-      {!result && <button className="button" disabled={busy || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
+      {!result && <button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>
     </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Underlying subtotal: <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
+    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Underlying subtotal: <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE"} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
 
     <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;if(e.shiftKey&&document.activeElement===yesButton.current){e.preventDefault();noButton.current?.focus();}else if(!e.shiftKey&&document.activeElement===noButton.current){e.preventDefault();yesButton.current?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
         setPhoneModal(false); }}>
@@ -135,14 +136,14 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             });
         }}>Yes — Continue to Payment</button><button type="button" ref={noButton} className="phone-confirm-no" onClick={editPhone}>No — Edit Phone Number</button></div>
     </dialog>
-    {error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}
+    {config.mode === "QUOTE" && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}
   </section>;
 }
 function priceDescription(c: ModeConfig) {
     if (c.mode === "QUOTE")
-        return "Quote request: $3 JF fee.";
+        return "Quote requests are free. This workflow is temporarily unavailable.";
     if (c.price.kind === "VARIABLE")
-        return "Underlying price is genuinely variable and arranged directly with the business; the JF fee is $3.";
+        return "Underlying price is genuinely variable and arranged directly with the business; the appointment booking fee is $3.";
     return `${c.price.kind === "STARTING" ? "Advertised minimum, not a guaranteed final price: " : "Underlying price: "}${money(c.price.cents)}${c.price.kind === "HOURLY" ? " per whole hour" : c.price.kind === "DAILY" ? " per whole local day" : c.price.kind === "PER_PERSON" ? " per person" : c.price.kind === "PER_NIGHT" ? " per calendar night" : ""}.`;
 }
 function formatPhone(value: string) { return /^\+1\d{10}$/.test(value) ? "+1 (" + value.slice(2, 5) + ") " + value.slice(5, 8) + "-" + value.slice(8) : value; }

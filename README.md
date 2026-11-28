@@ -45,10 +45,12 @@ taxes, discounts, extras, deposits or underlying-business payment collection.
 Four modes share a catalog, dashboard, scheduling and payment infrastructure.
 See [approved policies](docs/PHASE2_DECISIONS.md).
 
-Customer-paid JF fees (USD cents): 0-3000 -> 200; 3001-7500 -> 300;
-7501-15099 -> 400; 15100+ -> 500. Quotes/genuinely unknown prices -> 300.
-Quantity, applicable party size and rental/reservation duration enter the
-server-calculated underlying subtotal. Historical checkout snapshots are immutable.
+New appointment bookings use the immutable flat 300-cent policy
+`jobfray-booking-fee-v3-2026-11-27`. Workers collect service payments independently;
+JobFray absorbs processing expenses on its fee. Historical v2 amounts remain
+unchanged. Quotes and quote acceptance are free; new quote Checkout is unavailable
+until the free workflow is implemented. Tax treatment remains unresolved and is a
+release prerequisite. See [versioned fee policy](docs/FLAT_BOOKING_FEE_V3.md).
 
 All scheduled occupancy, buffers and turnaround fit one rolling 30-local-calendar-
 day window including today. Holds last 15 minutes. DST gaps fail closed; repeated

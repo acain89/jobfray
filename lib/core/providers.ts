@@ -30,6 +30,9 @@ export function distanceMiles(a: Point, b: Point): number {
     return 3958.7613 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 export interface PaymentIntent {
+    pricingPolicyVersion?: string;
+    mode?: import("./model").BusinessMode;
+    underlyingSubtotalCents?: number | null;
     id: string;
     requestId: string;
     amountCents: number;

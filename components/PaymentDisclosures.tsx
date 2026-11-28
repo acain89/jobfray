@@ -1,27 +1,14 @@
-/** Existing fee disclosures, relocated without changing amounts or payment policy. */
+/** Current policy for new bookings; historical receipts retain their recorded policy. */
 export function PaymentDisclosures() {
   return <details id="fees" className="payment-disclosures"><summary>Requests, fees and payments</summary><div>
-    <p>Rentals, services, quotes and reservations share one business platform. Businesses can offer any combination, with mobile, storefront or both where applicable.</p>
     <section className="fee-content" aria-labelledby="fees-heading">
-      <h2 id="fees-heading">Customer-paid JobFray platform fees</h2>
-      <p>The fee is based on the underlying offering subtotal, including selected quantity and rental duration where applicable.</p>
-      <div className="table-scroll"><table>
-        <caption>Platform fee for one request</caption>
-        <thead><tr><th scope="col">Underlying subtotal</th><th scope="col">JobFray fee</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">$0.00 to $30.00</th><td>$2</td></tr>
-          <tr><th scope="row">$30.01 to $75.00</th><td>$3</td></tr>
-          <tr><th scope="row">$75.01 to $150.99</th><td>$4</td></tr>
-          <tr><th scope="row">$151.00 and above</th><td>$5</td></tr>
-          <tr><th scope="row">Quote request or genuinely unknown offering price</th><td>$3</td></tr>
-        </tbody>
-      </table></div>
-      <p>Quote requests cost $3 regardless of an indicative offering price. A known zero price uses the $2 tier.</p>
-      <p>Customers pay businesses directly for the underlying service, rental or reservation. JobFray collects only its own platform fee and pays its own Stripe processing costs.</p>
-      <p>The accepted subtotal, fee and pricing-policy version are saved at checkout. Later pricing changes do not recalculate historical transactions.</p>
+      <h2 id="fees-heading">A flat $3 customer booking fee</h2>
+      <p>Customers pay JobFray exactly $3 when booking an appointment, exclusive of any legally required tax that may subsequently be established. The worker&apos;s service price does not change this fee.</p>
+      <p>All worker functionality is free. Quote requests are free, and accepting a quote does not itself incur a charge. The free quote workflow is temporarily unavailable; no quote-only payment can be started.</p>
+      <p>Customers pay businesses directly for all service payments. JobFray collects only its own booking fee and absorbs its processing expenses. No worker subscription, commission or Stripe connection is required.</p>
+      <p>The accepted service-price information, booking fee and pricing-policy version are saved at checkout. Later pricing changes do not recalculate historical transactions. Earlier transactions retain their original recorded fees and refund eligibility.</p>
+      <p>Tax treatment remains subject to review. This policy does not represent the booking fee as tax-exempt or enable tax collection.</p>
     </section>
-    <aside className="notice"><h2>Requests and payments are not open yet</h2>
-      <p>Public customer Checkout remains disabled during the private preview. The disclosures above describe the existing payment model; they do not announce a public launch.</p>
-    </aside>
+    <aside className="notice"><h2>Requests and payments are not open yet</h2><p>Public customer Checkout remains disabled during the private preview. This policy does not announce a public launch.</p></aside>
   </div></details>;
 }

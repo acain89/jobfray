@@ -1,3 +1,4 @@
+import { historicalQuoteCheckout } from "./historical-fee-fixtures";
 import { createRequestCapability } from "../lib/core/request-capability";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -47,7 +48,8 @@ function input(f: Awaited<ReturnType<typeof fixture>>, mode: BusinessMode = "SER
 async function paid(f: Awaited<ReturnType<typeof fixture>>, result: {
     requestId: string;
     confirmationToken: string;
-}, at = now) { const intent = await f.service.intent(result.requestId, result.confirmationToken, now), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
+    historicalIntent?: import("../lib/core/providers").PaymentIntent;
+}, at = now) { const intent = result.historicalIntent ?? await f.service.intent(result.requestId, result.confirmationToken, now), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
 test("verified email/password authentication, recovery, session revocation and token replay", async () => {
     const repo = new MemoryRepository();
     await register(repo, { email: profile.email, password }, now);
@@ -98,16 +100,16 @@ test("publication readiness, draft isolation, revision conflicts and public proj
     await unpublish(f.repo, f.owner.token, b.id, now);
     assert.equal(await publishedSite(f.repo, b.slug), null);
 });
-test("all four modes execute end-to-end against mock payment and transactional repositories", async () => {
+test("scheduled bookings and historical quotes retain end-to-end payment and repository integrity", async () => {
     for (const mode of ["RENTAL", "SERVICE", "QUOTE", "RESERVATION"] as const) {
         const f = await fixture(), data = input(f, mode);
         if (mode === "QUOTE") {
             const png = await sharp({ create: { width: 16, height: 16, channels: 3, background: "white" } }).png().toBuffer();
             data.photos = [(await uploadImage(f.repo, { businessId: f.business.id, kind: "QUOTE", bytes: png, contentType: "image/png", capability: f.capability, browser: "synthetic-browser-capability-binding" }, now)).id];
         }
-        const checkout = await f.service.checkout(data, f.capability, "end-to-end-" + mode, now, "synthetic-browser-capability-binding");
+        const checkout = mode === "QUOTE" ? await historicalQuoteCheckout(f, data, f.capability, "end-to-end-" + mode, now, "synthetic-browser-capability-binding") : await f.service.checkout(data, f.capability, "end-to-end-" + mode, now, "synthetic-browser-capability-binding");
         assert.equal(checkout.snapshot.underlyingSubtotalCents, mode === "RENTAL" ? 4000 : mode === "RESERVATION" ? 6000 : mode === "SERVICE" ? 3000 : null);
-        assert.equal(checkout.snapshot.platformFeeCents, mode === "SERVICE" ? 200 : 300);
+        assert.equal(checkout.snapshot.platformFeeCents, 300);
         assert.equal((await f.service.confirmation(checkout.confirmationToken)).status, "PENDING_PAYMENT");
         assert.equal((await paid(f, checkout)).status, mode === "QUOTE" ? "DELIVERED" : "CONFIRMED");
         const receipt = await f.service.confirmation(checkout.confirmationToken);
@@ -147,7 +149,7 @@ test("idempotent submissions preserve immutable facts after catalog/mode changes
 test("payment signatures, identity binding, durable replay and interrupted processing", async () => {
     const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "payment", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent);
     await assert.rejects(f.service.paymentEvent(event.payload, "00", now), /Unverified/);
-    const bad = f.payments.signed({ eventId: randomUUID(), requestId: r.requestId, intentId: "wrong-intent", paymentId: "wrong-charge", amountCents: 200, currency: "USD" });
+    const bad = f.payments.signed({ eventId: randomUUID(), requestId: r.requestId, intentId: "wrong-intent", paymentId: "wrong-charge", amountCents: 300, currency: "USD" });
     await assert.rejects(f.service.paymentEvent(bad.payload, bad.signature, now), /identity/);
     const replayed = new BookingService(f.repo, f.geo, f.payments, "synthetic-confirmation-signing-key-123456789");
     assert.equal((await replayed.paymentEvent(event.payload, event.signature, now)).status, "CONFIRMED");
@@ -213,7 +215,7 @@ test("secure images reject spoofed types, oversize input and cross-tenant access
 });
 test("quote photo bounds, 200-character maximum and forbidden scheduling are enforced", async () => {
     const f = await fixture();
-    await assert.rejects(f.service.checkout(input(f, "QUOTE"), f.capability, "no-photo", now, "synthetic-browser-capability-binding"), /1-3 photos/);
+    await assert.rejects(f.service.checkout(input(f, "QUOTE"), f.capability, "no-photo", now, "synthetic-browser-capability-binding"), /free.*unavailable/i);
     assert.throws(() => parseSelection({ ...input(f, "QUOTE"), contact: { ...input(f, "QUOTE").contact, notes: "x".repeat(201) } }));
     assert.throws(() => parseSelection({ ...input(f, "QUOTE"), photos: ["a", "b", "c", "d"] }));
 });
@@ -302,7 +304,7 @@ test("starting prices remain minimums; free reservation uses the known-zero fee 
         const c = config(mode);
         await saveOffering(f.repo, f.owner.token, f.business.id, f.offering.id, { ...payload, configurations: [{ ...c, price }] }, now);
         const r = await f.service.checkout(input(f, mode), f.capability, "pricing", now, "synthetic-browser-capability-binding");
-        assert.equal(r.snapshot.platformFeeCents, mode === "SERVICE" ? 400 : 200);
+        assert.equal(r.snapshot.platformFeeCents, 300);
         if (mode === "SERVICE")
             assert.match(r.snapshot.priceLabel, /minimum/);
     }
@@ -334,12 +336,12 @@ test("expired quote image bytes are removed without deleting confirmation/financ
 test("a second verified charge on the same intent queues duplicate-charge remediation without erasing confirmation", async () => {
     const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "duplicate-charge", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now), first = f.payments.event(intent);
     await f.service.paymentEvent(first.payload, first.signature, now);
-    const second = f.payments.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "synthetic-second-charge", requestId: r.requestId, amountCents: 200, currency: "USD" });
+    const second = f.payments.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "synthetic-second-charge", requestId: r.requestId, amountCents: 300, currency: "USD" });
     assert.equal((await f.service.paymentEvent(second.payload, second.signature, now)).status, "CONFIRMED");
     const refunds = await f.repo.transaction([], tx => tx.find("refunds", { requestId: r.requestId }));
     assert.equal(refunds[0]!.reason, "DUPLICATE_CHARGE");
     assert.equal(refunds[0]!.paymentId, "synthetic-second-charge");
-    const replay = f.payments.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "synthetic-second-charge", requestId: r.requestId, amountCents: 200, currency: "USD" });
+    const replay = f.payments.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "synthetic-second-charge", requestId: r.requestId, amountCents: 300, currency: "USD" });
     await f.service.paymentEvent(replay.payload, replay.signature, now);
     assert.equal((await f.repo.transaction([], tx => tx.find("refunds", { requestId: r.requestId }))).length, 1);
     assert.equal((await f.repo.transaction([], tx => tx.find("outbox", { kind: "CONFIRMED_REQUEST" }))).length, 1);

@@ -1,3 +1,5 @@
+> Historical operational evidence: the November 27 v3 policy supersedes new-transaction pricing below. Existing financial facts and canary amounts are unchanged. See [flat booking fee v3](FLAT_BOOKING_FEE_V3.md). This local change does not enable production Checkout.
+
 ﻿# JobFray production Stripe configuration
 
 Production configuration is saved and staged. This is not a production launch or a live payment acceptance result. The actual API readback, account readiness and legacy audit are recorded in [artifacts/jobfray-stripe-production](../artifacts/jobfray-stripe-production). Secrets are held by Render and Stripe; none are written in this document or the sanitized reports.

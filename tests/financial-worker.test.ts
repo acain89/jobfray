@@ -24,7 +24,7 @@ test("concurrent refund workers claim one lease, preserve stable key and poll th
     const f = await refundFixture(); let creates = 0, reads = 0, unblock!: () => void, began!: () => void;
     const started = new Promise<void>(r => { began = r; }), barrier = new Promise<void>(r => { unblock = r; });
     const keys: string[] = [];
-    const stripe = adapter({ refund: async (payment, key) => { creates++; keys.push(key); assert.equal(payment, f.row.paymentId); began(); await barrier; return { id: "re_owned", state: "pending", amountCents: 200 }; }, refundStatus: async id => { reads++; assert.equal(id, "re_owned"); return { id, paymentId: f.row.paymentId, state: "succeeded", amountCents: 200 }; } });
+    const stripe = adapter({ refund: async (payment, key) => { creates++; keys.push(key); assert.equal(payment, f.row.paymentId); began(); await barrier; return { id: "re_owned", state: "pending", amountCents: 300 }; }, refundStatus: async id => { reads++; assert.equal(id, "re_owned"); return { id, paymentId: f.row.paymentId, state: "succeeded", amountCents: 300 }; } });
     const ops = new PaymentOperations(f.repo, stripe, f.service);
     const first = ops.run(at); await started;
     await ops.run(at); assert.equal(creates, 1); unblock(); await first;
@@ -56,7 +56,7 @@ test("refund rejects unauthorized reasons and provider creation beyond the idemp
 
 test("refund lease fencing ignores a stale provider result and crash recovery reuses the same key", async () => {
     const f = await refundFixture(); const keys: string[] = []; let stolen = false;
-    const ops = new PaymentOperations(f.repo, adapter({ refund: async (_id, key) => { keys.push(key); if (!stolen) { stolen = true; await f.repo.transaction([], async tx => { const o = (await tx.get("operations", "refund-operation:" + f.row.id))!; await tx.put("operations", { ...o, leaseToken: "new-owner" }); }); } return { id: "re_same", state: "succeeded", amountCents: 200 }; } }), f.service);
+    const ops = new PaymentOperations(f.repo, adapter({ refund: async (_id, key) => { keys.push(key); if (!stolen) { stolen = true; await f.repo.transaction([], async tx => { const o = (await tx.get("operations", "refund-operation:" + f.row.id))!; await tx.put("operations", { ...o, leaseToken: "new-owner" }); }); } return { id: "re_same", state: "succeeded", amountCents: 300 }; } }), f.service);
     await ops.run(at); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.providerId, undefined);
     await ops.run(new Date(at.getTime() + 61000));
     assert.equal(keys.length, 2); assert.equal(keys[0], keys[1]); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", f.row.id)))?.state, "REFUNDED");
@@ -65,7 +65,7 @@ test("refund lease fencing ignores a stale provider result and crash recovery re
 test("duplicate refund rows cannot issue separate provider refunds for one payment", async () => {
     const f = await refundFixture(); let creates = 0;
     await f.repo.transaction([], tx => tx.put("refunds", { ...f.row, id: "zz-duplicate", createdAt: new Date(at.getTime() + 1).toISOString() }));
-    await new PaymentOperations(f.repo, adapter({ refund: async () => { creates++; return { id: "re_once", state: "succeeded", amountCents: 200 }; } }), f.service).run(at);
+    await new PaymentOperations(f.repo, adapter({ refund: async () => { creates++; return { id: "re_once", state: "succeeded", amountCents: 300 }; } }), f.service).run(at);
     assert.equal(creates, 1); assert.equal((await f.repo.transaction([], tx => tx.get("refunds", "zz-duplicate")))?.state, "FAILED");
 });
 

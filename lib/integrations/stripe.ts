@@ -1,7 +1,8 @@
+import { BOOKING_FEE_POLICY, QUOTE_UNAVAILABLE, recordedFee } from "../domain/fee-policy";
 import { createHmac, timingSafeEqual, createHash } from "node:crypto";
 import type { PaymentAdapter, PaymentIntent, VerifiedPayment } from "../core/providers";
 import { AppError } from "../core/validation";
-import { DISCLOSURE } from "../core/model";
+import { disclosureForPolicy } from "../core/model";
 import { request, object, text, form, networkTransport, type Transport } from "./http";
 export interface StripeConfig {
     key: string;
@@ -22,17 +23,17 @@ export class StripeAdapter implements PaymentAdapter {
     private async account() { const account = await this.api("account"); if (account.id !== this.config.account)
         throw new AppError("Stripe account mismatch", 502); }
     async create(input: Omit<PaymentIntent, "id">): Promise<PaymentIntent> {
-        if (input.currency !== "USD" || !Number.isSafeInteger(input.amountCents) || ![200, 300, 400, 500].includes(input.amountCents))
-            throw new AppError("Invalid platform fee");
+        if (input.currency !== "USD" || input.mode === "QUOTE") throw new AppError(input.mode === "QUOTE" ? QUOTE_UNAVAILABLE : "Invalid platform fee");
+        recordedFee({ mode: input.mode ?? "SERVICE", underlyingSubtotalCents: input.underlyingSubtotalCents ?? null, pricingPolicyVersion: input.pricingPolicyVersion ?? BOOKING_FEE_POLICY, platformFeeCents: input.amountCents });
         const providerExpiresAt = input.providerExpiresAt ?? Math.floor(this.clock() / 1000) + 1800;
         if (!Number.isSafeInteger(providerExpiresAt) || providerExpiresAt < Math.floor(this.clock() / 1000) + 1800 || providerExpiresAt > Math.floor(this.clock() / 1000) + 86400)
             throw new AppError("Invalid provider checkout expiry");
         await this.account();
         const session = await this.api("checkout/sessions", "POST", {
             mode: "payment", "allowed_payment_method_types[0]": "card", "wallet_options[link][display]": "never",
-            "line_items[0][price_data][currency]": "usd", "line_items[0][price_data][unit_amount]": String(input.amountCents), "line_items[0][price_data][product_data][name]": "JobFray platform facilitation fee", "line_items[0][quantity]": "1",
-            "metadata[jobfray_request_id]": input.requestId, "payment_intent_data[metadata][jobfray_request_id]": input.requestId, "client_reference_id": input.requestId,
-            "custom_text[submit][message]": DISCLOSURE.slice(0, 1200), success_url: this.config.origin + "/confirmation", cancel_url: this.config.origin + "/confirmation", expires_at: String(providerExpiresAt),
+            "line_items[0][price_data][currency]": "usd", "line_items[0][price_data][unit_amount]": String(input.amountCents), "line_items[0][price_data][product_data][name]": (input.pricingPolicyVersion ?? BOOKING_FEE_POLICY) === BOOKING_FEE_POLICY ? "JobFray appointment booking fee" : "JobFray platform facilitation fee", "line_items[0][quantity]": "1",
+            ...((input.pricingPolicyVersion ?? BOOKING_FEE_POLICY) === BOOKING_FEE_POLICY ? { "metadata[jobfray_pricing_policy]": BOOKING_FEE_POLICY } : {}), "metadata[jobfray_request_id]": input.requestId, "payment_intent_data[metadata][jobfray_request_id]": input.requestId, "client_reference_id": input.requestId,
+            "custom_text[submit][message]": disclosureForPolicy(input.pricingPolicyVersion ?? BOOKING_FEE_POLICY).slice(0, 1200), success_url: this.config.origin + "/confirmation", cancel_url: this.config.origin + "/confirmation", expires_at: String(providerExpiresAt),
             "automatic_tax[enabled]": "false", "adaptive_pricing[enabled]": "false", allow_promotion_codes: "false", integration_identifier: this.config.integrationId,
         }, input.idempotencyKey);
         this.assertSession(session, input.requestId, input.amountCents);

@@ -1,3 +1,4 @@
+import { QUOTE_UNAVAILABLE } from "../domain/fee-policy";
 import { refundAuthorizationAction } from "./refund-authorization";
 import { requestCapability } from "./request-capability";
 import { randomUUID, createHmac } from "node:crypto";
@@ -12,6 +13,7 @@ import { checkSchedule, localInstant, localParts, operatingWindows, startOfDay, 
 import { calculatePlatformFee, PRICING_POLICY_VERSION } from "../server/fees";
 import { assertCapacity } from "../domain/capacity";
 import { integer } from "../domain/validation";
+function requireAppointment(mode: string) { if (mode === "QUOTE") throw new AppError(QUOTE_UNAVAILABLE, 503); }
 function capacity(existing: Allocation[], candidate: Allocation, limit: number, now: Date) {
     const project = (a: Allocation) => ({ id: a.id, businessId: a.businessId as BusinessId, requestId: a.requestId, resourceId: a.resourceId as ResourceId, startsAt: a.start, endsAt: a.end, units: a.units, status: a.status, holdExpiresAt: a.expiresAt });
     const overlapping = existing.filter(a => Date.parse(a.end) > Date.parse(candidate.start) && Date.parse(a.start) < Date.parse(candidate.end));
@@ -76,6 +78,7 @@ export class BookingService {
         const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); return replay(tx); });
         if (cached)
             return cached;
+        requireAppointment(s.mode);
         await rateLimit(this.repo, "checkout-browser:" + s.businessId + ":" + hash(browser), 10, now);
         // No provider call occurs before contact verification or on a historical replay.
         const point = s.fulfillment === "MOBILE" ? await this.geocoder.address(s.contact.address) : null;
@@ -128,7 +131,7 @@ export class BookingService {
             const snapshot: Snapshot = Object.freeze({ id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
                 durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null,
                 priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: config.price.kind === "VARIABLE" ? null : config.price.cents,
-                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, policyDisclosureVersion: "jf-facilitation-v1" });
+                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, policyDisclosureVersion: "jf-booking-v3-2026-11-27" });
             assertAcceptedReview(acceptedReview,snapshot);
             await tx.put("snapshots", snapshot);
             await audit(tx, business.id, "CHECKOUT_HELD", "BROWSER_CAPABILITY", now, id);
@@ -137,6 +140,7 @@ export class BookingService {
     }
     async preview(input: unknown, now: Date) {
         const s = selection(input);
+        requireAppointment(s.mode);
         return this.repo.transaction([], async (tx) => {
             const business = await tx.get("businesses", s.businessId), offering = await tx.get("offerings", s.offeringId), config = offering?.configurations.find(c => c.mode === s.mode);
             if (!business?.published || business.status !== "PUBLISHED" || !offering?.active || offering.businessId !== business.id || !business.modes.includes(s.mode) || !config || !config.fulfillments.includes(s.fulfillment))
@@ -220,6 +224,7 @@ export class BookingService {
             const request = await tx.get("requests", requestId);
             if (!request || request.confirmationHash !== hash(token))
                 throw new AppError("Not found", 404);
+            requireAppointment(request.mode);
             if (request.status !== "PENDING_PAYMENT" || Date.parse(request.expiresAt) <= now.getTime())
                 throw new AppError("Checkout hold expired or already processed", 409);
             const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId }))[0]!;
@@ -231,6 +236,7 @@ export class BookingService {
             return { request, snapshot };
         });
         const intent = await this.payments.create({ requestId, amountCents: result.snapshot.platformFeeCents, currency: "USD", idempotencyKey: "jf-fee:" + requestId,
+            pricingPolicyVersion: result.snapshot.pricingPolicyVersion, mode: result.snapshot.mode, underlyingSubtotalCents: result.snapshot.underlyingSubtotalCents,
             providerExpiresAt: Math.floor(Date.parse(result.request.createdAt) / 1000) + 3600 });
         await this.repo.transaction(["tenant:" + result.request.businessId], async (tx) => {
             const current = (await tx.get("requests", requestId))!;

@@ -36,7 +36,7 @@ class DisposableRepository extends PrismaRepository {
   if(run("SELECT system_identifier FROM pg_control_system();").trim()!==settings.identity)throw Error("Disposable cluster identity mismatch");
   if(run("SELECT nonce FROM public.fixture_identity;").trim()!==settings.nonce)throw Error("Disposable fixture identity mismatch");
   const schema="owned_"+randomUUID().replaceAll("-","");
-  run('CREATE SCHEMA "'+schema+'"; SET search_path TO "'+schema+'";'+settings.migrations+'GRANT USAGE ON SCHEMA "'+schema+'" TO '+settings.app+'; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA "'+schema+'" TO '+settings.app+'; REVOKE UPDATE,DELETE ON "JfCheckoutSnapshot","JfPaymentEvent","JfAudit" FROM '+settings.app+'; REVOKE DELETE ON "JfRequest","JfRefund" FROM '+settings.app+';');
+  run('CREATE SCHEMA "'+schema+'"; SET search_path TO "'+schema+'";'+settings.migrations+'GRANT USAGE ON SCHEMA "'+schema+'" TO '+settings.app+'; GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA "'+schema+'" TO '+settings.app+'; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA "'+schema+'" TO '+settings.app+'; REVOKE UPDATE,DELETE ON "JfCheckoutSnapshot","JfPaymentEvent","JfAudit" FROM '+settings.app+'; REVOKE DELETE ON "JfRequest","JfRefund" FROM '+settings.app+';');
   const client=new PrismaClient({datasources:{db:{url:settings.url+"?schema="+schema+"&connection_limit=4"}}});clients.push(client);super(client);
  }
 }
@@ -51,7 +51,7 @@ after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
   writeFileSync(join(output,"postgres-tests.log"),(result.stdout??"")+(result.stderr??""));
   console.log(result.stdout);if(result.status!==0)throw Error("Disposable PostgreSQL onboarding regressions failed; see sanitized test log");
   assert.equal(sql(database,`SELECT rolname,rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname='${app}';`).trim(),`${app}|f|f|f`);
-  writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:7,tests:19,restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
+  writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:8,tests:19,restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
 } finally {
   if(started || existsSync(join(data,"postmaster.pid")))execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-m","fast","-w","stop"],{env:clean,stdio:"ignore",timeout:30000});
   if(existsSync(generated))rmSync(generated);

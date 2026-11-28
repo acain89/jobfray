@@ -1,3 +1,4 @@
+import { recordedFee } from "../domain/fee-policy";
 import { onboardingRecord } from "../domain/onboarding";
 import type { Table, Tables } from "./model";
 import { record, integer } from "../domain/validation";
@@ -73,7 +74,8 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         string(v.pricingPolicyVersion, 100);
         if ((v.priceKind === "UNKNOWN") !== (v.underlyingSubtotalCents === null))
             throw new AppError("Invalid stored pricing facts", 503);
-        // Never call the current fee calculator when reading historical facts.
+        recordedFee({ mode: v.mode, underlyingSubtotalCents: v.underlyingSubtotalCents, pricingPolicyVersion: v.pricingPolicyVersion, platformFeeCents: v.platformFeeCents });
+        // Historical reads validate their recorded policy, never today's policy.
     }
     return input as Tables[K];
 }

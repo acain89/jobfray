@@ -143,7 +143,7 @@ async function runSandbox(input,io=realIO()){
             const refund=u.pathname.match(/^\/v1\/refunds\/([^/]+)$/);
             if(method==='POST'&&u.pathname==='/v1/checkout/sessions'){
                 check(p.get('mode')==='payment'&&p.get('allowed_payment_method_types[0]')==='card'&&p.get('allowed_payment_method_types[1]')===null&&p.get('payment_method_types[0]')===null,'CHECKOUT_NOT_EXCLUSIVELY_CARD');
-                check([200,300,400,500].includes(Number(p.get('line_items[0][price_data][unit_amount]')))&&p.get('line_items[0][price_data][currency]')==='usd'&&p.get('line_items[0][quantity]')==='1'&&p.get('line_items[1][quantity]')===null,'NOT_EXCLUSIVELY_JOBFRAY_FEE');
+                check(Number(p.get('line_items[0][price_data][unit_amount]'))===300&&p.get('line_items[0][price_data][currency]')==='usd'&&p.get('line_items[0][quantity]')==='1'&&p.get('line_items[1][quantity]')===null,'NOT_EXCLUSIVELY_JOBFRAY_FEE');
                 check(p.get('integration_identifier')===integrationId&&!/transfer_data|application_fee|on_behalf_of|subscription_data|recurring|us_bank_account|ach/i.test(String(init.body)),'CONNECT_SUBSCRIPTION_ACH_OR_UNDERLYING_PAYMENT_FORBIDDEN');
                 check(p.get('success_url')===ORIGIN+'/confirmation'&&p.get('cancel_url')===ORIGIN+'/confirmation','PRODUCTION_CALLBACK_FORBIDDEN');
             }else if(method==='POST'&&u.pathname==='/v1/refunds')check(verifiedPayments.has(p.get('payment_intent')),'REFUND_NOT_BOUND_TO_THIS_RUN');
@@ -178,10 +178,10 @@ async function runSandbox(input,io=realIO()){
         operations=new PaymentOperations(repo,adapter,booking);
         const date=new Date(now.getTime()+2*86400000).toISOString().slice(0,10);
         let declinedChecked=false;
-        for(const mode of ['RENTAL','SERVICE','QUOTE','RESERVATION']){
+        for(const mode of ['RENTAL','SERVICE','RESERVATION']){
             report.stage='sandbox_checkout_'+mode;
             const value=selection(f,mode);if(mode!=='QUOTE'){value.startLocal=date+'T10:00';value.endLocal=date+(mode==='RENTAL'?'T12:00':'T11:00');}
-            // Exercise all four fee tiers through the real calculator, not by
+            // Exercise flat booking fees through the real calculator, not by
             // substituting arbitrary charge amounts: $80 rental, $30 service,
             // unknown quote and $160 reservation underlying subtotals stay local.
             if(mode==='RENTAL')value.quantity=4;
@@ -229,7 +229,7 @@ async function runSandbox(input,io=realIO()){
             const status=await adapter.refundStatus(refund.providerId);check(status.paymentId===payment.paymentId&&status.amountCents===fee.amountCents&&status.state==='succeeded','REFUND_READBACK_BINDING_FAILED');
             fee.refundVerified=true;fee.refundIdempotent=true;
         }
-        check(JSON.stringify(report.fees.map(f=>f.amountCents).sort((a,b)=>a-b))==='[200,300,400,500]','FOUR_PLATFORM_FEE_AMOUNTS_NOT_COVERED');
+        check(JSON.stringify(report.fees.map(f=>f.amountCents).sort((a,b)=>a-b))==='[300,300,300]','FLAT_BOOKING_FEE_NOT_COVERED');
         report.actualSandboxInteroperability=io.mode==='stripe_sandbox';report.status=io.mode==='stripe_sandbox'?'stripe_sandbox_checks_passed':'mocked_harness_checks_passed';report.stage='complete';
         report.signatureEvidence=listener.source;report.noConnectSubscriptionsACHUnderlyingPayments=true;
         report.productionActivation='Not authorized. See docs/STRIPE_SANDBOX_ACTIVATION.md; do not copy sandbox credentials or CLI signing secret to production.';

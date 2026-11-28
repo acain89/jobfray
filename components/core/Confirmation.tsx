@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { disclosureForPolicy } from "@/lib/core/model";
 import type { BookingService } from "@/lib/core/booking";
 import { api, query, money } from "./api";
 type Receipt = Awaited<ReturnType<BookingService["confirmation"]>>;
@@ -29,6 +30,6 @@ export function Confirmation() {
     catch {
         setCopied("Select and copy the protected link below.");
     } }}>Copy confirmation link</button></div><p>Save this confirmation or copy its protected link to reopen it. No automatic customer message is sent. Keep your link private.</p><details><summary>Protected confirmation link</summary><label>Save this private link<input readOnly value={link} onFocus={e => e.currentTarget.select()}/></label></details><p role="status">{copied}</p></> : <p>{receipt.refundState === "REFUNDED" ? "The unfulfilled request was refunded; this is not a booking confirmation." : receipt.status === "REFUND_REQUIRED" ? "JF could not fulfill this request; this is not a booking confirmation." : "A browser redirect is not proof of payment. Confirmation appears only after verified payment and successful allocation."}</p>}
-    <Link href="/terms">Terms and privacy information</Link>
+    <p>{disclosureForPolicy(receipt.snapshot.pricingPolicyVersion)}</p><Link href="/terms">Terms and privacy information</Link>
   </section>;
 }

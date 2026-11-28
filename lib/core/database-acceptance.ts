@@ -29,7 +29,7 @@ export async function acceptDatabase(raw: string) {
             if (!identity || identity.database !== "jobfray" || identity.role !== "jobfray_app" || !identity.ssl || !["TLSv1.2", "TLSv1.3"].includes(identity.protocol) || identity.bits < 128 || identity.role_limit !== 2) throw new Error("Database role or TLS mismatch");
             const sql = readFileSync("scripts/phase6b/catalog.sql", "utf8").trim().replace(/;$/, "");
             const catalog = await tx.$queryRawUnsafe<Array<{ catalog: unknown }>>("SELECT (" + sql + ") AS catalog");
-            if (canonical(catalog[0]?.catalog) !== canonical(baseline.snapshots[7])) throw new Error("Database catalog mismatch");
+            if (canonical(catalog[0]?.catalog) !== canonical(baseline.snapshots[baseline.migrations.length])) throw new Error("Database catalog mismatch");
             await tx.$executeRawUnsafe(aclChecks(baseline));
             return { accepted: true, ...identity, schemaMatches: true, privilegesVerified: true, connectionLimit: 2, poolTimeout: 10, connectTimeout: 10, certificateVerification: "strict", hostnameVerification: true, transport: "external_verified_tls", migrationsRun: 0 };
         }, { maxWait: 10000, timeout: 30000 });

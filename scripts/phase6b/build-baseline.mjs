@@ -19,5 +19,5 @@ try {
  const hashes=[];
  for(const name of migrations){const data=readFileSync('prisma/migrations/'+name+'/migration.sql');hashes.push({name,checksum:createHash('sha256').update(data).digest('hex')});sql(data.toString());snapshots.push(JSON.parse(sql(query)));}
  writeFileSync('scripts/phase6b/baseline.json',JSON.stringify({postgresMajor:17,schemaChecksum:createHash('sha256').update(readFileSync('prisma/schema.prisma')).digest('hex'),migrations:hashes,snapshots},null,2)+'\n');
- console.log('Built eight catalog fixtures from seven migrations on isolated loopback PostgreSQL 17.');
+ console.log('Built catalog fixtures for all pinned migrations on isolated loopback PostgreSQL 17.');
 } finally {if(started)run('pg_ctl.exe',['-D',root+'/data','-m','fast','-w','stop']);}

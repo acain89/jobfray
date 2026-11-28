@@ -30,7 +30,7 @@ export function targetFrom(raw:string | undefined):Target {
 }
 export function migrationsFromDisk(base:Baseline):Migration[] {
   const names=readdirSync('prisma/migrations',{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name).sort();
-  if(names.length!==7 || base.snapshots.length!==8 || base.postgresMajor!==17) throw new Error('Expected seven pinned migrations and eight PostgreSQL 17 catalog fixtures.');
+  if(names.length!==base.migrations.length || base.snapshots.length!==names.length+1 || names.length!==8 || base.postgresMajor!==17) throw new Error('Expected eight pinned migrations and nine PostgreSQL 17 catalog fixtures.');
   if(createHash('sha256').update(readFileSync('prisma/schema.prisma')).digest('hex')!==base.schemaChecksum)throw new Error('Prisma schema differs from the schema verified against this catalog fixture.');
   return names.map((name,i)=>{
     const bytes=readFileSync(`prisma/migrations/${name}/migration.sql`),checksum=createHash('sha256').update(bytes).digest('hex');
@@ -51,7 +51,7 @@ function ledgerCheck(migrations:Migration[]):string {
   return `IF to_regclass('public._prisma_migrations') IS NULL THEN n:=0; ELSE
     ${assertion(`(SELECT relkind='r' FROM pg_class WHERE oid='public._prisma_migrations'::regclass) AND (SELECT jsonb_agg(jsonb_build_array(attname,format_type(atttypid,atttypmod),attnotnull) ORDER BY attnum) FROM pg_attribute WHERE attrelid='public._prisma_migrations'::regclass AND attnum>0 AND NOT attisdropped)='[["id","character varying(36)",true],["checksum","character varying(64)",true],["finished_at","timestamp with time zone",false],["migration_name","character varying(255)",true],["logs","text",false],["rolled_back_at","timestamp with time zone",false],["started_at","timestamp with time zone",true],["applied_steps_count","integer",true]]'::jsonb`,'Unexpected migration ledger structure')}
     SELECT count(*) INTO n FROM public._prisma_migrations;
-    ${assertion('n<=7','Unexpected migration ledger size')}
+    ${assertion('n<='+migrations.length,'Unexpected migration ledger size')}
     FOR r IN SELECT * FROM public._prisma_migrations ORDER BY migration_name LOOP
       i:=i+1;
       ${assertion(`r.migration_name=(ARRAY[${migrations.map(m=>quote(m.name)).join(',')}])[i] AND r.checksum=(ARRAY[${migrations.map(m=>quote(m.checksum)).join(',')}])[i] AND r.finished_at IS NOT NULL AND r.rolled_back_at IS NULL AND r.applied_steps_count=1`,'Unexpected, incomplete, failed or changed migration ledger')}
@@ -85,7 +85,7 @@ export function permissions(table:string):string[] {
   return ['SELECT','INSERT',...(immutable.has(table)?[]:['UPDATE']),...(deleteTables.has(table)?['DELETE']:[])];
 }
 function tables(base:Baseline):string[] {
-  const last=base.snapshots[7] as {relations:unknown[][]};
+  const last=base.snapshots[base.migrations.length] as {relations:unknown[][]};
   return last.relations.filter(row=>row[1]==='r').map(row=>String(row[0]));
 }
 export function aclChecks(base:Baseline):string {
