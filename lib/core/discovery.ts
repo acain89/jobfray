@@ -13,7 +13,7 @@ export async function indexedDirectory(client:PrismaClient,q:DirectoryQuery):Pro
  const budget={remaining:6000};let cursor=readDirectoryCursor(q);const results:DirectoryRow[]=[],p=q.point,reviewIds=new Map<string,string>();
  const finish=async()=>{const sums=await indexedReviewSummaries(client,[...reviewIds.values()]);return results.map(r=>({...r,reviewSummary:sums[reviewIds.get(r.slug)!]??{count:0,average:null}}));};
  const rank=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,d.latitude,d.longitude)`:Prisma.sql`0::float8`;
- const eligibility=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,(b.document->>'latitude')::float8,(b.document->>'longitude')::float8)`:Prisma.sql`0::float8`;
+ const eligibility=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,d.latitude,d.longitude)`:Prisma.sql`0::float8`;
  const geographic=p?Prisma.sql`AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL AND public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<@) public.jf_box(${p.latitude}::float8,${p.longitude}::float8,1005::float8)`:Prisma.empty;
  const order=p?Prisma.sql`public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<->) public.jf_earth(${p.latitude}::float8,${p.longitude}::float8),d.id`:Prisma.sql`d.id`;
  const terms=searchTerms(q.text).map(group=>Prisma.sql`(${Prisma.join(group.map(term=>Prisma.sql`position(${term} IN lower(normalize(d.name||' '||d.category||' '||(o->>'name')||' '||(o->>'description'),NFKC)))>0`)," OR ")})`);
@@ -27,9 +27,9 @@ export async function indexedDirectory(client:PrismaClient,q:DirectoryQuery):Pro
  CROSS JOIN LATERAL(SELECT item.document AS o) shape
  WHERE item."businessId"=d.id AND (o->>'active')::boolean ${text}
  AND EXISTS(SELECT 1 FROM jsonb_array_elements(o->'configurations') c WHERE c->>'mode'='SERVICE'
- AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(c->'fulfillments') f WHERE (${q.fulfillment}='' OR f=${q.fulfillment})
- AND (${!p} OR ${eligibility} <= CASE f WHEN 'MOBILE' THEN (c->>'radiusMiles')::float8+5 ELSE 50 END)))) matched
- WHERE matched.offers IS NOT NULL ${geographic} ${after}
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(c->'fulfillments') f WHERE (${q.fulfillment}='' OR f=${q.fulfillment}) AND (f<>'MOBILE' OR b.document->'publicGeography'->'coverage' ? (o->>'id'))
+ AND (${!p} OR ${eligibility} <= CASE f WHEN 'MOBILE' THEN COALESCE((b.document->'publicGeography'->'coverage'->>(o->>'id'))::float8,-1000)+5 ELSE 50 END)))) matched
+ WHERE b.document->'publicGeography'->>'version'='2' AND d.document->>'geographyVersion'='2' AND d.latitude=(b.document->'publicGeography'->'anchor'->>'latitude')::float8 AND d.longitude=(b.document->'publicGeography'->'anchor'->>'longitude')::float8 AND matched.offers IS NOT NULL ${geographic} ${after}
  AND (${!q.licensed} OR b.document->'declarations'->'licensed'->>'answer'='YES')
  AND (${!q.insured} OR b.document->'declarations'->'insured'->>'answer'='YES')
  ORDER BY ${order} LIMIT 40`);

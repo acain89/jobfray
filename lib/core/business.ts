@@ -1,3 +1,5 @@
+import {publicCoverageRadius} from "../domain/public-coverage";
+import { publicAnchor, geographyProblem } from "./public-geography";
 import { reviewSummaries,publicReviewItems } from "./reviews";
 import { nextAvailability } from "./discovery-availability";
 import { directoryRow,directoryCursor,readDirectoryCursor,validateDirectoryQuery,DIRECTORY_PAGE_SIZE,type DirectoryRow } from "./discovery-contract";
@@ -28,7 +30,8 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
         number(discoveryPoint.latitude, -90, 90);
         number(discoveryPoint.longitude, -180, 180);
     }
-    return repo.transaction(["business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
+    const hint=await ownerBusiness(repo,rawSession,now);
+    return repo.transaction([...(hint?["tenant:"+hint.id]:[]),"business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
         const { account } = await session(tx, rawSession, now), existing = (await tx.find("businesses", { ownerId: account.id }))[0];
         if(existing?.published && existing.slug!==data.slug)throw new AppError("Your published website address cannot be changed",409);
         if(existing?.slug!==data.slug)availableSlug(data.slug);
@@ -43,6 +46,7 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
             row.discoveryPoint = discoveryPoint;
         else if (existing?.zip !== data.zip)
             delete row.discoveryPoint;
+        if(existing?.publicGeography&&(existing.latitude!==row.latitude||existing.longitude!==row.longitude)){const problem=geographyProblem(row,await businessOfferings(tx,row.id));if(problem)throw new AppError(problem,409);row.publicGeography={...existing.publicGeography,revision:randomUUID()};}
         await tx.put("businesses", row);
         await audit(tx, row.id, "BUSINESS_SAVED", account.id, now);
         return row;
@@ -97,6 +101,8 @@ export async function saveResource(repo: Repository, token: string | undefined, 
         return row;
     });
 }
+/** Canonical, geography-only comparison; PostgreSQL JSONB key order must not invalidate proofs. */
+function geographicConfiguration(item:Offering|null){return JSON.stringify(item?{active:item.active,configurations:item.configurations.filter(c=>c.mode==="SERVICE").map(c=>({fulfillments:[...c.fulfillments].sort(),radiusMiles:c.fulfillments.includes("MOBILE")?c.radiusMiles:null}))}:null);}
 export async function saveOffering(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
     const data = offering(input, businessId, id ?? randomUUID());
     publicText(data.name);publicText(data.description);
@@ -124,6 +130,11 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
             const media = await tenantRecord(tx, "media", image, businessId);
             if (media.kind !== "BUSINESS")
                 throw new AppError("Invalid offering photo");
+        }
+        if(business.publicGeography&&geographicConfiguration(previous)!==geographicConfiguration(data)){
+            const all=(await businessOfferings(tx,businessId)).filter(o=>o.id!==data.id);all.push(data);
+            if(publicCoverageRadius(business.publicGeography,data.id)!==undefined){const problem=geographyProblem(business,all);if(problem)throw new AppError(problem,409);}
+            business.publicGeography={...business.publicGeography,revision:randomUUID()};await tx.put("businesses",business);
         }
         await tx.put("offerings", data);
         await audit(tx, businessId, "OFFERING_SAVED", scope.accountId, now);
@@ -177,6 +188,7 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
     const offerings = (await businessOfferings(tx, business.id)).filter(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)));
     if (!offerings.length)
         errors.push("Add at least one active offering in an enabled mode.");
+    const geographyError=geographyProblem(business,offerings);if(geographyError)errors.push(geographyError);
     const resources = new Map((await tx.find("resources", { businessId: business.id })).map(resource => [resource.id, resource]));
     for (const item of offerings) {
         try{publicText(item.name,business.address);publicText(item.description,business.address);}catch{errors.push("Remove contact details or links from service text.");}
@@ -228,11 +240,13 @@ export async function suspend(repo: Repository, token: string | undefined, busin
         return { suspended: true };
     });
 }
-export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: safePublicText(o.name,"Service",b.address), description: safePublicText(o.description,"Details available when booking.",b.address), photos: o.photos, configurations: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)) }; }
+/** Dedicated public DTO: no private operational radius field. */
+export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:safePublicText(o.description,"Details available when booking.",b.address),photos:o.photos,configurations};}
+
 export function publicBusiness(b: Business, offerings: Offering[]) {
  const safe=(value:string,fallback:string)=>safePublicText(value,fallback,b.address);
  const source=b.published!,content={...source,headline:safe(source.headline,"Welcome"),description:safe(source.description,"Discover our services."),testimonials:source.testimonials.filter(t=>!([t.name,t.text].some(v=>safePublicText(v,"",b.address)==="")))};
- return {id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.city,"Local area"),timeZone:b.timeZone,address:null,locationLabel:safe(b.city,"Local area")+" "+b.zip,selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
+ return {id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.publicGeography?.label??"Local area","Local area"),timeZone:b.timeZone,address:null,locationLabel:b.publicGeography?safe(b.publicGeography.label,"Local area"):"Public service area awaiting review",selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
 }
 export async function publishedSite(repo: Repository, slug: string) {
     const site=await repo.transaction([], async (tx) => {
@@ -245,15 +259,14 @@ export async function publishedSite(repo: Repository, slug: string) {
 }
 export async function directory(repo:Repository,query:{text:string;mode:string;fulfillment:string;zip:string;point?:Point;after?:string;licensed?:boolean;insured?:boolean;available?:boolean;now?:Date},geocoder:Geocoder){
  if(query.zip&&!/^\d{5}$/.test(query.zip))throw new AppError("Enter a valid five-digit ZIP code");
- const point=query.point??(query.zip?await geocoder.zip(query.zip):null),q={...query,point};validateDirectoryQuery(q);
+ const sourcePoint=query.point??(query.zip?await geocoder.zip(query.zip):null);if(sourcePoint&&(!Number.isFinite(sourcePoint.latitude)||!Number.isFinite(sourcePoint.longitude)||Math.abs(sourcePoint.latitude)>90||Math.abs(sourcePoint.longitude)>180))throw new AppError("Choose a valid location");const point=sourcePoint?{latitude:Math.round(sourcePoint.latitude*100)/100,longitude:Math.round(sourcePoint.longitude*100)/100}:null,q={...query,point};validateDirectoryQuery(q);
  if(repo.searchDirectory)return repo.searchDirectory(q);
- const budget={remaining:6000},cursor=readDirectoryCursor(q),result:{rank:number;id:string;row:DirectoryRow}[]=[],centroids=new Map<string,Point>();let afterId:string|undefined;
+ const budget={remaining:6000},cursor=readDirectoryCursor(q),result:{rank:number;id:string;row:DirectoryRow}[]=[];let afterId:string|undefined;
  // Only the isolated file/memory adapters use this bounded-page fallback. Production uses indexed SQL.
  while(true){const page=await repo.transaction([],async tx=>{
  const businesses=await tx.find("businesses",{status:"PUBLISHED",directory:true},{limit:100,afterId}),ids=businesses.map(b=>b.id);if(!ids.length)return {businesses,offerings:[],resources:[],allocations:[]};
  const oneOf={field:"businessId",values:ids},offerings=await tx.find("offerings",{active:true},{oneOf}),resources=await tx.find("resources",{},{oneOf}),allocations=[...await tx.find("allocations",{},{oneOf}),...await tx.find("appointmentSlots",{},{oneOf})];return {businesses,offerings,resources,allocations};});
- for(const b of page.businesses){let location:Point|null=b.addressPublic?b:b.discoveryPoint??null;
- if(point&&!location){location=centroids.get(b.zip)??await geocoder.zip(b.zip);if(centroids.size<1000)centroids.set(b.zip,location);}
+ for(const b of page.businesses){const location=publicAnchor(b);
  const rank=point&&location?distanceMiles(point,location):0;if(cursor&&(rank<cursor.rank||rank===cursor.rank&&b.id<=cursor.id))continue;
  const offers=page.offerings.filter(o=>o.businessId===b.id),row=directoryRow(b,offers,q,location);if(!row)continue;
  const availability=nextAvailability(b,offers,page.resources,page.allocations,row,q,budget);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);

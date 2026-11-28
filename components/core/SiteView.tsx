@@ -3,7 +3,8 @@ import { servicePriceLabel } from "@/lib/domain/service-catalog";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import type { WebsiteContent, ModeConfig } from "@/lib/core/model";
+import type { PublicConfiguration } from "@/lib/core/public-geography";
+import type { WebsiteContent } from "@/lib/core/model";
 export const PAGE_COLORS = ["#faf9f6", "#f2f6f4", "#f2f5fa", "#fff8ef", "#f7f3f8", "#fdf5f4", "#eff7f7", "#f6f5ed", "#f4f4f4", "#ffffff"];
 export const COMPONENT_COLORS = ["#ffffff", "#e8f0ea", "#e8edf6", "#f5e9d9", "#eee6f2", "#f5e4e2", "#e0efef", "#eeeddc", "#e9e9e9", "#f7f8fa"];
 export const TRIM_COLORS = ["#204e40", "#243f63", "#5c354d", "#663f23", "#334d4d", "#4a4167", "#563d32", "#303e35", "#39414b", "#1f2428"];
@@ -26,7 +27,7 @@ export interface SiteData {
         name: string;
         description: string;
         photos: string[];
-        configurations: ModeConfig[];
+        configurations: PublicConfiguration[];
     }[];
 }
 export function SiteView({ site, preview = false, platformOrigin = "" }: {
@@ -45,7 +46,7 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
         <div className="pills">{o.configurations.map(c => <span key={c.mode}>{c.mode}</span>)}</div><h3>{o.name}</h3><p>{o.description}</p>
         {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED" ? servicePriceLabel(c.price) : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
           {!preview && <Link className="site-button" href={`${platformOrigin}/request/${site.slug}/${o.id}?mode=${c.mode}`}>{c.price.kind === "QUOTE_REQUIRED" || c.mode === "QUOTE" ? "Request a free quote" : c.mode === "RENTAL" ? "Choose rental dates" : c.mode === "RESERVATION" ? "Make a reservation" : "Book a service"}</Link>}
-          <p>{c.fulfillments.map(f=>f==="MOBILE"?`Mobile service within ${c.radiusMiles} miles`:f==="STOREFRONT"?"Visit our storefront (approximate location above)":f).join(" · ")}</p>{c.mode==="SERVICE"&&<p>Appointments: {c.durationMinutes} minutes. Check current availability when booking.</p>}
+          <p>{c.fulfillments.map(f=>f==="MOBILE"?`Mobile service within ${c.publicCoverageRadiusMiles} miles`:f==="STOREFRONT"?"Visit our storefront (approximate location above)":f).join(" · ")}</p>{c.mode==="SERVICE"&&<p>Appointments: {c.durationMinutes} minutes. Check current availability when booking.</p>}
         </div>)}
       </article>)}
     </div></section>

@@ -8,7 +8,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { SiteData } from "./SiteView";
-import type { ModeConfig, Selection } from "@/lib/core/model";
+import type { PublicConfiguration } from "@/lib/core/public-geography";
+import type { Selection } from "@/lib/core/model";
+import type { CustomerSnapshot } from "@/lib/core/customer-snapshot";
 import type { CheckoutResult } from "@/lib/core/booking";
 import { DISCLOSURE } from "@/lib/core/model";
 import { api, imageUpload, money } from "./api";
@@ -128,7 +130,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                 if (!pending.current || !result)
                     throw new Error("Review your current request first");
                 const proof=botToken;setBotToken("");setBotReset(v=>v+1);
-                const checkout = await api<CheckoutResult>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
+                const checkout = await api<Omit<CheckoutResult,"snapshot">&{snapshot:CustomerSnapshot}>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
                 if(checkout.status!=="PENDING_PAYMENT"){router.push("/confirmation");return;}
                 if (sandbox) {
                     await api("mock-pay", { requestId: checkout.requestId });
@@ -149,7 +151,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
     {(config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{(error.includes("existing payment")||error.includes("hold expired"))&&<Link href="/confirmation">Open the existing protected payment attempt</Link>}{message && <p role="status">{message}</p>}
   </section>;
 }
-function priceDescription(c: ModeConfig) {
+function priceDescription(c: PublicConfiguration) {
     if (c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED") return servicePriceLabel(c.price);
     if (c.mode === "QUOTE")
         return "Quote-only payments are unavailable. Use the free quote form.";

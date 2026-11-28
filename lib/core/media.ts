@@ -1,3 +1,4 @@
+import { receiptAccess } from "./receipt-capability";
 import { quoteCapability,getFreeQuote } from "./quotes";
 import { requestCapability } from "./request-capability";
 import type { MediaStorage } from "../integrations/cloudinary";
@@ -103,7 +104,7 @@ export async function readImage(repo: Repository, id: string, sessionToken: stri
             catch { /* do not disclose existence */ }
         }
         if (confirmationToken) {
-            const request = (await tx.find("requests", { confirmationHash: hash(confirmationToken) }))[0];
+            const request = await receiptAccess(tx,confirmationToken,now).catch(()=>null);
             if (request?.confirmedAt && request.businessId === image.businessId && request.photos.includes(id))
                 return image;
         }

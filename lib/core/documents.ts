@@ -1,3 +1,4 @@
+import { publicGeography } from "./public-geography";
 import {financialFacts} from "../domain/financial-facts";
 import { verifiedReview,reviewReport } from "../domain/reviews";
 import { appointmentDocument } from "../domain/appointments";
@@ -15,6 +16,13 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="operations"&&["GEOGRAPHY_BUDGET","GEOGRAPHY_PROOF","RECEIPT_STATE","RECEIPT_KEY_REVOCATION"].includes(String(v.kind))){
+        const p=record(v.payload);if(v.state!=="DONE"||v.attempts!==0||v.leaseUntil!==null)throw new AppError("Invalid security record",503);
+        if(v.kind==="GEOGRAPHY_BUDGET"){keys(p,["entries"]);if(!Array.isArray(p.entries)||p.entries.length>100||p.entries.some(e=>!e||typeof e!=="object"||!("address" in e)||typeof e.address!=="string"||!/^[a-f0-9]{64}$/.test(e.address)||!("at" in e)||typeof e.at!=="string"||!Number.isFinite(Date.parse(e.at))))throw new AppError("Invalid address budget",503);}
+        if(v.kind==="GEOGRAPHY_PROOF"){keys(p,["revision","point","offeringId","fulfillment","scope"]);string(p.revision,100);string(p.offeringId,100);const point=record(p.point);keys(point,["latitude","longitude"]);number(point.latitude,-90,90);number(point.longitude,-180,180);if(p.fulfillment!=="MOBILE"||typeof p.scope!=="string"||!/^[a-f0-9]{64}$/.test(p.scope)||!v.businessId)throw new AppError("Invalid eligibility scope",503);}
+        if(v.kind==="RECEIPT_KEY_REVOCATION"){keys(p,["version","revoked","at"]);if(typeof p.version!=="string"||!/^[a-z0-9-]{1,40}$/.test(p.version)||p.revoked!==true||v.businessId!==null||typeof p.at!=="string"||!Number.isFinite(Date.parse(p.at)))throw new AppError("Invalid receipt key cutoff",503);}
+        if(v.kind==="RECEIPT_STATE"){keys(p,["legacyDisabled","revoked","changedAt"]);if(p.legacyDisabled!==true||typeof p.revoked!=="boolean"||typeof p.changedAt!=="string"||!Number.isFinite(Date.parse(p.changedAt))||!v.businessId)throw new AppError("Invalid receipt revocation",503);}
+    }
     if(table==="operations"&&(v.kind==="FINANCIAL_FACT"||v.kind==="FINANCIAL_STATE")){const p=record(v.payload);financialFacts(p.facts);if(!v.businessId||v.state!=="DONE")throw new AppError("Invalid financial scope",503);}
     if(table==="outbox"){if(!["PENDING","SENDING","SENT","FAILED"].includes(String(v.state)))throw new AppError("Invalid delivery state",503);if(v.failureCode!==undefined)string(v.failureCode,80);}
     if(table==="operations"&&v.kind==="REVIEW_REPORT"){reviewReport(v.payload);if(!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid report scope",503);}
@@ -25,6 +33,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     if(table==="rates"&&v.entries!==undefined){const entries=v.entries;if(!Array.isArray(entries)||entries.length>1000||entries.length!==v.count||entries.some(t=>typeof t!=="string"||!Number.isFinite(Date.parse(t))||new Date(t).toISOString()!==t))throw new AppError("Invalid rolling rate record",503);}
     if(table==="operations"&&String(v.kind).startsWith("ABUSE_")){const p=record(v.payload);if(!["ABUSE_BLOCK","ABUSE_REPORT","ABUSE_QUOTE","ABUSE_RETRY"].includes(String(v.kind))||v.state!=="DONE"||v.leaseUntil!==null||v.attempts!==0||!v.businessId)throw new AppError("Invalid abuse record",503);if(typeof v.availableAt!=="string"||!Number.isFinite(Date.parse(v.availableAt))||new Date(v.availableAt).toISOString()!==v.availableAt)throw new AppError("Invalid abuse expiry",503);string(p.requestId,100);keys(p,v.kind==="ABUSE_BLOCK"?["requestId","reason","actor","createdAt","active"]:v.kind==="ABUSE_REPORT"?["requestId","reason","actor","createdAt"]:v.kind==="ABUSE_QUOTE"?["requestId","quoteState"]:["requestId","payloadHash"]);if(v.kind==="ABUSE_RETRY"&&(typeof p.payloadHash!=="string"||!/^[a-f0-9]{64}$/.test(p.payloadHash)))throw new AppError("Invalid quote fingerprint",503);if(v.kind==="ABUSE_BLOCK"||v.kind==="ABUSE_REPORT"){if(!["SPAM","INAPPROPRIATE","MISLEADING","HARASSMENT","OTHER"].includes(String(p.reason)))throw new AppError("Invalid abuse reason",503);string(p.actor,100);if(typeof p.createdAt!=="string"||!Number.isFinite(Date.parse(p.createdAt))||v.kind==="ABUSE_BLOCK"&&typeof p.active!=="boolean")throw new AppError("Invalid abuse metadata",503);}if(v.kind==="ABUSE_QUOTE"&&!["PENDING","RESPONDED","DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(String(p.quoteState)))throw new AppError("Invalid quote guard state",503);}
     if (table === "businesses") {
+        if(v.publicGeography!==undefined)publicGeography(v.publicGeography);
         if(v.workerOnboardingVersion!==undefined&&v.workerOnboardingVersion!==2)throw new AppError("Invalid worker onboarding version",503);
         if(v.workerName!==undefined)string(v.workerName,120);
         if(v.declarations!==undefined)declarations(v.declarations);
@@ -55,7 +64,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     if (table === "accounts") {
         if (v.onboarding !== undefined) onboardingRecord(v.onboarding);
         email(v.email);
-        if (typeof v.passwordHash !== "string" || !/^scrypt-32768:[A-Za-z0-9_-]+:[a-f0-9]{128}$/.test(v.passwordHash))
+        if (typeof v.passwordHash !== "string" || !/^(?:scrypt-32768|scrypt-v2-32768-8-3):[A-Za-z0-9_-]+:[a-f0-9]{128}$/.test(v.passwordHash))
             throw new AppError("Invalid stored credential", 503);
     }
     if (table === "requests") {

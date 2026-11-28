@@ -1,3 +1,4 @@
+import {confirmPublicGeography} from "../lib/core/geography-management";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OfferingForm } from "../components/core/ManagementForms";
@@ -64,6 +65,7 @@ test("custom quote service cannot create paid requests, holds or provider intent
 
 test("geographic eligibility remains exact for mobile services and storefront never requires a customer address",async()=>{
     const f=await fixture(),o=await create(f),s={...input(f),offeringId:o.id,fulfillment:"MOBILE" as const,contact:{...input(f).contact,address:"200 Customer Lane, Austin, TX 78701"}};
+    const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!;await confirmPublicGeography(f.repo,f.owner.token,b.id,{zip:"78701",coverage:{[f.offering.id]:8,[o.id]:8},revision:b.revision,confirmed:true},f.geo,now);
     const r=await f.service.checkout(s,f.capability,"eligible-mobile",now,"synthetic-browser-capability-binding");assert.equal(r.snapshot.platformFeeCents,300);
     const geo=f.geo.address.bind(f.geo);f.geo.address=async()=>({latitude:40,longitude:-100});
     await assert.rejects(f.service.checkout(s,f.capability,"outside-mobile",now,"synthetic-browser-capability-binding"),/outside/);f.geo.address=geo;

@@ -1,3 +1,4 @@
+import {confirmBrowserGeography} from "./public-geography-http-fixture.mjs";
 import { localBrowserOptions } from "./local-browser-options.mjs";
 // Local synthetic acceptance only; provider transport is mocked by the sandbox.
 import assert from "node:assert/strict";
@@ -26,7 +27,7 @@ try{
 
  await post("save-worker-details",{businessId:b.id,workerName:"Synthetic worker",licensed:"YES",insured:"NO"});
  for(const [name,price,fulfillments] of [["Lawn care",{kind:"FIXED",cents:4500},["MOBILE","STOREFRONT"]],["Garden maintenance",{kind:"ESTIMATED",minimumCents:5000,maximumCents:9000},["MOBILE"]],["Landscape plan",{kind:"QUOTE_REQUIRED"},["STOREFRONT"]]])await post("save-offering",{businessId:b.id,offering:{name,description:"Careful local garden work",photos:[],active:true,resourceId:resource.id,configurations:[{mode:"SERVICE",price,fulfillments,radiusMiles:25,durationMinutes:60,bufferBefore:15,bufferAfter:15,noticeMinutes:0}]}});
- await post("publish",{businessId:b.id});
+ await confirmBrowserGeography(post,get,b.id);await post("publish",{businessId:b.id});
  await context.clearCookies();
  const page=await context.newPage();page.on("pageerror",e=>evidence.pageErrors.push(e.message));
  const scan=async label=>{for(const width of [320,390,768,1280]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,label+" overflow "+width);const a=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();evidence.scans.push({label,width,violations:a.violations.map(v=>v.id)});assert.equal(a.violations.length,0,JSON.stringify(a.violations));if(label==="matching-results"&&[390,1280].includes(width))await page.screenshot({path:resolve(output,`discovery-${width}.png`),fullPage:true});}};

@@ -83,7 +83,7 @@ async function main() {
             try { await client.$transaction(async sql=>{
                 await sql.$executeRawUnsafe('INSERT INTO "JfOffering"(id,"businessId","resourceId",document)VALUES($1,$2,$3,$4::jsonb)',row.id,row.businessId,row.resourceId,JSON.stringify(row));
                 const projection=await sql.$queryRawUnsafe<Array<{document:{offerings:Array<{id:string;configurations:unknown[]}>};modes:string[]}>>('SELECT document,modes FROM "JfDirectoryBusiness" WHERE id=$1',row.businessId);
-                assert.deepEqual(projection[0]!.modes,["SERVICE"]);assert.deepEqual(projection[0]!.document.offerings.find(o=>o.id===row.id)!.configurations,row.configurations);
+                assert.deepEqual(projection[0]!.modes,["SERVICE"]);const expectedPublic=row.configurations.map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:null};});assert.deepEqual(projection[0]!.document.offerings.find(o=>o.id===row.id)!.configurations,expectedPublic);
                 throw Error("PROBE_ROLLBACK");
             }); } catch(error) {
                 if(valid){assert.ok(error instanceof Error&&error.message==="PROBE_ROLLBACK",String(error));acceptedServices++;}

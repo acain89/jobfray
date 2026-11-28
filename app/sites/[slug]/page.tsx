@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { websiteUrl } from "@/lib/domain/website";
 import { notFound } from "next/navigation";
 import { runtime, applicationEnabled } from "@/lib/core/runtime";
@@ -10,5 +11,5 @@ export async function generateMetadata({params}:{params:Promise<{slug:string}>})
 export default async function BusinessSitePage({params}:{params:Promise<{slug:string}>}) {
   const value=await site((await params).slug);if(!value)notFound();
   const structured={"@context":"https://schema.org","@type":"LocalBusiness",name:value.name,description:value.content.description,url:websiteUrl(value.slug,siteOrigin),areaServed:value.city};
-  return <><script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(structured).replace(/</g,"\u003c")}}/><SiteView site={value} platformOrigin={siteOrigin}/></>;
+  return <><script nonce={(await headers()).get("x-nonce")??undefined} type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(structured).replace(/</g,"\u003c")}}/><SiteView site={value} platformOrigin={siteOrigin}/></>;
 }

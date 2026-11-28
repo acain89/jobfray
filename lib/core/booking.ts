@@ -1,3 +1,6 @@
+import { customerSnapshot } from "./customer-snapshot";
+import { receiptAccess, receiptDelivery, assertReceiptIssuance } from "./receipt-capability";
+import { GeographicAdmission } from "./geographic-admission";
 import {financialFacts,financialTotals} from "../domain/financial-facts";
 import { ProviderFailure } from "../integrations/provider-failure";
 import { eligibleSlots } from "./availability";
@@ -16,7 +19,6 @@ import type { Repository, Transaction } from "./repository";
 import type { Allocation, RequestRecord, Selection, Snapshot } from "./model";
 import type { BusinessId, OfferingId, OwnerId, ResourceId } from "../domain/types";
 import type { Geocoder, PaymentAdapter } from "./providers";
-import { distanceMiles } from "./providers";
 import { AppError, selection, string } from "./validation";
 import { hash, rateLimit, enqueue, audit, ownerScope } from "./security";
 import { checkSchedule, localParts, startOfDay, addDays } from "./time";
@@ -65,6 +67,8 @@ export class BookingService {
         if (confirmationKey.length < 32 || !/^[a-z0-9-]{1,40}$/.test(keyVersion) || Object.entries(previousKeys).some(([id, key]) => !(/^[a-z0-9-]{1,40}$/.test(id)) || typeof key !== "string" || key.length < 32))
             throw new Error("Invalid confirmation signing configuration");
     }
+    get geography(){return this.geographyFor(this.geocoder);}
+    geographyFor(geocoder:Geocoder){return new GeographicAdmission(this.repo,geocoder,this.confirmationKey);}
     private confirmationToken(id: string, version = this.keyVersion) {
         const key = version === this.keyVersion ? this.confirmationKey : this.previousKeys[version];
         if (!key)
@@ -77,7 +81,7 @@ export class BookingService {
         const validateCapability = (tx: Transaction) => requestCapability(tx, capability, s.businessId, browser, now);
         const payloadHash = hash(JSON.stringify(quote?{selection:s,quoteId:quote.id,version:quote.version,response:quote.response}:s));
         const replay = async (tx: Transaction): Promise<CheckoutResult | null> => {
-            if(retryOf){const parent=await tx.get("requests",retryOf);if(!parent||parent.businessId!==s.businessId||parent.offeringId!==s.offeringId||(!retryToken||parent.confirmationHash!==hash(retryToken))||parent.confirmedAt||Date.parse(parent.expiresAt)>now.getTime())throw new AppError("Retry unavailable",409);const child=(await tx.find("requests",{businessId:s.businessId,retryOf}))[0];if(child){if(child.payloadHash!==payloadHash)throw new AppError("Retry already used for different appointment details",409);const snapshot=(await tx.find("snapshots",{requestId:child.id,businessId:s.businessId}))[0]!;return {requestId:child.id,confirmationToken:this.confirmationToken(child.id,child.confirmationKeyVersion??"v1"),snapshot,status:child.status};}}
+            if(retryOf){const parent=await receiptAccess(tx,retryToken??"",now,retryOf).catch(error=>{if(error instanceof AppError&&error.status===404)throw new AppError("Retry unavailable",409);throw error;});if(!parent||parent.businessId!==s.businessId||parent.offeringId!==s.offeringId||!retryToken||parent.confirmedAt||Date.parse(parent.expiresAt)>now.getTime())throw new AppError("Retry unavailable",409);const child=(await tx.find("requests",{businessId:s.businessId,retryOf}))[0];if(child){if(child.payloadHash!==payloadHash)throw new AppError("Retry already used for different appointment details",409);const snapshot=(await tx.find("snapshots",{requestId:child.id,businessId:s.businessId}))[0]!;return {requestId:child.id,confirmationToken:this.confirmationToken(child.id,child.confirmationKeyVersion??"v1"),snapshot,status:child.status};}}
             const previous = (await tx.find("requests", { businessId: s.businessId, idempotencyKey: key }))[0];
             if (previous) {
                 if (previous.browserHash !== hash(browser))
@@ -93,16 +97,18 @@ export class BookingService {
         const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); const previous = await replay(tx); if (previous) return previous; const item = await tx.get("offerings", s.offeringId); if (item?.businessId === s.businessId && item.configurations.find(c => c.mode === s.mode)?.price.kind === "QUOTE_REQUIRED"&&!quote) throw new AppError(QUOTE_UNAVAILABLE, 503); return null; });
         if (cached)
             return cached;
+        await this.repo.transaction([],tx=>assertReceiptIssuance(tx,this.keyVersion));
         requireAppointment(s.mode);
         if(this.abuse)await this.abuse.booking(browser,s.businessId,s.contact.phone,bot?.principal??"",bot?.token,now);
         await rateLimit(this.repo, "checkout-browser:" + s.businessId + ":" + hash(browser), 10, now);
         // No provider call occurs before abuse validation or on a historical replay.
-        const point = s.fulfillment === "MOBILE" ? await this.geocoder.address(s.contact.address) : null;
-        return this.repo.transaction(["tenant:" + s.businessId], async (tx) => {
+        const eligibility = s.fulfillment === "MOBILE" ? await this.geography.address({browser,principal:bot?.principal??browser,businessId:s.businessId,offeringId:s.offeringId,address:s.contact.address,request:key+":"+capability},now) : null;
+        return this.repo.transaction(["tenant:" + s.businessId,"receipt-key:"+this.keyVersion], async (tx) => {
             await validateCapability(tx);
             const existing = await replay(tx);
             if (existing)
                 return existing;
+            await assertReceiptIssuance(tx,this.keyVersion);
             if(this.abuse)await this.abuse.assertUnblocked(tx,s.businessId,hash(browser),now);
             const business = await tx.get("businesses", s.businessId), offering = await tx.get("offerings", s.offeringId);
             if (!business || business.status !== "PUBLISHED" || !business.published || !offering || offering.businessId !== s.businessId || !offering.active || !business.modes.includes(s.mode))
@@ -112,8 +118,7 @@ export class BookingService {
             if (!config || !config.fulfillments.includes(s.fulfillment))
                 throw new AppError("Unsupported offering or fulfillment");
             if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
-            if (s.fulfillment === "MOBILE" && (!point || distanceMiles(point, business) > config.radiusMiles))
-                throw new AppError("The exact service address is outside the business service radius");
+            if(eligibility)await this.geography.assert(tx,eligibility,now);
             if (s.fulfillment !== "MOBILE" && s.contact.address)
                 throw new AppError("An address is not needed for storefront fulfillment");
             if (s.mode !== "RENTAL" && s.quantity !== 1)
@@ -147,6 +152,7 @@ export class BookingService {
             }
             else
                 await tx.put("requests", { ...this.request(s, id, expiresAt, hash(token), business, null, offering.name, now, ""), browserHash: hash(browser), idempotencyKey: key, payloadHash });
+            if(eligibility)await audit(tx,business.id,"GEOGRAPHY_ADMITTED_V2:"+eligibility.revision+":"+offering.id,"CUSTOMER_CAPABILITY",now,id);
             const { subtotal, priceLabel, servicePrice } = selectionPrice(s, config, timing);
             const quoteFacts:AcceptedQuote|undefined=quote&&config.mode==="SERVICE"&&timing?{quoteId:quote.id,version:quote.version,serviceId:offering.id,serviceName:quote.serviceName,response:quote.response,fulfillment:s.fulfillment as "MOBILE"|"STOREFRONT",durationMinutes:config.durationMinutes,bufferBefore:config.bufferBefore,bufferAfter:config.bufferAfter,noticeMinutes:config.noticeMinutes,radiusMiles:config.radiusMiles,start:timing.start,end:timing.end}:undefined;
             const snapshot: Snapshot = Object.freeze({...(quoteFacts?{acceptedQuote:quoteFacts}:{}), id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
@@ -218,8 +224,8 @@ export class BookingService {
     }
     async intent(requestId: string, token: string, now: Date = new Date()) {
         const result = await this.repo.transaction(["request:" + requestId], async (tx) => {
-            const request = await tx.get("requests", requestId);
-            if (!request || request.confirmationHash !== hash(token))
+            const request = await receiptAccess(tx,token,now,requestId);
+            if (!request)
                 throw new AppError("Not found", 404);
             requireAppointment(request.mode);
             if (request.status !== "PENDING_PAYMENT" || Date.parse(request.expiresAt) <= now.getTime())
@@ -329,7 +335,7 @@ export class BookingService {
                 if (business?.pushEnabled)
                     await enqueue(tx, { businessId, destination: business.ownerId, channel: "PUSH", kind: "CONFIRMED_REQUEST", body: "A new request is available in your dashboard.", key: "confirmed-push:" + request.id }, now);
                 if(request.quoteId)await confirmQuote(tx,request.quoteId,request.id,now);
-                {if(request.contact.email)await enqueue(tx,{businessId,destination:request.contact.email,channel:"EMAIL",kind:"QUOTE_BOOKING_CONFIRMED",body:this.confirmationToken(request.id,request.confirmationKeyVersion??"v1"),key:"quote-customer-confirmed:"+request.id},now);}
+                {if(request.contact.email){const version=request.confirmationKeyVersion??"v1",hasKey=version===this.keyVersion||Boolean(this.previousKeys[version]),raw=await receiptDelivery(tx,request,hasKey?this.confirmationToken(request.id,version):null,now);if(raw)await enqueue(tx,{businessId,destination:request.contact.email,channel:"EMAIL",kind:"QUOTE_BOOKING_CONFIRMED",body:raw,key:"quote-customer-confirmed:"+request.id},now);}}
                 await audit(tx, businessId, "REQUEST_CONFIRMED", "PAYMENT", now, request.id);
             }
             await tx.put("requests", request);
@@ -338,14 +344,14 @@ export class BookingService {
     }
     async openConfirmation(token: string, principal: string, now: Date) {
         await rateLimit(this.repo, "confirmation-open:" + principal, 60, now);
-        return this.confirmation(token);
+        return this.confirmation(token,now);
     }
-    async confirmation(token: string) {
+    async confirmation(token: string, now:Date = new Date()) {
         return this.repo.transaction([], async (tx) => {
-            const request = (await tx.find("requests", { confirmationHash: hash(token) }))[0];
+            const request = await receiptAccess(tx,token,now);
             if (!request)
                 throw new AppError("Confirmation not found", 404);
-            const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId: request.id }))[0]!;
+            const snapshot = customerSnapshot((await tx.find("snapshots", { businessId: request.businessId, requestId: request.id }))[0]!);
             const refunds = await tx.find("refunds", { businessId: request.businessId, requestId: request.id });
             let refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
                 : refunds.some(r => r.state === "REQUIRED" || r.state === "PROCESSING") ? "PENDING" as const

@@ -1,3 +1,4 @@
+import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -19,7 +20,7 @@ async function fixture(repo=new MemoryRepository(),email="owner@example.test",sl
  const b=await saveProfile(repo,owner.token,{name:"Synthetic worker",slug,category:"Local work",description:"Local care",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:30.271,longitude:-97.743,timeZone:"America/Chicago",modes:["SERVICE"],directory:true},now);
  await saveWorkerDetails(repo,owner.token,b.id,{workerName:"Private worker",licensed:"NO",insured:"NO"},now);const resource=await saveResource(repo,owner.token,b.id,null,{name:"Appointments",capacity:100,hours:{weekly:Object.fromEntries(Array.from({length:7},(_,n)=>[n,[{start:0,end:1440}]])),exceptions:{},blocked:[]}},now);
  const offering=await saveOffering(repo,owner.token,b.id,null,{name:"Care",description:"Professional local care",active:true,resourceId:resource.id,photos:[],configurations:[{mode:"SERVICE",price:{kind:"FIXED",cents:5000},fulfillments:["STOREFRONT"],radiusMiles:0,durationMinutes:60,bufferBefore:0,bufferAfter:0,noticeMinutes:0}]},now);
- const current=await repo.transaction([],tx=>tx.get("businesses",b.id));await autosave(repo,owner.token,b.id,current!.revision,{...EMPTY_CONTENT,headline:"Local care",description:"Professional service"},now);await publish(repo,owner.token,b.id,now);
+ const current=await repo.transaction([],tx=>tx.get("businesses",b.id));await autosave(repo,owner.token,b.id,current!.revision,{...EMPTY_CONTENT,headline:"Local care",description:"Professional service"},now);await confirmFixtureGeography(repo,owner.token,b.id,now);await publish(repo,owner.token,b.id,now);
  const protection=new AbuseProtection(repo,key,new SandboxBotVerifier()),browser=protection.identity.read(protection.identity.issue(now),now),payments=new MockPaymentAdapter("synthetic-payment-secret-".repeat(3)),service=new BookingService(repo,new MockGeocoder(),payments,"synthetic-confirmation-key-".repeat(3),"v1",{},false,protection),capability=(await createRequestCapability(repo,b.id,browser,now)).capability;
  const selection:Selection={businessId:b.id,offeringId:offering.id,mode:"SERVICE",fulfillment:"STOREFRONT",quantity:1,partySize:1,startLocal:"2026-11-28T10:00",endLocal:"2026-11-28T11:00",ambiguity:"REJECT",contact:{name:"Synthetic customer",phone:"+15125550124",address:"",notes:""},photos:[]};return {repo,owner,b,protection,browser,payments,service,capability,selection};
 }

@@ -85,6 +85,7 @@ function transactionFor(state: State): Transaction {
             (state[table] as Record<string, Tables[typeof table]>)[row.id] = structuredClone(row);
         },
         async remove(table, id) {
+            if(table==="operations"&&["RECEIPT_KEY_REVOCATION","RECEIPT_STATE"].includes(state.operations[id]?.kind??""))throw new AppError("Receipt revocation evidence cannot be deleted",409);
             if(table==="operations"&&["VERIFIED_REVIEW","REVIEW_REPORT","FINANCIAL_FACT","PAYMENT_ATTEMPT"].includes(state.operations[id]?.kind??""))throw new AppError("Review evidence cannot be deleted",409);
             if (["snapshots", "events", "audits", "requests", "refunds"].includes(table))
                 throw new AppError("Historical record cannot be deleted", 409);

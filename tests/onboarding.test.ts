@@ -1,3 +1,4 @@
+import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryRepository } from "../lib/core/repository";
@@ -133,7 +134,7 @@ test("cross-business resource tampering fails atomically and read access stays s
 });
 test("setup cannot complete before publication, while suspended, or with unsaved published content", async () => {
   const f = await prepared(); await assert.rejects(finishOnboarding(f.repo, f.token, now));
-  await publish(f.repo, f.token, f.business.id, now); await finishOnboarding(f.repo, f.token, now); await finishOnboarding(f.repo, f.token, now);
+  await confirmFixtureGeography(f.repo,f.token,f.business.id,now);await publish(f.repo, f.token, f.business.id, now); await finishOnboarding(f.repo, f.token, now); await finishOnboarding(f.repo, f.token, now);
   const done = await readOnboarding(f.repo, f.token, now); assert.equal(done.progress.completedAt, now.toISOString());
   await assert.rejects(saveOnboarding(f.repo, f.token, { revision: done.progress.revision, draft: done.progress.draft }, now));
   const business = done.business!; await autosave(f.repo, f.token, business.id, business.revision, { ...business.draft, headline: "Changed saved draft" }, now);
@@ -154,7 +155,7 @@ for(const licensed of DECLARATION_CHOICES)for(const insured of DECLARATION_CHOIC
  const saved=await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);assert.equal(saved.declarationConfirmations?.licensed.confirmedAt,now.toISOString());
  const prepared=await prepareOnboarding(f.repo,f.token,saved.revision,new MockGeocoder(),now);
  assert.equal(prepared.business.declarations!.licensed.answer,licensed);assert.equal(prepared.business.declarations!.insured.answer,insured);
- await publish(f.repo,f.token,prepared.business.id,now);const site=await publishedSite(f.repo,prepared.business.slug);assert.deepEqual(site!.selfReported,{licensed:licensed==="YES",insured:insured==="YES"});
+ await confirmFixtureGeography(f.repo,f.token,prepared.business.id,now);await publish(f.repo,f.token,prepared.business.id,now);const site=await publishedSite(f.repo,prepared.business.slug);assert.deepEqual(site!.selfReported,{licensed:licensed==="YES",insured:insured==="YES"});
  const json=JSON.stringify(site);assert.ok(!json.includes(d.workerName!));assert.ok(!json.includes(d.profile.email));assert.ok(!json.includes(d.profile.phone));assert.ok(!json.includes(d.profile.address));assert.equal(site!.address,null);
 });
 for(const serving of [["TRAVEL"],["VISIT"],["TRAVEL","VISIT"]] as const)for(const price of ["FIXED","ESTIMATED","QUOTE_REQUIRED"] as const)test(`${serving.join("+")} ${price} retains service and private location contracts`,async()=>{

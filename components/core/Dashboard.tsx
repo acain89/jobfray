@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import type { workspace } from "@/lib/core/business";
 import type { Offering, Resource } from "@/lib/core/model";
 import { api, appSession, query, flushDraft } from "./api";
+import { PublicGeography } from "./PublicGeography";
 import { WorkerDetails } from "./WorkerDetails";
 import { ProfileForm, ResourceForm, OfferingForm } from "./ManagementForms";
 import { PushControls } from "./PushControls";
@@ -78,7 +79,7 @@ export function Dashboard() {
       {tab==="Job History"&&<><WorkerJobs businessId={b.id} history={true} offerings={data.offerings} onCounts={setCounts}/><WorkerReviews businessId={b.id}/></>}
       {tab==="Quote Requests"&&<QuoteDashboard businessId={b.id} onChanged={()=>{void query<import("./WorkerJobs").WorkerFeed>("worker-jobs",{businessId:b.id}).then(v=>setCounts(v.counts)).catch(e=>setError((e as Error).message));}}/>}
       {tab==="Edit Website"&&<section className="stack"><h2>Edit Website</h2><div className="actions"><button aria-pressed={!design} onClick={()=>setDesign(false)}>Content</button><button aria-pressed={design} onClick={()=>setDesign(true)}>Design</button><button onClick={()=>void change("Business Settings")}>Manage services</button></div><Builder key={b.id} business={b} offerings={data.offerings} design={design}/></section>}
-      <section hidden={tab!=="Business Settings"} className="stack"><h2>Business Settings</h2><details><summary>Private business information and declarations</summary><ProfileForm key={b.revision} business={b} onSaved={()=>void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></details>
+      <section hidden={tab!=="Business Settings"} className="stack"><h2>Business Settings</h2><PublicGeography key={"geo-"+b.revision} business={b} offerings={data.offerings} onSaved={()=>void load()}/><details><summary>Private business information and declarations</summary><ProfileForm key={b.revision} business={b} onSaved={()=>void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></details>
       <details><summary>Services, pricing and fulfillment</summary><div className="pills">{data.offerings.map(o=><button key={o.id} onClick={()=>setEditing(o)}>{o.name}{o.active?"":" (inactive)"}</button>)}</div><button onClick={()=>setEditing(null)}>New service</button><OfferingForm key={editing?.id??"new"} business={b} resources={data.resources} offering={editing} onSaved={()=>{setEditing(null);void load();}}/></details>
       <details><summary>Hours, buffers and appointment capacity</summary><div className="pills">{data.resources.map(r=><button key={r.id} onClick={()=>setPool(r)}>{r.name} / capacity {r.capacity}</button>)}</div><button onClick={()=>setPool(null)}>New shared resource</button><ResourceForm key={pool?.id??"new"} business={b} resource={pool} onSaved={()=>{setPool(null);void load();}}/></details>
       <details><summary>Blocked customers</summary><CustomerSafety businessId={b.id} requests={[]}/></details>

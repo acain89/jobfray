@@ -127,6 +127,7 @@ export class PrismaRepository implements Repository {
                             }
                         },
                         async remove(table, id) {
+                            if(table==="operations"){const row=await tx.get("operations",id);if(["RECEIPT_STATE","RECEIPT_KEY_REVOCATION"].includes(row?.kind??""))throw new AppError("Receipt revocation evidence cannot be deleted",409);}
                             if (["snapshots", "events", "audits", "requests", "refunds"].includes(table))
                                 throw new AppError("Historical record cannot be deleted", 409);
                             await sql.$executeRawUnsafe(`DELETE FROM "${SQL_TABLES[table]}" WHERE "id"=$1`, id);

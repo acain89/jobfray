@@ -156,7 +156,7 @@ test("real adapter contract preserves private directory ranking and exact mobile
     const mobile = { ...input(f), fulfillment: "MOBILE" as const, contact: { ...input(f).contact, address } };
     assert.ok(await service.checkout(mobile, f.capability, "geocodio-near", now, "synthetic-browser-capability-binding"));
     far = true;
-    await assert.rejects(service.checkout(mobile, f.capability, "geocodio-far", now, "synthetic-browser-capability-binding"), /radius/);
+    await assert.rejects(service.checkout(mobile, f.capability, "geocodio-far", now, "synthetic-browser-capability-binding"), /outside the published service area/);
     assert.equal((await f.repo.transaction([], tx => tx.find("requests", {}))).length, 1);
     const list = await directory(f.repo, { text: "One multi-mode", zip: "78701", mode: "SERVICE", fulfillment: "MOBILE" }, adapter);
     assert.equal(list.length, 1);

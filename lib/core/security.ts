@@ -9,7 +9,8 @@ export const secret = () => randomBytes(32).toString("base64url");
 export const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 let hashing = 0;
 const hashingQueue: (() => void)[] = [];
-async function scrypt(password: string, salt: string): Promise<Buffer> {
+export const PASSWORD_PROFILE = "scrypt-v2-32768-8-3";
+async function scrypt(password: string, salt: string, p = 3): Promise<Buffer> {
     if (hashing >= 2) {
         if (hashingQueue.length >= 8)
             throw new AppError("Authentication is busy. Please retry shortly.", 429);
@@ -18,7 +19,7 @@ async function scrypt(password: string, salt: string): Promise<Buffer> {
     else
         hashing++;
     try {
-        return await new Promise<Buffer>((resolve, reject) => scryptCallback(password, salt, 64, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key)));
+        return await new Promise<Buffer>((resolve, reject) => scryptCallback(password, salt, 64, { N: 32768, r: 8, p, maxmem: 64 * 1024 * 1024 }, (error, key) => error ? reject(error) : resolve(key)));
     }
     finally {
         const next = hashingQueue.shift();
@@ -31,15 +32,17 @@ async function scrypt(password: string, salt: string): Promise<Buffer> {
 export async function passwordHash(value: unknown): Promise<string> {
     const problem = newPasswordError(value);
     if (problem || typeof value !== "string") throw new AppError(problem ?? "Invalid password");
-    const password = value;
+    return encodePassword(value);
+}
+async function encodePassword(password:string){
     const salt = secret();
-    return `scrypt-32768:${salt}:${(await scrypt(password, salt)).toString("hex")}`;
+    return `${PASSWORD_PROFILE}:${salt}:${(await scrypt(password, salt)).toString("hex")}`;
 }
 export async function verifyPassword(value: string, encoded: string): Promise<boolean> {
-    const [version, salt, key] = encoded.split(":");
-    if (version !== "scrypt-32768" || !salt || !key || key.length !== 128)
+    const [version, salt, key, extra] = encoded.split(":");
+    if (extra !== undefined || !["scrypt-32768", PASSWORD_PROFILE].includes(version ?? "") || !salt || !/^[A-Za-z0-9_-]{1,100}$/.test(salt) || !key || !/^[a-f0-9]{128}$/.test(key) || value.length > 128)
         return false;
-    const actual = await scrypt(value, salt), expected = Buffer.from(key, "hex");
+    const actual = await scrypt(value, salt, version === "scrypt-32768" ? 1 : 3), expected = Buffer.from(key, "hex");
     return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 export async function audit(tx: Transaction, businessId: string | null, action: string, actor: string, now: Date, requestId: string | null = null, quoteId?:string) {
@@ -102,16 +105,21 @@ export async function login(repo: Repository, address: unknown, password: unknow
     await rateLimit(repo, "login:" + normalized, 10, now);
     const account = await repo.transaction(["account:" + normalized], async (tx) => (await tx.find("accounts", { email: normalized }))[0] ?? null);
     // Same scrypt work for unknown accounts, without leaking account existence.
-    const encoded = account?.passwordHash ?? "scrypt-32768:dummy-salt:" + "0".repeat(128);
-    if (!await verifyPassword(pwd, encoded) || !account)
+    const encoded = account?.passwordHash ?? PASSWORD_PROFILE + ":dummy-salt:" + "0".repeat(128);
+    const valid = await verifyPassword(pwd, encoded);
+    // Legacy verification remains exact; pad its lower work factor to the current failed-login cost.
+    if(encoded.startsWith("scrypt-32768:")) await scrypt(pwd,"legacy-login-cost-padding",2);
+    if (!valid || !account)
         throw new AppError("Email or password is incorrect", 401);
     if (!account.verifiedAt)
         throw new AppError("Verify your email before signing in", 403);
+    const upgraded = encoded.startsWith(PASSWORD_PROFILE + ":") ? null : await encodePassword(pwd);
     const token = secret(), csrf = secret();
     await repo.transaction(["account:" + account.id], async (tx) => {
         const current = await tx.get("accounts", account.id);
         if (!current || current.passwordHash !== encoded)
             throw new AppError("Sign in again", 401);
+        if (upgraded) await tx.put("accounts", { ...current, passwordHash: upgraded });
         await tx.put("sessions", { id: randomUUID(), accountId: account.id, tokenHash: hash(token), csrf, expiresAt: new Date(now.getTime() + 7 * 86400000).toISOString() });
     });
     return { token, csrf };

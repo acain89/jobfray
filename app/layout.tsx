@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/SiteShell";
@@ -16,9 +17,10 @@ export const metadata: Metadata = {
     robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { themeColor: "#173c35" };
-export default function RootLayout({ children }: {
+export default async function RootLayout({ children }: {
     children: ReactNode;
 }) {
+    await connection();
     return (<html lang="en">
       <body>
         <a className="skip-link" href="#main">

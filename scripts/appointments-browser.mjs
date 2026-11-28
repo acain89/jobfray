@@ -1,3 +1,4 @@
+import {confirmBrowserGeography} from "./public-geography-http-fixture.mjs";
 import { localBrowserOptions } from "./local-browser-options.mjs";
 // Local synthetic acceptance only; provider transport is mocked by the sandbox.
 import assert from "node:assert/strict";
@@ -26,7 +27,7 @@ try{
 
  const c={mode:"SERVICE",fulfillments:["STOREFRONT","MOBILE"],radiusMiles:25,durationMinutes:60,bufferBefore:15,bufferAfter:15,noticeMinutes:0};
  const fixed=await post("save-offering",{businessId:b.id,offering:{name:"Fixed appointment",description:"Professional fixed service",photos:[],active:true,resourceId:resource.id,configurations:[{...c,price:{kind:"FIXED",cents:9000}}]}}),estimated=await post("save-offering",{businessId:b.id,offering:{name:"Estimated appointment",description:"Professional estimated service",photos:[],active:true,resourceId:resource.id,configurations:[{...c,price:{kind:"ESTIMATED",minimumCents:10000,maximumCents:17500}}]}});
- await post("save-worker-details",{businessId:b.id,workerName:"Synthetic worker",licensed:"NO",insured:"NO"});await post("publish",{businessId:b.id});
+ await post("save-worker-details",{businessId:b.id,workerName:"Synthetic worker",licensed:"NO",insured:"NO"});await confirmBrowserGeography(post,get,b.id);await post("publish",{businessId:b.id});
  const customer=await browser.newContext({timezoneId:"America/Chicago"});await customer.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());const page=await customer.newPage(),owner=await context.newPage();for(const p of [page,owner]){p.on("pageerror",e=>evidence.pageErrors.push(e.message));p.on("dialog",d=>d.accept());}
  const scan=async(p,label)=>{for(const width of [320,390,768,1280]){await p.setViewportSize({width,height:900});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,label+" overflow "+width);const a=await new AxeBuilder({page:p}).withTags(["wcag2a","wcag2aa","wcag21aa"]).analyze();evidence.scans.push({label,width,violations:a.violations.map(v=>v.id)});assert.equal(a.violations.length,0,JSON.stringify(a.violations));}};
  const date=new Date(Date.now()+86400000).toISOString().slice(0,10),later=new Date(Date.now()+2*86400000).toISOString().slice(0,10);

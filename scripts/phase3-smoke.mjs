@@ -1,3 +1,4 @@
+import {confirmBrowserGeography} from "./public-geography-http-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import net from "node:net";
@@ -34,7 +35,7 @@ try{
   const item=await post("save-offering",{businessId:business.id,offering:{name:"A better local connection",description:"Book practical help, rent what you need, request a quote or reserve space.",photos:[],active:true,resourceId:resource.id,configurations}});
   await post("autosave",{businessId:business.id,revision:business.revision,design:true,content:{headline:"Good things happen locally.",description:"A welcoming home for thoughtful service, useful rentals and time well spent. Choose the way you would like to connect.",gallery:[],testimonials:[],theme:{page:0,components:1,trim:0,button:"SOFT",letters:0}}});
   await post("save-worker-details",{businessId:business.id,workerName:"Synthetic worker",licensed:"NO",insured:"NOT_APPLICABLE"});
-  await post("publish",{businessId:business.id});
+  await confirmBrowserGeography(post,get,business.id);await post("publish",{businessId:business.id});
   for(const retired of ["RENTAL","RESERVATION"]){const selection={businessId:business.id,offeringId:item.id,mode:retired,fulfillment:"STOREFRONT",quantity:1,partySize:1,startLocal:"",endLocal:"",ambiguity:"REJECT",contact:{name:"Synthetic customer",email:"synthetic-customer@example.test",phone:"+15125550124",address:"",notes:""},photos:[]};await post("review",{selection},503);await post("checkout",{selection,review:{},confirmedPhone:selection.contact.phone,capability:"unavailable",idempotencyKey:"retired-"+retired},503);}
   const publicHtml=await (await call("/sites/"+business.slug)).text();assert.ok(publicHtml.includes("Good things happen locally."));assert.ok(!publicHtml.includes(profile.address));assert.ok(!publicHtml.includes(profile.phone));
   const find=await (await call("/find?zip=78701&mode=SERVICE&q="+encodeURIComponent(profile.name))).text();assert.ok(find.includes(profile.slug));assert.ok(!find.includes(profile.address));
