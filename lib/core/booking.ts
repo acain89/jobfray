@@ -1,3 +1,4 @@
+import { eligibleSlots } from "./availability";
 import { APPOINTMENT_DISCLOSURE_VERSION } from "./model";
 import { appointmentCapacity } from "./appointment-capacity";
 import { appointmentView } from "./appointments";
@@ -16,7 +17,7 @@ import type { Geocoder, PaymentAdapter } from "./providers";
 import { distanceMiles } from "./providers";
 import { AppError, selection, string } from "./validation";
 import { hash, rateLimit, enqueue, audit, ownerScope } from "./security";
-import { checkSchedule, localInstant, localParts, operatingWindows, startOfDay, addDays } from "./time";
+import { checkSchedule, localParts, startOfDay, addDays } from "./time";
 import { calculatePlatformFee, PRICING_POLICY_VERSION } from "../server/fees";
 import { assertCapacity } from "../domain/capacity";
 import { integer } from "../domain/validation";
@@ -207,35 +208,10 @@ export class BookingService {
                 throw new AppError("Choose a date within the appointment booking window");
             const dayStart = startOfDay(date, b.timeZone), dayEnd = startOfDay(addDays(date, 1), b.timeZone);
             const before = c.mode === "SERVICE" ? c.bufferBefore : 0, after = c.mode === "SERVICE" ? c.durationMinutes + c.bufferAfter : c.slotMinutes;
-            const allocations = await appointmentCapacity(tx, { businessId, resourceId: r.id }, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] }), slots: {
-                start: string;
-                end: string;
-                startLocal: string;
-                endLocal: string;
-                ambiguity: "EARLIER" | "LATER";
-                endAmbiguity: "EARLIER" | "LATER";
-                label: string;
-            }[] = [], seen = new Set<string>();
+            const allocations = await appointmentCapacity(tx, { businessId, resourceId: r.id }, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] });
             if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
                 throw new AppError("Choose a date");
-            const starts = c.mode === "RESERVATION" ? [...new Set(operatingWindows(date, r.hours).flatMap(w => Array.from({ length: Math.ceil((w.end - w.start) / c.slotMinutes) }, (_, i) => w.start + i * c.slotMinutes)))] : Array.from({ length: 96 }, (_, i) => i * 15);
-            for (const minute of starts)
-                for (const ambiguity of ["EARLIER", "LATER"] as const) {
-                    const startLocal = date + "T" + String(Math.floor(minute / 60)).padStart(2, "0") + ":" + String(minute % 60).padStart(2, "0");
-                    try {
-                        const start = localInstant(startLocal, b.timeZone, ambiguity), end = start + (c.mode === "SERVICE" ? c.durationMinutes : c.slotMinutes) * 60000, endLocal = localParts(end, b.timeZone).local;
-                        const endAmbiguity = localInstant(endLocal, b.timeZone, "EARLIER") === end ? "EARLIER" as const : "LATER" as const;
-                        const input: Selection = { businessId, offeringId, mode: c.mode, fulfillment: fulfillment as "MOBILE" | "STOREFRONT", quantity: 1, partySize: c.mode === "RESERVATION" ? partySize ?? c.minimumParty : 1, startLocal, endLocal, ambiguity, endAmbiguity, contact: { name: "", phone: "", address: "", notes: "" }, photos: [] };
-                        const t = checkSchedule(input, c, r.hours, b.timeZone, now);
-                        if (seen.has(t.start))
-                            continue;
-                        capacity(allocations, { id: "availability-only", businessId, requestId: "availability-only", resourceId: r.id, start: t.occupiedStart, end: t.occupiedEnd, units: c.mode === "RESERVATION" && c.capacityUnit === "PERSON" ? input.partySize : 1, status: "HELD", expiresAt: new Date(now.getTime() + 60000).toISOString() }, r.capacity, now);
-                        seen.add(t.start);
-                        slots.push({ start: t.start, end: t.end, startLocal, endLocal, ambiguity, endAmbiguity, label: new Date(start).toLocaleTimeString("en-US", { timeZone: b.timeZone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }) });
-                    }
-                    catch { /* Public output reveals availability only, never internal allocation or contact details. */ }
-                }
-            return { slots, range: false };
+            return { slots: eligibleSlots(b,offeringId,c,r,fulfillment,date,now,allocations,partySize), range:false };
         });
     }
     async intent(requestId: string, token: string, now: Date = new Date()) {

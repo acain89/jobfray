@@ -68,7 +68,7 @@ test("public header is only home, sign in and existing canonical installation co
 
 test("Discover label polish preserves query names, options and existing payment disclosures", () => {
   const source=readFileSync("app/find/page.tsx","utf8");
-  for(const label of ["What are you looking for?","Where? (ZIP code)","How would you like to receive it?","Find businesses"]) assert.ok(source.includes(label));
+  for(const label of ["What service do you need?","ZIP code or location","How would you like to receive it?","Find businesses"]) assert.ok(source.includes(label));
   for(const placeholder of ["Haircuts, lawn care, home cleaning...","Enter ZIP code"]) assert.ok(source.includes(`placeholder="${placeholder}"`));
   for(const name of ["q","zip","fulfillment"]) assert.ok(source.includes(`name="${name}"`));
   for(const value of ["MOBILE","STOREFRONT"]) assert.ok(source.includes(`"${value}"`));

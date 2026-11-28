@@ -1,3 +1,5 @@
+import { nextAvailability } from "./discovery-availability";
+import { directoryRow,directoryCursor,readDirectoryCursor,validateDirectoryQuery,DIRECTORY_PAGE_SIZE,type DirectoryRow } from "./discovery-contract";
 import { appointmentCapacity } from "./appointment-capacity";
 import { appointmentView } from "./appointments";
 import { availableSlug, hostSlug, publicText, safePublicText } from "../domain/website";
@@ -239,49 +241,22 @@ export async function publishedSite(repo: Repository, slug: string) {
         return publicBusiness(b, await businessOfferings(tx, b.id));
     });
 }
-export async function directory(repo: Repository, query: {
-    text: string;
-    mode: string;
-    fulfillment: string;
-    zip: string;
-    point?: Point;
-    after?: string;
-}, geocoder: Geocoder) {
-    if (query.mode && query.mode !== "SERVICE") return [];
-    const point = query.point ?? (query.zip ? await geocoder.zip(query.zip) : null);
-    if (repo.searchDirectory)
-        return (await repo.searchDirectory({ text: query.text, mode: query.mode, fulfillment: query.fulfillment, point, ...(query.after ? { after: query.after } : {}) })).map(safeDirectoryRow);
-    const result: import("./discovery").DirectoryRow[] = [];
-    let afterId: string | undefined;
-    const centroids = new Map<string, Point>();
-    while (true) {
-        const page = await repo.transaction([], async (tx) => {
-            const businesses = await tx.find("businesses", { status: "PUBLISHED", directory: true }, { limit: 100, afterId });
-            const offerings: Offering[] = [];
-            for (const business of businesses) offerings.push(...(await businessOfferings(tx, business.id)).filter(o=>o.active));
-            return { businesses, offerings };
-        });
-        for (const b of page.businesses) {
-            if (!b.published)
-                continue;
-            let publicPoint: Point = b;
-            if (!b.addressPublic && point) {
-                publicPoint = b.discoveryPoint ?? centroids.get(b.zip) ?? await geocoder.zip(b.zip);
-                if (centroids.size < 1000)
-                    centroids.set(b.zip, publicPoint);
-            }
-            const matching = page.offerings.filter(o => o.businessId === b.id && (!query.text || (b.category + " " + o.name + " " + o.description).toLowerCase().includes(query.text.toLowerCase())) && o.configurations.some(c => c.mode === "SERVICE" && b.modes.includes(c.mode) && (!query.mode || c.mode === query.mode) && (!query.fulfillment || c.fulfillments.includes(query.fulfillment as "MOBILE" | "STOREFRONT")) && (!point || query.fulfillment !== "MOBILE" || distanceMiles(point, publicPoint) <= c.radiusMiles + 5)));
-            if (!matching.length)
-                continue;
-            result.push({ slug: b.slug, name: b.name, category: b.category, city: b.city, distance: point ? Math.round(distanceMiles(point, publicPoint) / 5) * 5 : null, offerings: matching.map(o => ({ name: o.name, modes: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)).map(c => c.mode) })) });
-        }
-        result.sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0) || a.name.localeCompare(b.name));
-        result.splice(100);
-        if (page.businesses.length < 100)
-            break;
-        afterId = page.businesses.at(-1)!.id;
-    }
-    return result.map(safeDirectoryRow);
+export async function directory(repo:Repository,query:{text:string;mode:string;fulfillment:string;zip:string;point?:Point;after?:string;licensed?:boolean;insured?:boolean;available?:boolean;now?:Date},geocoder:Geocoder){
+ if(query.zip&&!/^\d{5}$/.test(query.zip))throw new AppError("Enter a valid five-digit ZIP code");
+ const point=query.point??(query.zip?await geocoder.zip(query.zip):null),q={...query,point};validateDirectoryQuery(q);
+ if(repo.searchDirectory)return repo.searchDirectory(q);
+ const budget={remaining:6000},cursor=readDirectoryCursor(q),result:{rank:number;id:string;row:DirectoryRow}[]=[],centroids=new Map<string,Point>();let afterId:string|undefined;
+ // Only the isolated file/memory adapters use this bounded-page fallback. Production uses indexed SQL.
+ while(true){const page=await repo.transaction([],async tx=>{
+ const businesses=await tx.find("businesses",{status:"PUBLISHED",directory:true},{limit:100,afterId}),ids=businesses.map(b=>b.id);if(!ids.length)return {businesses,offerings:[],resources:[],allocations:[]};
+ const oneOf={field:"businessId",values:ids},offerings=await tx.find("offerings",{active:true},{oneOf}),resources=await tx.find("resources",{},{oneOf}),allocations=[...await tx.find("allocations",{},{oneOf}),...await tx.find("appointmentSlots",{},{oneOf})];return {businesses,offerings,resources,allocations};});
+ for(const b of page.businesses){let location:Point|null=b.addressPublic?b:b.discoveryPoint??null;
+ if(point&&!location){location=centroids.get(b.zip)??await geocoder.zip(b.zip);if(centroids.size<1000)centroids.set(b.zip,location);}
+ const rank=point&&location?distanceMiles(point,location):0;if(cursor&&(rank<cursor.rank||rank===cursor.rank&&b.id<=cursor.id))continue;
+ const offers=page.offerings.filter(o=>o.businessId===b.id),row=directoryRow(b,offers,q,location);if(!row)continue;
+ const availability=nextAvailability(b,offers,page.resources,page.allocations,row,q,budget);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);
+ row.cursor=directoryCursor(q,rank,b.id);result.push({rank,id:b.id,row});result.sort((a,b)=>a.rank-b.rank||(a.id<b.id?-1:a.id>b.id?1:0));result.splice(DIRECTORY_PAGE_SIZE);
+ }if(page.businesses.length<100)break;afterId=page.businesses.at(-1)!.id;}
+ return result.map(r=>r.row);
 }
-function safeDirectoryRow(row:import("./discovery").DirectoryRow):import("./discovery").DirectoryRow{return {...row,name:safePublicText(row.name,"Local business"),category:safePublicText(row.category,"Local services"),city:safePublicText(row.city,"Local area"),offerings:row.offerings.map(o=>({...o,name:safePublicText(o.name,"Service")}))};}
 export function subdomainSlug(host:string,baseHost="jobfray.com"):string|null{return hostSlug(host,baseHost);}

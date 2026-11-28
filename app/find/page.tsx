@@ -1,37 +1,36 @@
-import { siteOrigin } from "@/lib/site";
-import { websiteUrl } from "@/lib/domain/website";
-import { PaymentDisclosures } from "@/components/PaymentDisclosures";
+import Image from "next/image";
 import { headers } from "next/headers";
+import Link from "next/link";
+import { siteOrigin,pageMetadata } from "@/lib/site";
+import { websiteUrl } from "@/lib/domain/website";
+import { discoveryCriteria } from "@/lib/domain/discovery-navigation";
+import { PaymentDisclosures } from "@/components/PaymentDisclosures";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { rateLimit } from "@/lib/core/security";
-import Link from "next/link";
 import { directory } from "@/lib/core/business";
-import { runtime, applicationEnabled } from "@/lib/core/runtime";
+import { DIRECTORY_PAGE_SIZE } from "@/lib/core/discovery-contract";
+import { AppError } from "@/lib/core/validation";
+import { runtime,applicationEnabled } from "@/lib/core/runtime";
 import { LocateButton } from "@/components/core/LocateButton";
-import { pageMetadata } from "@/lib/site";
-export const dynamic = "force-dynamic";
-export const metadata = pageMetadata("Find a business", "Discover independent service providers nearby.", "/find");
-export default async function FindPage({ searchParams }: {
-    searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-    const p = await searchParams, get = (key: string) => typeof p[key] === "string" ? (p[key] as string).slice(0, key === "after" ? 1000 : 120) : "", text = get("q"), zip = get("zip"), mode = get("mode"), fulfillment = get("fulfillment");
-    let results: Awaited<ReturnType<typeof directory>> = [], error = "";
-    if (applicationEnabled())
-        try {
-            const app = await runtime(), lat = Number(get("lat")), lon = Number(get("lon"));
-            const point = get("lat") && get("lon") && Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { latitude: lat, longitude: lon } : undefined;
-            if (!app.sandbox)
-                await rateLimit(app.repo, "directory-edge:" + trustedPrincipal(new Request("https://jobfray.com/find", { headers: await headers() })), 60, new Date(), 1);
-            results = await directory(app.repo, { text, mode, fulfillment, zip, ...(get("after") ? { after: get("after") } : {}), ...(point ? { point } : {}) }, app.geocoder);
-        }
-        catch {
-            error = "Search is temporarily unavailable. Please retry later.";
-        }
-    const cursor = results.length === 100 ? results.at(-1)?.cursor : undefined;
-    const next = new URLSearchParams({ q: text, mode, fulfillment, zip, ...(get("lat") ? { lat: get("lat"), lon: get("lon") } : {}), ...(cursor ? { after: cursor } : {}) });
-    return <div className="discovery-search"><div className="page-intro"><p className="eyebrow">Discover independent businesses</p><h1>Find local. Book local. Support local.</h1><p className="lede">Search for businesses and services in your area. Every business listed here has created a website through JobFray.</p></div>
-    <form className="filter-form" action="/find" method="get" role="search" aria-label="Find businesses"><label>What are you looking for?<input placeholder="Haircuts, lawn care, home cleaning..." name="q" defaultValue={text} maxLength={120}/></label><label>Where? (ZIP code)<input placeholder="Enter ZIP code" name="zip" defaultValue={zip} inputMode="numeric" pattern="[0-9]{5}" maxLength={5}/></label><label>How would you like to receive it?<select name="fulfillment" defaultValue={fulfillment}><option value="">Any location</option><option value="MOBILE">At your location</option><option value="STOREFRONT">At the business</option></select></label><button className="button">Find businesses</button><LocateButton /></form>
-    <p className="muted">Location is optional. Precise location is requested only when you choose it. Private mobile-business base addresses are never listed. Service-address eligibility is verified before checkout.</p>
-    {error && <p role="alert">{error}</p>}{!results.length ? <section className="empty-state"><h2>No matching published businesses yet.</h2><p>Try another service or ZIP. Businesses appear automatically after publishing unless they opt out.</p><Link href="/for-businesses">Create your free business website</Link></section> : <section className="grid two section" aria-label="Search results">{results.map(b => <article className="card" key={b.slug}><p className="eyebrow">{b.category} / {b.city}{b.distance !== null ? ` / about ${b.distance} miles` : ""}</p><h2><Link href={websiteUrl(b.slug,siteOrigin)}>{b.name}</Link></h2><ul>{b.offerings.map((o, i) => <li key={i}>{o.name} / {[...new Set(o.modes)].join(", ")}</li>)}</ul></article>)}</section>}
-  {cursor && <Link className="button" href={"/find?" + next}>More businesses</Link>}<PaymentDisclosures /></div>;
+export const dynamic="force-dynamic";
+export const metadata=pageMetadata("Find local services","Discover independent service providers nearby.","/find");
+export default async function FindPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
+ const p=await searchParams,get=(key:string)=>typeof p[key]==="string"?p[key].slice(0,key==="after"?1000:120):"",text=get("q"),zip=get("zip"),fulfillment=get("fulfillment"),licensed=get("licensed")==="1",insured=get("insured")==="1",available=get("available")==="1";
+ const lat=get("lat"),lon=get("lon"),searched=Boolean(zip||lat||lon),criteria=new URLSearchParams({q:text,zip,fulfillment,...(licensed?{licensed:"1"}:{}),...(insured?{insured:"1"}:{}),...(available?{available:"1"}:{}),...(lat||lon?{lat,lon}:{})});
+ if(zip){criteria.delete("lat");criteria.delete("lon");}
+ let results:Awaited<ReturnType<typeof directory>>=[],error="";
+ if(applicationEnabled()&&searched)try{
+ if((lat||lon)&&(!lat||!lon))throw new AppError("Choose a valid location or enter a ZIP code");
+ const app=await runtime(),point=!zip&&lat&&lon?{latitude:Number(lat),longitude:Number(lon)}:undefined;
+ if(!app.sandbox)await rateLimit(app.repo,"directory-edge:"+trustedPrincipal(new Request("https://jobfray.com/find",{headers:await headers()})),60,new Date(),1);
+ results=await directory(app.repo,{text,mode:"",fulfillment,zip,licensed,insured,available,...(point?{point}:{}),...(get("after")?{after:get("after")}: {})},app.geocoder);
+ }catch(e){error=e instanceof AppError&&(e.status===400||e.status===503&&/^(Availability check limit|No available matches|Availability is temporarily)/.test(e.message))?e.message:"Search is temporarily unavailable. Please retry or search using another ZIP code.";}
+ if(searched&&!applicationEnabled())error="Search is temporarily unavailable. Please retry later.";
+ const cursor=results.length===DIRECTORY_PAGE_SIZE?results.at(-1)?.cursor:undefined,next=new URLSearchParams(criteria);if(cursor)next.set("after",cursor);
+ return <div className="discovery-search"><div className="page-intro"><p className="eyebrow">Local independent services</p><h1>Find local. Book local. Support local.</h1><p className="lede">Search for businesses and services in your area. Every business listed here has created a website through JobFray.</p></div>
+ <form className="filter-form discovery-form" action="/find" method="get" role="search" aria-label="Find businesses"><label>What service do you need?<input placeholder="Haircuts, lawn care, home cleaning..." name="q" defaultValue={text} maxLength={120}/></label><label>ZIP code or location<input placeholder="Enter ZIP code" name="zip" defaultValue={zip} inputMode="numeric" pattern="[0-9]{5}" maxLength={5}/></label><button className="button">Find businesses</button><LocateButton/>
+ {!zip&&lat&&lon&&<><input type="hidden" name="lat" value={lat}/><input type="hidden" name="lon" value={lon}/></>}<details className="discovery-filters"><summary>Filter results</summary><label>How would you like to receive it?<select name="fulfillment" defaultValue={fulfillment}><option value="">Mobile or storefront</option><option value="MOBILE">At your location</option><option value="STOREFRONT">At the business</option></select></label><label className="check"><input type="checkbox" name="available" value="1" defaultChecked={available}/>Appointments in the next 14 days</label><label className="check"><input type="checkbox" name="licensed" value="1" defaultChecked={licensed}/>Self-reported licensed</label><label className="check"><input type="checkbox" name="insured" value="1" defaultChecked={insured}/>Self-reported insured</label></details></form>
+ <p className="discovery-note">Browsing is free. Location permission is optional. ZIP matches are approximate; your exact service address is checked before booking. Storefront results are within about 50 miles. Availability is not reserved until a booking hold is created.</p>
+ {error?<p role="alert">{error}</p>:!searched?<section className="empty-state"><h2>Where do you need a service?</h2><p>Enter a ZIP code or choose Use my location.</p></section>:!results.length?<section className="empty-state"><h2>No matching local services.</h2><p>Try another service, nearby ZIP code or fewer filters.</p></section>:<section className="grid two section" aria-label="Search results">{results.map(b=>{const url=new URL(websiteUrl(b.slug,siteOrigin));url.searchParams.set("discovery",discoveryCriteria(criteria));return <article className="card discovery-card" key={b.slug}>{b.image&&<Image src={b.image} alt={b.name+" business gallery"} width={640} height={360} unoptimized className="discovery-image"/>}<p className="eyebrow">{b.city}{b.distance!==null?` / about ${b.distance} miles`:""}</p><h2><Link href={url.toString()}>{b.name}</Link></h2>{b.availability&&<p className="availability">{b.availability}</p>}<ul className="discovery-services">{b.offerings.map((o,i)=><li key={i}><strong>{o.name}</strong><p>{o.priceLabel}</p><span>{o.fulfillments.map(f=>f==="MOBILE"?"Mobile service":"Storefront").join(" / ")}</span>{o.quoteRequired&&<p>Free quote before appointment booking</p>}</li>)}</ul>{b.matchingServices>b.offerings.length&&<p>{b.matchingServices-b.offerings.length} more matching services on this website.</p>}{(b.licensed||b.insured)&&<p className="discovery-note">Self-reported: {[b.licensed?"licensed":"",b.insured?"insured":""].filter(Boolean).join(" / ")}. Not independently verified.</p>}<Link className="button" href={url.toString()} aria-label={"View Website for "+b.name}>View Website</Link></article>;})}</section>}
+ {cursor&&<Link className="button" href={"/find?"+next}>More businesses</Link>}<PaymentDisclosures/></div>;
 }

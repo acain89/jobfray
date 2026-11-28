@@ -1,76 +1,50 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError } from "./validation";
-import type { BusinessMode } from "./model";
-export interface DirectoryRow {
-    slug: string;
-    name: string;
-    category: string;
-    city: string;
-    distance: number | null;
-    offerings: {
-        name: string;
-        modes: BusinessMode[];
-    }[];
-    cursor?: string;
-}
-export interface DirectoryQuery {
-    text: string;
-    mode: string;
-    fulfillment: string;
-    point: {
-        latitude: number;
-        longitude: number;
-    } | null;
-    after?: string;
-}
-export async function indexedDirectory(client: PrismaClient, q: DirectoryQuery): Promise<DirectoryRow[]> {
-    if (q.mode && q.mode !== "SERVICE") return [];
-    let cursor: {
-        rank: number;
-        name: string;
-        id: string;
-    } | null = null;
-    if (q.after) {
-        try {
-            if (q.after.length > 1000)
-                throw new Error();
-            cursor = JSON.parse(Buffer.from(q.after, "base64url").toString()) as {
-                rank: number;
-                name: string;
-                id: string;
-            };
-            if (!cursor || !Number.isFinite(cursor.rank) || typeof cursor.name !== "string" || typeof cursor.id !== "string")
-                throw new Error();
-        }
-        catch {
-            throw new AppError("Invalid discovery cursor");
-        }
-    }
-    const p = q.point, point = p ? Prisma.sql `public.jf_earth(${p.latitude}::float8,${p.longitude}::float8)` : Prisma.sql `NULL`;
-    const rank = p ? Prisma.sql `public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,d.latitude,d.longitude)` : Prisma.sql `0::float8`;
-    const pattern = "%" + q.text.replace(/[\\%_]/g, v => "\\" + v) + "%";
-    const mode = q.mode ? Prisma.sql `AND d.modes @> ARRAY[${q.mode}]::text[]` : Prisma.empty;
-    const fulfillment = q.fulfillment ? Prisma.sql `AND d.fulfillments @> ARRAY[${q.fulfillment}]::text[]` : Prisma.empty;
-    const pair = q.mode && q.fulfillment ? Prisma.sql `AND d.pairs @> ARRAY[${q.mode + ":" + q.fulfillment}]::text[]` : Prisma.empty;
-    const geo = p ? Prisma.sql `AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL` : Prisma.empty;
-    const bounding = p && q.fulfillment === "MOBILE" ? Prisma.sql `AND public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<@) public.jf_box(${p.latitude}::float8,${p.longitude}::float8,1005::float8)` : Prisma.empty;
-    const after = cursor ? Prisma.sql `AND (${rank},d.name,d.id)>(${cursor.rank}::float8,${cursor.name},${cursor.id})` : Prisma.empty;
-    const order = p ? Prisma.sql `public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<->) ${point},d.name,d.id` : Prisma.sql `d.name,d.id`;
-    const rows = await client.$queryRaw<{
-        id: string;
-        slug: string;
-        name: string;
-        category: string;
-        city: string;
-        rank: number;
-        offerings: DirectoryRow["offerings"];
-    }[]>(Prisma.sql `
- SELECT d.id,d.slug,d.name,d.category,d.city,${rank} AS rank,matched.offerings
- FROM "JfDirectoryBusiness" d
- CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('name',o->>'name','modes','["SERVICE"]'::jsonb)) AS offerings FROM jsonb_array_elements(d.document->'offerings') o
-  WHERE (${q.text}='' OR position(lower(${q.text}) IN lower(d.category||' '||(o->>'name')||' '||(o->>'description')))>0)
-  AND EXISTS(SELECT 1 FROM jsonb_array_elements(o->'configurations') c WHERE c->>'mode'='SERVICE' AND (${q.mode}='' OR c->>'mode'=${q.mode}) AND (${q.fulfillment}='' OR c->'fulfillments' ? ${q.fulfillment}) AND (${!p || q.fulfillment !== "MOBILE"} OR ${rank} <= (c->>'radiusMiles')::float8+5))) matched
- WHERE matched.offerings IS NOT NULL ${mode} ${fulfillment} ${pair} ${geo} ${bounding} ${after}
- AND (${q.text}='' OR d."searchText" ILIKE ${pattern}) ORDER BY ${order} LIMIT 100`);
-    return rows.map(row => ({ slug: row.slug, name: row.name, category: row.category, city: row.city, distance: p ? Math.round(row.rank / 5) * 5 : null, offerings: row.offerings, cursor: Buffer.from(JSON.stringify({ rank: row.rank, name: row.name, id: row.id })).toString("base64url") }));
+import { storedDocument } from "./documents";
+import type { Allocation, Business,Resource } from "./model";
+import { directoryCursor,readDirectoryCursor,searchTerms,directoryRow,validateDirectoryQuery,DIRECTORY_PAGE_SIZE } from "./discovery-contract";
+import type { DirectoryRow,DirectoryQuery } from "./discovery-contract";
+import { nextAvailability } from "./discovery-availability";
+export type {DirectoryRow,DirectoryQuery} from "./discovery-contract";
+/** Indexed relational candidates; private documents stay on the server and are explicitly projected below. */
+export async function indexedDirectory(client:PrismaClient,q:DirectoryQuery):Promise<DirectoryRow[]>{
+ validateDirectoryQuery(q);if(q.mode&&q.mode!=="SERVICE")return [];
+ const budget={remaining:6000};let cursor=readDirectoryCursor(q);const results:DirectoryRow[]=[],p=q.point;
+ const rank=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,d.latitude,d.longitude)`:Prisma.sql`0::float8`;
+ const eligibility=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,(b.document->>'latitude')::float8,(b.document->>'longitude')::float8)`:Prisma.sql`0::float8`;
+ const geographic=p?Prisma.sql`AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL AND public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<@) public.jf_box(${p.latitude}::float8,${p.longitude}::float8,1005::float8)`:Prisma.empty;
+ const order=p?Prisma.sql`public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<->) public.jf_earth(${p.latitude}::float8,${p.longitude}::float8),d.id`:Prisma.sql`d.id`;
+ const terms=searchTerms(q.text).map(group=>Prisma.sql`(${Prisma.join(group.map(term=>Prisma.sql`position(${term} IN lower(normalize(d.name||' '||d.category||' '||(o->>'name')||' '||(o->>'description'),NFKC)))>0`)," OR ")})`);
+ const text=terms.length?Prisma.sql`AND ${Prisma.join(terms," AND ")}`:Prisma.empty;
+ for(let batch=0;batch<5;batch++){
+ const after=cursor?Prisma.sql`AND (${rank},d.id)>(${cursor.rank}::float8,${cursor.id})`:Prisma.empty;
+ const candidates=await client.$queryRaw<{id:string;rank:number;latitude:number|null;longitude:number|null;business:unknown;offers:unknown[]}[]>(Prisma.sql`
+ SELECT d.id,${rank} AS rank,d.latitude,d.longitude,b.document AS business,matched.offers
+ FROM "JfDirectoryBusiness" d JOIN "JfBusiness" b ON b.id=d.id AND b.status='PUBLISHED'
+ CROSS JOIN LATERAL(SELECT jsonb_agg(item.document) offers FROM "JfOffering" item
+ CROSS JOIN LATERAL(SELECT item.document AS o) shape
+ WHERE item."businessId"=d.id AND (o->>'active')::boolean ${text}
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements(o->'configurations') c WHERE c->>'mode'='SERVICE'
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(c->'fulfillments') f WHERE (${q.fulfillment}='' OR f=${q.fulfillment})
+ AND (${!p} OR ${eligibility} <= CASE f WHEN 'MOBILE' THEN (c->>'radiusMiles')::float8+5 ELSE 50 END)))) matched
+ WHERE matched.offers IS NOT NULL ${geographic} ${after}
+ AND (${!q.licensed} OR b.document->'declarations'->'licensed'->>'answer'='YES')
+ AND (${!q.insured} OR b.document->'declarations'->'insured'->>'answer'='YES')
+ ORDER BY ${order} LIMIT 40`);
+ if(!candidates.length)break;
+ const ids=candidates.map(c=>c.id),offers=candidates.flatMap(c=>c.offers.map(o=>storedDocument("offerings",o))),resourceIds=[...new Set(offers.flatMap(o=>o.resourceId?[o.resourceId]:[]))];
+ let resources:Resource[]=[];const allocations:Allocation[]=[];
+ if(resourceIds.length){
+ const rs=await client.$queryRaw<{document:unknown}[]>(Prisma.sql`SELECT document FROM "JfResource" WHERE id IN (${Prisma.join(resourceIds)}) AND "businessId" IN (${Prisma.join(ids)})`);resources=rs.map(r=>storedDocument("resources",r.document));
+ const now=q.now??new Date(),from=new Date(now.getTime()-86400000).toISOString(),to=new Date(now.getTime()+16*86400000).toISOString();
+ for(const table of ["JfAllocation","JfAppointmentSlot"] as const){const rows=await client.$queryRaw<{document:unknown}[]>(Prisma.sql`SELECT document FROM ${Prisma.raw('"'+table+'"')} WHERE "businessId" IN (${Prisma.join(ids)}) AND "resourceId" IN (${Prisma.join(resourceIds)}) AND status IN ('HELD','CONFIRMED') AND "end">${from}::timestamptz AND start<${to}::timestamptz LIMIT 10001`);if(rows.length>10000)throw new AppError("Availability is temporarily unavailable. Refine your search.",503);allocations.push(...rows.map(r=>storedDocument(table==="JfAllocation"?"allocations":"appointmentSlots",r.document)));}}
+ for(const candidate of candidates){cursor={rank:candidate.rank,id:candidate.id};const b:Business=storedDocument("businesses",candidate.business),os=offers.filter(o=>o.businessId===b.id),row=directoryRow(b,os,q,candidate.latitude===null||candidate.longitude===null?null:{latitude:candidate.latitude,longitude:candidate.longitude});if(!row)continue;
+ const availability=nextAvailability(b,os,resources,allocations,row,q,budget);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);
+ row.cursor=directoryCursor(q,candidate.rank,candidate.id);results.push(row);if(results.length===DIRECTORY_PAGE_SIZE)return results;
+ }
+ if(candidates.length<40)break;
+ if(batch===4)throw new AppError("No available matches in this search batch. Try a more specific service or remove the availability filter.",503);
+ }
+ // Cursor is bound to all search criteria; it never contains private coordinates or contact details.
+ return results;
 }

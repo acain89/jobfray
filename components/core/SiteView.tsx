@@ -1,3 +1,4 @@
+import { DiscoveryReturn } from "./DiscoveryReturn";
 import { servicePriceLabel } from "@/lib/domain/service-catalog";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 import type { CSSProperties } from "react";
@@ -50,5 +51,6 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
     {site.content.testimonials.length > 0 && <section className="business-section"><h2>From our customers</h2>{site.content.testimonials.map((v, i) => <blockquote key={i}><p>{v.text}</p><cite>{v.name}</cite></blockquote>)}</section>}
     <footer className="business-section"><h2>Find us</h2><p>{site.locationLabel??site.city} / {site.timeZone}</p><p>Business contact information is provided after successful request confirmation. Customers pay the business directly for underlying offerings.</p></footer>
     <p className="business-section"><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p>
+  {!preview&&<p className="business-section"><DiscoveryReturn origin={platformOrigin}/></p>}
   </article>;
 }

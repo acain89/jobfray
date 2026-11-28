@@ -23,7 +23,7 @@ try{
   const id=randomUUID().slice(0,8),email=`smoke-${id}@example.test`,password="Synthetic smoke password 2026!";
   await post("register",{email,password});let inbox=await get("sandbox-inbox");const verification=inbox.items.find(v=>v.destination===email&&v.kind==="VERIFY_EMAIL").body;
   await post("verify-email",{token:verification});await post("login",{email,password});
-  const profile={name:"Willow & Field",slug:"willow-field-"+id,category:"Local rentals and services",description:"Thoughtful local help, useful rentals and welcoming spaces.",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true};
+  const profile={name:"Willow & Field "+id,slug:"willow-field-"+id,category:"Local rentals and services",description:"Thoughtful local help, useful rentals and welcoming spaces.",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true};
   const business=await post("save-profile",profile),hours={weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[String(i),[{start:0,end:1440}]])),exceptions:{},blocked:[]};
   const resource=await post("save-resource",{businessId:business.id,resource:{name:"Shared local capacity",capacity:20,hours}});
   const common={fulfillments:["MOBILE","STOREFRONT"],radiusMiles:10};
@@ -37,7 +37,7 @@ try{
   await post("publish",{businessId:business.id});
   for(const retired of ["RENTAL","RESERVATION"]){const selection={businessId:business.id,offeringId:item.id,mode:retired,fulfillment:"STOREFRONT",quantity:1,partySize:1,startLocal:"",endLocal:"",ambiguity:"REJECT",contact:{name:"Synthetic customer",email:"synthetic-customer@example.test",phone:"+15125550124",address:"",notes:""},photos:[]};await post("review",{selection},503);await post("checkout",{selection,review:{},confirmedPhone:selection.contact.phone,capability:"unavailable",idempotencyKey:"retired-"+retired},503);}
   const publicHtml=await (await call("/sites/"+business.slug)).text();assert.ok(publicHtml.includes("Good things happen locally."));assert.ok(!publicHtml.includes(profile.address));assert.ok(!publicHtml.includes(profile.phone));
-  const find=await (await call("/find?zip=78701&mode=SERVICE")).text();assert.ok(find.includes(profile.slug));assert.ok(!find.includes(profile.address));
+  const find=await (await call("/find?zip=78701&mode=SERVICE&q="+encodeURIComponent(profile.name))).text();assert.ok(find.includes(profile.slug));assert.ok(!find.includes(profile.address));
   const qr=await call("/api/qr");assert.equal(qr.status,200);assert.ok((await qr.text()).includes("<svg"));
   await post("contact-start",{phone:"+15125550124"},404);await post("contact-verify",{challengeId:"retired",code:"000000"},404);
   const phone="+15125550124",capability=(await post("request-capability",{businessId:business.id})).capability;
