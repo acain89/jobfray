@@ -27,7 +27,7 @@ try {
  assert.throws(()=>sql(init.replace('DO $role$',"DO $injected$ BEGIN RAISE EXCEPTION 'injected interruption'; END $injected$; DO $role$"),'jobfray_owner','jobfray'));
  assert.equal(sql("SELECT to_regclass('public._prisma_migrations') IS NULL AND to_regclass('public.\"JfAccount\"') IS NULL;",'jobfray_owner','jobfray').trim(),'t');
  sql(init,'jobfray_owner','jobfray');
- assert.equal(sql('SELECT count(*) FROM public._prisma_migrations;','jobfray_owner','jobfray').trim(),'11');
+ assert.equal(sql('SELECT count(*) FROM public._prisma_migrations;','jobfray_owner','jobfray').trim(),'12');
  sql(init,'jobfray_owner','jobfray');
  sql(tlsMock(`DO $x$ BEGIN ${identity('jobfray_app')} END $x$;`)+aclChecks(baseline),'jobfray_app','jobfray');
  assert.throws(()=>sql('SELECT 1;','jobfray_app','jobfray','wrong-fixture-password'));
@@ -42,14 +42,14 @@ try {
   const createLedger=init.slice(init.indexOf('CREATE TABLE IF NOT EXISTS'),init.indexOf('DO $migration$'));
   sql('BEGIN; SET LOCAL search_path TO public;'+createLedger+migrations.slice(0,prefix).map((m,i)=>managedExtensionMock(m.name.includes("flat_booking_fee_v3")?m.sql.replace("SET search_path FROM CURRENT",'SET search_path TO "$user",public'):m.sql)+`\nINSERT INTO public._prisma_migrations(id,checksum,migration_name,finished_at,applied_steps_count) VALUES ('${i}','${m.checksum}','${m.name}',now(),1);`).join('\n')+'COMMIT;','jobfray_owner','jobfray');
   sql(init,'jobfray_owner','jobfray');
-  assert.equal(sql('SELECT count(*) FROM public._prisma_migrations;','jobfray_owner','jobfray').trim(),'11');
+  assert.equal(sql('SELECT count(*) FROM public._prisma_migrations;','jobfray_owner','jobfray').trim(),'12');
  }
  sql("UPDATE public._prisma_migrations SET checksum='unexpected' WHERE migration_name=(SELECT min(migration_name) FROM public._prisma_migrations);",'jobfray_owner','jobfray');
  assert.throws(()=>sql(tlsMock(preflight(migrations,baseline)),'jobfray_owner','jobfray'));
  // Keep the baseline builder's postgres database unchanged and prove its exact catalog.
  const current=JSON.parse(sql('SET search_path TO public;'+readFileSync('scripts/phase6b/catalog.sql','utf8'))) as unknown;
  assert.deepEqual(current,baseline.snapshots[baseline.migrations.length]);
- writeFileSync('artifacts/phase6b-local-verification.json',JSON.stringify({remoteConnections:0,localPostgres17:true,migrations:11,atomicRollback:true,allNinePartialBoundariesResumed:true,rerun:true,restrictedRoleAcl:true,scramLogin:true,wrongPasswordRejected:true,unexpectedDataRejected:true,prismaDrift:drift.trim(),tamperedFunctionRejected:true,badLedgerRejected:true,tls:'mocked in local harness only',managedEarthdistancePermission:'mocked in local harness only'},null,2));
+ writeFileSync('artifacts/phase6b-local-verification.json',JSON.stringify({remoteConnections:0,localPostgres17:true,migrations:12,atomicRollback:true,allNinePartialBoundariesResumed:true,rerun:true,restrictedRoleAcl:true,scramLogin:true,wrongPasswordRejected:true,unexpectedDataRejected:true,prismaDrift:drift.trim(),tamperedFunctionRejected:true,badLedgerRejected:true,tls:'mocked in local harness only',managedEarthdistancePermission:'mocked in local harness only'},null,2));
  console.log('Local SQL verification passed: ten migrations, atomic rollback, all nine partial boundaries, rerun, ACLs, Prisma drift, and guard/ledger tampering rejection. TLS and managed extension capability mocked only in harness.');
 } catch(error) {
  if(error && typeof error==='object' && 'stderr' in error){console.error(String(error.stderr));if('stdout' in error)console.error(String(error.stdout));}

@@ -22,7 +22,8 @@ async function main() {
     try {
         const identity = await client.$queryRawUnsafe<Array<{ nonce: string; role: string; privileged: boolean; port: number }>>("SELECT f.nonce,current_user AS role,r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls AS privileged,inet_server_port() AS port FROM isolation.fixture_identity f JOIN pg_roles r ON r.rolname=current_user");
         assert.deepEqual(identity, [{ nonce: settings.nonce, role: settings.app, privileged: false, port: settings.port }]);
-        const repo = new PrismaRepository(client);
+        const currentRepo = new PrismaRepository(client);
+        const repo:import("../lib/core/repository").Repository=process.argv[2]==="seed"?{transaction:(locks,fn)=>currentRepo.transaction(locks,tx=>fn({...tx,find:async(table,filter,options)=>table==="appointmentSlots"?[]:tx.find(table,filter,options)}))}:currentRepo;
         const financial = async () => {
             const result: Record<string, { count: number; sha256: string }> = {};
             for (const table of ["requests", "allocations", "snapshots", "events", "audits", "refunds"] as const) {

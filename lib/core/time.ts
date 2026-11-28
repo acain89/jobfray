@@ -40,15 +40,15 @@ export function startOfDay(date: string, zone: string): number {
         catch { }
     return localInstant(addDays(date, 1) + "T00:00", zone, "EARLIER");
 }
-export function rollingWindow(now: Date, zone: string) { const today = localParts(now.getTime(), zone).date; return { start: startOfDay(today, zone), end: startOfDay(addDays(today, 30), zone), today, lastDate: addDays(today, 29) }; }
+export function rollingWindow(now: Date, zone: string, days=30) { const today = localParts(now.getTime(), zone).date; return { start: startOfDay(today, zone), end: startOfDay(addDays(today, days), zone), today, lastDate: addDays(today, days-1) }; }
 export function operatingWindows(date:string,hours:Hours){const weekday=new Date(date+"T12:00Z").getUTCDay();return hours.exceptions[date]??hours.weekly[String(weekday)]??[];}
 function openAt(time:number,hours:Hours,zone:string,end=false):boolean {const p=localParts(time,zone);return operatingWindows(p.date,hours).some(w=>p.minute>=w.start&&(end?p.minute<=w.end:p.minute<w.end));}
 export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
     mode: "QUOTE";
 }>, hours: Hours, zone: string, now: Date) {
-    const start = localInstant(s.startLocal, zone, s.ambiguity), end = localInstant(s.endLocal, zone, s.endAmbiguity??s.ambiguity), window = rollingWindow(now, zone);
+    const start = localInstant(s.startLocal, zone, s.ambiguity), end = localInstant(s.endLocal, zone, s.endAmbiguity??s.ambiguity), window = rollingWindow(now, zone,config.mode==="SERVICE"?14:30);
     if (end <= start || start < window.start || end > window.end || start < now.getTime() + config.noticeMinutes * 60000)
-        throw new AppError("Choose an interval within the next 30 calendar days and minimum booking notice");
+        throw new AppError("Choose an interval within the booking calendar window and minimum booking notice");
     let occupiedStart = start, occupiedEnd = end, durationUnits: number | null = null;
     if (config.mode === "SERVICE") {
         if (end - start !== config.durationMinutes * 60000)

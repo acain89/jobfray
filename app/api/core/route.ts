@@ -1,3 +1,4 @@
+import { Appointments } from "@/lib/core/appointments";
 import { customerCookieOptions } from "@/lib/core/customer-identity";
 import { abuseReports } from "@/lib/core/abuse";
 import { normalizeSlug } from "@/lib/domain/website";
@@ -58,6 +59,7 @@ export async function GET(request: Request) {
             const slug = normalizeSlug(string(new URL(request.url).searchParams.get("slug"), 40));
             return response(await slugAvailability(app.repo, token, slug, now));
         }
+        if(op==="appointment-claims")return response(await new Appointments(app.repo,app.geocoder).claims(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
         if(op==="free-quotes"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;return response(await app.quotes.workerList(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
         if(op==="quote"){if(!app.quotes)throw new AppError("Quotes unavailable",503);return response(await app.quotes.view(jar.get(QUOTE_COOKIE)?.value??"",new Date()));}
         if(op==="quote-slots"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;await rateLimit(app.repo,"quote-slots:"+hash(jar.get(QUOTE_COOKIE)?.value??"")+":"+(app.sandbox?"local":trustedPrincipal(request)),60,new Date(),1);return response(await app.quotes.slots(jar.get(QUOTE_COOKIE)?.value??"",string(p.get("quoteId"),100),string(p.get("date"),10),new Date()));}
@@ -162,8 +164,10 @@ export async function POST(request: Request) {
             requireSandbox(request);
             return response(await simulateRefund(app.repo, token, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(","), string(v.refundId, 80), now));
         }
-        if (op === "release")
-            return response(await app.booking.release(token, string(v.businessId, 80), string(v.requestId, 80), now));
+        if (op === "release") {const id=string(v.requestId,80),r=await app.repo.transaction([],tx=>tx.get("requests",id));if(r?.mode==="SERVICE")throw new AppError("Use the worker cancellation control; eligible booking-fee refunds are preserved",409);return response(await app.booking.release(token,string(v.businessId,80),id,now));}
+        if(op==="appointment-customer"){await rateLimit(app.repo,"appointment-customer:"+hash(cookieValue(request,CONFIRMATION)??"")+":"+principal,20,now,1);if(v.action!=="cancel"&&v.action!=="no-show")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).customer(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.action,v.details,now));}
+        if(op==="appointment-worker"){if(v.action!=="cancel"&&v.action!=="complete"&&v.action!=="reschedule")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).worker(token,string(v.businessId,80),string(v.requestId,80),v.action,v.details,now));}
+        if(op==="appointment-review")return response(await new Appointments(app.repo,app.geocoder).review(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.details,now));
         if(op==="quote-open"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const raw=string(v.token,100);await rateLimit(app.repo,"quote-open:"+hash(raw)+":"+principal,10,now,1);await rateLimit(app.repo,"quote-open-ip:"+principal,90,now,1);await app.quotes.view(raw,now);const r=response({opened:true});r.cookies.set(QUOTE_COOKIE,raw,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
         if(["quote-submit","quote-respond","quote-decline"].includes(op)){if(!app.quotes||!app.abuse||!app.sandbox&&!freeQuotesEnabled())throw new AppError("Free quotes are not open yet",503);if(op==="quote-respond")return response(await app.quotes.respond(token,string(v.businessId,80),string(v.quoteId,100),v.response,now));if(op==="quote-decline")return response(await app.quotes.decline(token,string(v.businessId,80),string(v.quoteId,100),now));if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);const result=await app.quotes.submit(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response({submitted:true});r.cookies.set(QUOTE_COOKIE,result.capability,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
         if(op==="quote-booking"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const result=await app.quotes.receipt(cookieValue(request,QUOTE_COOKIE)??"",string(v.quoteId,100),now),r=response({opened:true});r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
@@ -176,7 +180,7 @@ export async function POST(request: Request) {
             return response(await createRequestCapability(app.repo,string(v.businessId,80),browser,now));
         }
         if (op === "review") {
-            const selected=parseSelection(v.selection);
+            const selected=parseSelection(v.selection);if(selected.mode!=="SERVICE"&&selected.mode!=="QUOTE")throw new AppError("Retired offerings cannot create new appointments",503);if(selected.mode==="SERVICE"&&!selected.contact.email)throw new AppError("Enter an email address for your protected confirmation");
             if(selected.mode!=="QUOTE"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);await app.abuse.review(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),selected.businessId,principal,now);}
             return response({ snapshot: await app.booking.preview(v.selection, now) });
         }
@@ -185,6 +189,7 @@ export async function POST(request: Request) {
                 requireSandbox(request);
             else
                 requireCheckout();
+            const appointmentSelection=parseSelection(v.selection);if(appointmentSelection.mode!=="SERVICE"&&appointmentSelection.mode!=="QUOTE")throw new AppError("Retired offerings cannot create new appointments",503);if(appointmentSelection.mode==="SERVICE"&&!appointmentSelection.contact.email)throw new AppError("Enter an email address for your protected confirmation");
             if(!v.review||typeof v.review!=="object"||Array.isArray(v.review))throw new AppError("Review the current price before checkout");
             const selected = v.selection as {
                 contact?: {
@@ -196,7 +201,9 @@ export async function POST(request: Request) {
             if(!app.abuse)throw new AppError("Customer protection is not configured",503);
             if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);
             const browser=app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now);
-            const result = await app.booking.checkout(v.selection, string(v.capability, 100), string(v.idempotencyKey, 100), now, browser,v.review,{token:v.turnstileToken,principal}), r = response(result);
+            const previous=await app.repo.transaction([],async tx=>(await tx.find("requests",{confirmationHash:hash(cookieValue(request,CONFIRMATION)??"")}))[0]);let retryOf:string|undefined;
+            if(previous&&previous.businessId===appointmentSelection.businessId&&previous.offeringId===appointmentSelection.offeringId&&!previous.quoteId&&!previous.confirmedAt){if(previous.status==="PENDING_PAYMENT"&&Date.parse(previous.expiresAt)>now.getTime()){if(previous.payloadHash!==hash(JSON.stringify(appointmentSelection)))throw new AppError("Continue your existing payment attempt before changing appointment details",409);const existing=await app.booking.resumeQuote(previous.id,null,now);if(existing)return response(existing);}await app.booking.prepareQuoteRetry(previous.id,null,now);retryOf=previous.id;}
+            const result = await app.booking.checkout(v.selection, string(v.capability, 100), retryOf?hash(retryOf+":"+string(v.idempotencyKey,100)):string(v.idempotencyKey,100), now, browser,v.review,{token:v.turnstileToken,principal},undefined,retryOf,cookieValue(request,CONFIRMATION)), r = response(result);
             r.cookies.set(CONFIRMATION, result.confirmationToken, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86400 });
             return r;
         }

@@ -2,7 +2,7 @@ import type { AvailabilityException, AvailabilityRule, SchedulingPolicy } from "
 import { businessMode, count, integer, text } from "./validation";
 export function validateSchedulingPolicy(policy: SchedulingPolicy): void {
   if (businessMode(policy.mode) === "QUOTE") throw new Error("Quote requests are unscheduled");
-  if(policy.horizonDays!==30 || policy.holdMinutes!==15)throw new Error("Universal policy requires 30 calendar days and 15-minute holds");
+  if(policy.holdMinutes!==15||policy.horizonDays!==(policy.version==="jf-appointments-14d-v1"?14:30))throw new Error("Invalid versioned calendar horizon or hold duration");
   count(policy.minimumLeadMinutes, 0);
   text(policy.version);
 }

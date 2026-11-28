@@ -1,3 +1,6 @@
+import { APPOINTMENT_DISCLOSURE_VERSION } from "./model";
+import { appointmentCapacity } from "./appointment-capacity";
+import { appointmentView } from "./appointments";
 import { getFreeQuote, confirmQuote } from "./quotes";
 import type { QuoteResponse, AcceptedQuote } from "../domain/quotes";
 import type { AbuseProtection } from "./abuse";
@@ -18,7 +21,7 @@ import { calculatePlatformFee, PRICING_POLICY_VERSION } from "../server/fees";
 import { assertCapacity } from "../domain/capacity";
 import { integer } from "../domain/validation";
 function requireAppointment(mode: string) { if (mode === "QUOTE") throw new AppError(QUOTE_UNAVAILABLE, 503); }
-function capacity(existing: Allocation[], candidate: Allocation, limit: number, now: Date) {
+export function capacity(existing: Allocation[], candidate: Allocation, limit: number, now: Date) {
     const project = (a: Allocation) => ({ id: a.id, businessId: a.businessId as BusinessId, requestId: a.requestId, resourceId: a.resourceId as ResourceId, startsAt: a.start, endsAt: a.end, units: a.units, status: a.status, holdExpiresAt: a.expiresAt });
     const overlapping = existing.filter(a => Date.parse(a.end) > Date.parse(candidate.start) && Date.parse(a.start) < Date.parse(candidate.end));
     try {
@@ -65,12 +68,13 @@ export class BookingService {
             throw new AppError("Historical confirmation key is unavailable", 503);
         return createHmac("sha256", key).update("confirmation:" + id).digest("base64url");
     }
-    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown,bot?:{token:unknown;principal:string},quote?:QuoteBooking): Promise<CheckoutResult> {
+    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown,bot?:{token:unknown;principal:string},quote?:QuoteBooking,retryOf?:string,retryToken?:string): Promise<CheckoutResult> {
         const s = selection(input);
         string(key, 100);
         const validateCapability = (tx: Transaction) => requestCapability(tx, capability, s.businessId, browser, now);
         const payloadHash = hash(JSON.stringify(quote?{selection:s,quoteId:quote.id,version:quote.version,response:quote.response}:s));
         const replay = async (tx: Transaction): Promise<CheckoutResult | null> => {
+            if(retryOf){const parent=await tx.get("requests",retryOf);if(!parent||parent.businessId!==s.businessId||parent.offeringId!==s.offeringId||(!retryToken||parent.confirmationHash!==hash(retryToken))||parent.confirmedAt||Date.parse(parent.expiresAt)>now.getTime())throw new AppError("Retry unavailable",409);const child=(await tx.find("requests",{businessId:s.businessId,retryOf}))[0];if(child){if(child.payloadHash!==payloadHash)throw new AppError("Retry already used for different appointment details",409);const snapshot=(await tx.find("snapshots",{requestId:child.id,businessId:s.businessId}))[0]!;return {requestId:child.id,confirmationToken:this.confirmationToken(child.id,child.confirmationKeyVersion??"v1"),snapshot,status:child.status};}}
             const previous = (await tx.find("requests", { businessId: s.businessId, idempotencyKey: key }))[0];
             if (previous) {
                 if (previous.browserHash !== hash(browser))
@@ -89,7 +93,7 @@ export class BookingService {
         requireAppointment(s.mode);
         if(this.abuse)await this.abuse.booking(browser,s.businessId,s.contact.phone,bot?.principal??"",bot?.token,now);
         await rateLimit(this.repo, "checkout-browser:" + s.businessId + ":" + hash(browser), 10, now);
-        // No provider call occurs before contact verification or on a historical replay.
+        // No provider call occurs before abuse validation or on a historical replay.
         const point = s.fulfillment === "MOBILE" ? await this.geocoder.address(s.contact.address) : null;
         return this.repo.transaction(["tenant:" + s.businessId], async (tx) => {
             await validateCapability(tx);
@@ -132,10 +136,10 @@ export class BookingService {
                 timing = checkSchedule(s, config, resource.hours, business.timeZone, now);
                 const allocation: Allocation = { id: randomUUID(), businessId: business.id, requestId: id, resourceId: resource.id, start: timing.occupiedStart, end: timing.occupiedEnd,
                     units: config.mode === "RENTAL" ? s.quantity : config.mode === "RESERVATION" && config.capacityUnit === "PERSON" ? s.partySize : 1, status: "HELD", expiresAt };
-                capacity(await tx.find("allocations", { businessId: business.id, resourceId: resource.id }, { ranges: [{ field: "end", operator: "gt", value: allocation.start }, { field: "start", operator: "lt", value: allocation.end }] }), allocation, resource.capacity, now);
+                capacity(await appointmentCapacity(tx, { businessId: business.id, resourceId: resource.id }, { ranges: [{ field: "end", operator: "gt", value: allocation.start }, { field: "start", operator: "lt", value: allocation.end }] }), allocation, resource.capacity, now);
                 // Request is inserted before its allocation below to satisfy database foreign keys.
                 const request = this.request(s, id, expiresAt, hash(token), business, timing, offering.name, now, config.mode === "RESERVATION" ? config.arrivalInstructions : "");
-                await tx.put("requests", { ...request,...(quote?{quoteId:quote.id,offeringName:quote.serviceName,photos:quote.photos}:{}), browserHash: hash(browser), idempotencyKey: key, payloadHash });
+                await tx.put("requests", { ...request,...(retryOf?{retryOf}:{}),...(quote?{quoteId:quote.id,offeringName:quote.serviceName,photos:quote.photos}:{}), browserHash: hash(browser), idempotencyKey: key, payloadHash });
                 await tx.put("allocations", allocation);
             }
             else
@@ -145,7 +149,7 @@ export class BookingService {
             const snapshot: Snapshot = Object.freeze({...(quoteFacts?{acceptedQuote:quoteFacts}:{}), id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
                 durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null,
                 priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: "cents" in config.price ? config.price.cents : null,
-                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: "jf-booking-v3-2026-11-27" });
+                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: s.mode==="SERVICE"?APPOINTMENT_DISCLOSURE_VERSION:"jf-booking-v3-2026-11-27" });
             assertAcceptedReview(acceptedReview,snapshot);
             await tx.put("snapshots", snapshot);
             await audit(tx, business.id, "CHECKOUT_HELD", "BROWSER_CAPABILITY", now, id);
@@ -199,11 +203,11 @@ export class BookingService {
                 validDate = addDays(date, 0) === date;
             }
             catch { }
-            if (!validDate || date < firstDate || date > addDays(firstDate, 29))
-                throw new AppError("Choose a date within the 30-calendar-day window");
+            if (!validDate || date < firstDate || date > addDays(firstDate, c.mode==="SERVICE"?13:29))
+                throw new AppError("Choose a date within the appointment booking window");
             const dayStart = startOfDay(date, b.timeZone), dayEnd = startOfDay(addDays(date, 1), b.timeZone);
             const before = c.mode === "SERVICE" ? c.bufferBefore : 0, after = c.mode === "SERVICE" ? c.durationMinutes + c.bufferAfter : c.slotMinutes;
-            const allocations = await tx.find("allocations", { businessId, resourceId: r.id }, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] }), slots: {
+            const allocations = await appointmentCapacity(tx, { businessId, resourceId: r.id }, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] }), slots: {
                 start: string;
                 end: string;
                 startLocal: string;
@@ -251,7 +255,7 @@ export class BookingService {
             return { request, snapshot };
         });
         const intent = await this.payments.create({ requestId, amountCents: result.snapshot.platformFeeCents, currency: "USD", idempotencyKey: "jf-fee:" + requestId,
-            pricingPolicyVersion: result.snapshot.pricingPolicyVersion, mode: result.snapshot.mode, underlyingSubtotalCents: result.snapshot.underlyingSubtotalCents,
+            policyDisclosureVersion:result.snapshot.policyDisclosureVersion,pricingPolicyVersion: result.snapshot.pricingPolicyVersion, mode: result.snapshot.mode, underlyingSubtotalCents: result.snapshot.underlyingSubtotalCents,
             providerExpiresAt: Math.floor(Date.parse(result.request.createdAt) / 1000) + 3600 });
         await this.repo.transaction(["tenant:" + result.request.businessId], async (tx) => {
             const current = (await tx.get("requests", requestId))!;
@@ -271,17 +275,17 @@ export class BookingService {
         });
         return intent;
     }
-    /** Only callers that already validated a request-scoped quote capability may use this internal receipt bridge. */
-    async resumeQuote(requestId:string,quoteId:string,now:Date){return this.repo.transaction([],async tx=>{const r=await tx.get("requests",requestId);if(!r||r.quoteId!==quoteId||!r.confirmedAt&&(r.status!=="PENDING_PAYMENT"||Date.parse(r.expiresAt)<=now.getTime()))return null;const snapshot=(await tx.find("snapshots",{businessId:r.businessId,requestId:r.id}))[0]!;return {requestId:r.id,confirmationToken:this.confirmationToken(r.id,r.confirmationKeyVersion??"v1"),snapshot,status:r.status};});}
-    async prepareQuoteRetry(requestId:string|null,quoteId:string,now:Date){
+    /** Only callers that already validated a request-scoped access capability may use this internal receipt bridge. */
+    async resumeQuote(requestId:string,quoteId:string|null,now:Date){return this.repo.transaction([],async tx=>{const r=await tx.get("requests",requestId);if(!r||(r.quoteId??null)!==quoteId||!r.confirmedAt&&(r.status!=="PENDING_PAYMENT"||Date.parse(r.expiresAt)<=now.getTime()))return null;const snapshot=(await tx.find("snapshots",{businessId:r.businessId,requestId:r.id}))[0]!;return {requestId:r.id,confirmationToken:this.confirmationToken(r.id,r.confirmationKeyVersion??"v1"),snapshot,status:r.status};});}
+    async prepareQuoteRetry(requestId:string|null,quoteId:string|null,now:Date){
         if(!requestId)return;
-        const old=await this.repo.transaction([],tx=>tx.get("requests",requestId));if(!old||old.quoteId!==quoteId)throw new AppError("Booking retry unavailable",409);if(old.confirmedAt)throw new AppError("This quote already has a confirmed booking",409);if(Date.parse(old.expiresAt)>now.getTime()&&old.status==="PENDING_PAYMENT")return;
+        const old=await this.repo.transaction([],tx=>tx.get("requests",requestId));if(!old||(old.quoteId??null)!==quoteId)throw new AppError("Booking retry unavailable",409);if(old.confirmedAt)throw new AppError("This quote already has a confirmed booking",409);if(Date.parse(old.expiresAt)>now.getTime()&&old.status==="PENDING_PAYMENT")return;
         if(old.payment!=="CREATED"&&old.payment!=="REFUNDED")throw new AppError("Previous payment requires reconciliation before retry",409);
         if(old.paymentIntentId&&old.payment!=="REFUNDED"){
             if(!this.payments.status||!this.payments.expire)throw new AppError("Previous checkout requires reconciliation",503);
             let status=await this.payments.status(old.paymentIntentId);if(status.paid)throw new AppError("Previous payment is being reconciled",409);if(status.status==="open"){await this.payments.expire(old.paymentIntentId);status=await this.payments.status(old.paymentIntentId);}if(status.paid||status.status!=="expired")throw new AppError("Previous checkout is not safely closed",409);
         }
-        await this.repo.transaction(["tenant:"+old.businessId],async tx=>{const current=await tx.get("requests",requestId),op=await tx.get("operations","checkout-create:"+requestId);if(!current||current.quoteId!==quoteId||current.confirmedAt||current.paymentIntentId!==old.paymentIntentId)throw new AppError("Booking changed during retry",409);if(!current.paymentIntentId&&op&&op.state!=="DONE"&&op.state!=="FAILED")throw new AppError("An earlier checkout creation is still uncertain",409);if(op)await tx.put("operations",{...op,payload:{...op.payload,quoteRetrySafe:true}});});
+        await this.repo.transaction(["tenant:"+old.businessId],async tx=>{const current=await tx.get("requests",requestId),op=await tx.get("operations","checkout-create:"+requestId);if(!current||(current.quoteId??null)!==quoteId||current.confirmedAt||current.paymentIntentId!==old.paymentIntentId)throw new AppError("Booking changed during retry",409);if(!current.paymentIntentId&&op&&op.state!=="DONE"&&op.state!=="FAILED")throw new AppError("An earlier checkout creation is still uncertain",409);if(op)await tx.put("operations",{...op,payload:{...op.payload,quoteRetrySafe:true}});});
     }
     async paymentEvent(payload: string, signature: string, now: Date) {
         const event = await this.payments.verify(payload, signature);
@@ -346,7 +350,8 @@ export class BookingService {
                 await enqueue(tx, { businessId, destination: (await tx.get("accounts", business!.ownerId))!.email, channel: "EMAIL", kind: "CONFIRMED_REQUEST", body: `${request.reference}: ${request.offeringName}. Open your authenticated JobFray dashboard for details.`, key: "confirmed-email:" + request.id }, now);
                 if (business?.pushEnabled)
                     await enqueue(tx, { businessId, destination: business.ownerId, channel: "PUSH", kind: "CONFIRMED_REQUEST", body: "A new request is available in your dashboard.", key: "confirmed-push:" + request.id }, now);
-                if(request.quoteId){await confirmQuote(tx,request.quoteId,request.id,now);if(request.contact.email)await enqueue(tx,{businessId,destination:request.contact.email,channel:"EMAIL",kind:"QUOTE_BOOKING_CONFIRMED",body:this.confirmationToken(request.id,request.confirmationKeyVersion??"v1"),key:"quote-customer-confirmed:"+request.id},now);}
+                if(request.quoteId)await confirmQuote(tx,request.quoteId,request.id,now);
+                {if(request.contact.email)await enqueue(tx,{businessId,destination:request.contact.email,channel:"EMAIL",kind:"QUOTE_BOOKING_CONFIRMED",body:this.confirmationToken(request.id,request.confirmationKeyVersion??"v1"),key:"quote-customer-confirmed:"+request.id},now);}
                 await audit(tx, businessId, "REQUEST_CONFIRMED", "PAYMENT", now, request.id);
             }
             await tx.put("requests", request);
@@ -367,9 +372,11 @@ export class BookingService {
             const refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
                 : refunds.some(r => r.state === "REQUIRED" || r.state === "PROCESSING") ? "PENDING" as const
                 : refunds.some(r => r.state === "REFUNDED") ? "REFUNDED" as const : null;
+            const business=await tx.get("businesses",request.businessId),bookingHref=business?"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE":null;
             if (!request.confirmedAt)
-                return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState };
-            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState, request };
+                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState };
+            const appointment=await appointmentView(tx,request);
+            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState, appointment, request:{...request,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
         });
     }
     async reconcile(now: Date, limit = 100) {

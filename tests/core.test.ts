@@ -221,16 +221,17 @@ test("quote photo bounds, 200-character maximum and forbidden scheduling are enf
     assert.throws(() => parseSelection({ ...input(f, "QUOTE"), contact: { ...input(f, "QUOTE").contact, notes: "x".repeat(201) } }));
     assert.throws(() => parseSelection({ ...input(f, "QUOTE"), photos: ["a", "b", "c", "d"] }));
 });
-test("30-calendar-day window includes today, handles DST and rejects extensions/buffer overflow", () => {
+test("versioned calendars retain legacy 30-day facts and enforce 14-day service boundaries", () => {
     const zone = "America/Chicago", spring = new Date("2027-03-01T12:00:00Z"), window = rollingWindow(spring, zone);
     assert.equal(window.today, "2027-03-01");
     assert.equal(window.lastDate, "2027-03-30");
     assert.equal((window.end - window.start) / 3600000, 719);
+    const serviceWindow=rollingWindow(spring,zone,14);assert.equal(serviceWindow.lastDate,"2027-03-14");assert.equal((serviceWindow.end-serviceWindow.start)/3600000,335);
     const config0 = config("SERVICE");
     assert.ok(config0.mode === "SERVICE");
-    const s = { businessId: "b", offeringId: "o", mode: "SERVICE" as const, fulfillment: "STOREFRONT" as const, quantity: 1, partySize: 1, startLocal: "2027-03-30T23:00", endLocal: "2027-03-31T00:00", ambiguity: "REJECT" as const, contact: { name: "", phone: "", address: "", notes: "" }, photos: [] };
+    const s = { businessId: "b", offeringId: "o", mode: "SERVICE" as const, fulfillment: "STOREFRONT" as const, quantity: 1, partySize: 1, startLocal: "2027-03-14T23:00", endLocal: "2027-03-15T00:00", ambiguity: "REJECT" as const, contact: { name: "", phone: "", address: "", notes: "" }, photos: [] };
     assert.doesNotThrow(() => checkSchedule(s, config0, openHours, zone, spring));
-    assert.throws(() => checkSchedule({ ...s, endLocal: "2027-03-31T01:00" }, config0, openHours, zone, spring));
+    assert.throws(() => checkSchedule({ ...s, endLocal: "2027-03-15T01:00" }, config0, openHours, zone, spring));
     assert.throws(() => checkSchedule(s, { ...config0, bufferAfter: 1 }, openHours, zone, spring));
 });
 test("DST gaps reject and repeated times require explicit disambiguation", () => {
@@ -489,5 +490,5 @@ test("precomputed public ZIP centroids avoid per-business provider calls without
     assert.equal(results.length, 1);
     assert.equal("address" in results[0]!, false);
     assert.equal("latitude" in results[0]!, false);
-    await assert.rejects(f.service.slots(f.business.id, f.offering.id, "SERVICE", "STOREFRONT", "2026-11-31", now), /30-calendar/);
+    await assert.rejects(f.service.slots(f.business.id, f.offering.id, "SERVICE", "STOREFRONT", "2026-11-31", now), /booking window/);
 });

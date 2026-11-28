@@ -77,7 +77,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             void run(async () => {
                 if (!sandbox && !enabled)
                     throw new Error("Financial checkout is not enabled");
-                const chosen = slots[Number(slot)], input: Selection = { businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment, quantity: config.mode === "RENTAL" ? Number(f.get("quantity")) : 1, partySize: config.mode === "RESERVATION" ? Number(f.get("party")) : 1, startLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("start")) : chosen?.startLocal ?? "", endLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("end")) : chosen?.endLocal ?? "", ambiguity: ranged ? String(f.get("ambiguity")) as Selection["ambiguity"] : chosen?.ambiguity ?? "REJECT", endAmbiguity: ranged ? String(f.get("endAmbiguity")) as Selection["ambiguity"] : chosen?.endAmbiguity ?? "REJECT", contact: { name: String(f.get("name")), phone, address: fulfillment === "MOBILE" ? String(f.get("address")) : "", notes: String(f.get("notes") ?? "") }, photos };
+                const chosen = slots[Number(slot)], input: Selection = { businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment, quantity: config.mode === "RENTAL" ? Number(f.get("quantity")) : 1, partySize: config.mode === "RESERVATION" ? Number(f.get("party")) : 1, startLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("start")) : chosen?.startLocal ?? "", endLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("end")) : chosen?.endLocal ?? "", ambiguity: ranged ? String(f.get("ambiguity")) as Selection["ambiguity"] : chosen?.ambiguity ?? "REJECT", endAmbiguity: ranged ? String(f.get("endAmbiguity")) as Selection["ambiguity"] : chosen?.endAmbiguity ?? "REJECT", contact: { name: String(f.get("name")), email:String(f.get("email")), phone, address: fulfillment === "MOBILE" ? String(f.get("address")) : "", notes: String(f.get("notes") ?? "") }, photos };
                 pending.current = input;
                 setResult(await api("review", { selection: input }));
             });
@@ -87,7 +87,8 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
       <p>{priceDescription(config)} A separate customer-paid JF platform fee is shown before payment.</p>
       {config.mode === "RENTAL" && <label>Quantity<input name="quantity" type="number" min={1} max={10000} defaultValue={1} required/></label>}
       {config.mode === "RESERVATION" && <label>Party size<input name="party" type="number" min={config.minimumParty} max={config.maximumParty} value={partySize} onChange={e => { setPartySize(Number(e.target.value)); setSlots([]); setSlot(""); }} required/></label>}
-      {config.mode !== "QUOTE" && <fieldset><legend>Choose dates and times / {site.timeZone}</legend><p>One rolling 30-calendar-day window: {today} through {lastDate}. Availability is rechecked when your 15-minute checkout hold is created.</p>
+        {fulfillment === "MOBILE" && <label>{config.mode === "RENTAL" ? "Delivery" : "Service"} address<input name="address" autoComplete="street-address" maxLength={250} placeholder="200 Customer Lane, Austin, TX 78701" required/><small>Exact eligibility is verified before checkout. Your address is not public.</small></label>}
+      {config.mode !== "QUOTE" && <fieldset><legend>Choose dates and times / {site.timeZone}</legend><p>Rolling 14-day appointment calendar: {today} through {lastDate}. Availability is rechecked when your 15-minute checkout hold is created.</p>
         {ranged ? <><div className="form-grid"><label>Start<input name="start" type="datetime-local" min={today + "T00:00"} max={lastDate + "T23:59"} required/></label><label>End<input name="end" type="datetime-local" min={today + "T00:00"} max={endBoundary} required/></label></div><label>Start-time daylight-saving occurrence<select name="ambiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label><label>End-time daylight-saving occurrence<select name="endAmbiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label>{config.mode === "RENTAL" && <p>Hourly rentals use whole elapsed hours. Daily rentals use whole business-local calendar days and return at the same local clock time. Pickup and return must fit operating windows; overnight occupancy does not require the business to stay open.</p>}</> : <><div className="form-grid"><label>Date<input type="date" min={today} max={lastDate} value={date} onChange={e => { setDate(e.target.value); setSlots([]); setSlot(""); }}/></label><button type="button" disabled={busy} onClick={() => void run(async () => {
                     const params = new URLSearchParams({ op: "slots", businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment, date, partySize: String(partySize) }), r = await fetch("/api/core?" + params), v = await r.json();
                     if (!r.ok)
@@ -97,8 +98,8 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                     setMessage(v.slots.length ? "Choose an available appointment." : "No available appointments on this date.");
                 })}>Find available times</button></div><label>Available appointment<select value={slot} onChange={e => setSlot(e.target.value)} required><option value="">Choose a time</option>{slots.map((v, i) => <option value={i} key={v.startLocal + v.ambiguity}>{v.label}</option>)}</select></label></>}
       </fieldset>}
-      <fieldset><legend>Your contact details / no account needed</legend><label>Name<input name="name" autoComplete="name" maxLength={100} required/></label><label>Phone (international format)<input type="tel" value={phone} autoComplete="tel" placeholder="+15125550124" ref={phoneInput} onChange={e => { setPhone(e.target.value); setResult(null); setPhoneModal(false); }} required/></label>
-        {fulfillment === "MOBILE" && <label>{config.mode === "RENTAL" ? "Delivery" : "Service"} address<input name="address" autoComplete="street-address" maxLength={250} placeholder="200 Customer Lane, Austin, TX 78701" required/><small>Exact eligibility is verified before checkout. Your address is not public.</small></label>}
+      <fieldset><legend>Your contact details / no account needed</legend><label>Name<input name="name" autoComplete="name" maxLength={100} required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/><small>Private until confirmed payment. We send your protected confirmation here.</small></label><label>Phone (international format)<input type="tel" value={phone} autoComplete="tel" placeholder="+15125550124" ref={phoneInput} onChange={e => { setPhone(e.target.value); setResult(null); setPhoneModal(false); }} required/></label>
+
       </fieldset>
       <label>{config.mode === "QUOTE" ? "Job description (200 characters maximum)" : "Notes (optional)"}<textarea name="notes" maxLength={config.mode === "QUOTE" ? 200 : 1000} required={config.mode === "QUOTE"} rows={3}/></label>
       {config.mode === "QUOTE" && <><label>Job photos: 1 required, maximum 3<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={e => void run(async () => {
@@ -127,6 +128,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                     throw new Error("Review your current request first");
                 const proof=botToken;setBotToken("");setBotReset(v=>v+1);
                 const checkout = await api<CheckoutResult>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
+                if(checkout.status!=="PENDING_PAYMENT"){router.push("/confirmation");return;}
                 if (sandbox) {
                     await api("mock-pay", { requestId: checkout.requestId });
                     router.push("/confirmation");
@@ -143,7 +145,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             });
         }}>Yes — Continue to Payment</button><button type="button" ref={noButton} className="phone-confirm-no" onClick={editPhone}>No — Edit Phone Number</button></div>
     </dialog>
-    {(config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}
+    {(config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{(error.includes("existing payment")||error.includes("hold expired"))&&<Link href="/confirmation">Open the existing protected payment attempt</Link>}{message && <p role="status">{message}</p>}
   </section>;
 }
 function priceDescription(c: ModeConfig) {

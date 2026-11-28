@@ -1,3 +1,5 @@
+import { appointmentCapacity } from "./appointment-capacity";
+import { appointmentView } from "./appointments";
 import { availableSlug, hostSlug, publicText, safePublicText } from "../domain/website";
 import { preparationInput } from "../domain/onboarding";
 import { declarationChoice, declarations, confirmDeclarations, publicDeclarations } from "../domain/declarations";
@@ -64,7 +66,7 @@ export async function workspace(repo: Repository, rawSession: string | undefined
             throw new AppError("Invalid history cursor");
         const requests = business ? await tx.find("requests", { businessId: business.id }, { limit: 100, afterId, orderBy: "createdAt", ...(cursor ? { afterValue: cursor.createdAt } : {}), ranges: [{ field: "confirmedAt", operator: "notNull" }] }) : [];
         const snapshots = business && requests.length ? await tx.find("snapshots", { businessId: business.id }, { oneOf: { field: "requestId", values: requests.map(r => r.id) }, limit: 100 }) : [];
-        return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await businessOfferings(tx, business.id) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests, snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
+        return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await businessOfferings(tx, business.id) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests:await Promise.all(requests.map(async r=>({...r,appointment:await appointmentView(tx,r)}))), snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
     });
 }
 export async function saveResource(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
@@ -77,7 +79,7 @@ export async function saveResource(repo: Repository, token: string | undefined, 
         const row: Resource = { id: id ?? randomUUID(), businessId, name: string(v.name, 100), capacity: whole(v.capacity, 1, 10000), hours: hours(v.hours) };
         // A lower capacity cannot invalidate already promised overlapping obligations.
         if (id) {
-            const allocations = await tx.find("allocations", { businessId, resourceId: id }, { ranges: [{ field: "end", operator: "gt", value: now.toISOString() }] });
+            const allocations = await appointmentCapacity(tx, { businessId, resourceId: id }, { oneOf:{field:"status",values:["HELD","CONFIRMED"]},ranges: [{ field: "end", operator: "gt", value: now.toISOString() }] });
             const events = allocations.filter(a => a.status === "CONFIRMED" || a.status === "HELD" && Date.parse(a.expiresAt!) > now.getTime()).flatMap(a => [{ at: Date.parse(a.start), delta: a.units }, { at: Date.parse(a.end), delta: -a.units }]).sort((a, b) => a.at - b.at || a.delta - b.delta);
             let occupied = 0;
             for (const event of events) {

@@ -33,7 +33,7 @@ export class StripeAdapter implements PaymentAdapter {
             mode: "payment", "allowed_payment_method_types[0]": "card", "wallet_options[link][display]": "never",
             "line_items[0][price_data][currency]": "usd", "line_items[0][price_data][unit_amount]": String(input.amountCents), "line_items[0][price_data][product_data][name]": (input.pricingPolicyVersion ?? BOOKING_FEE_POLICY) === BOOKING_FEE_POLICY ? "JobFray appointment booking fee" : "JobFray platform facilitation fee", "line_items[0][quantity]": "1",
             ...((input.pricingPolicyVersion ?? BOOKING_FEE_POLICY) === BOOKING_FEE_POLICY ? { "metadata[jobfray_pricing_policy]": BOOKING_FEE_POLICY } : {}), "metadata[jobfray_request_id]": input.requestId, "payment_intent_data[metadata][jobfray_request_id]": input.requestId, "client_reference_id": input.requestId,
-            "custom_text[submit][message]": disclosureForPolicy(input.pricingPolicyVersion ?? BOOKING_FEE_POLICY).slice(0, 1200), success_url: this.config.origin + "/confirmation", cancel_url: this.config.origin + "/confirmation", expires_at: String(providerExpiresAt),
+            "custom_text[submit][message]": disclosureForPolicy(input.pricingPolicyVersion ?? BOOKING_FEE_POLICY,input.policyDisclosureVersion).slice(0, 1200), success_url: this.config.origin + "/confirmation", cancel_url: this.config.origin + "/confirmation", expires_at: String(providerExpiresAt),
             "automatic_tax[enabled]": "false", "adaptive_pricing[enabled]": "false", allow_promotion_codes: "false", integration_identifier: this.config.integrationId,
         }, input.idempotencyKey);
         this.assertSession(session, input.requestId, input.amountCents);

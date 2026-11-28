@@ -40,7 +40,7 @@ export interface Repository {
 type State = {
     [K in Table]: Record<string, Tables[K]>;
 };
-export const TABLES: Table[] = ["operations", "push", "accounts", "sessions", "tokens", "businesses", "offerings", "resources", "requests", "allocations", "snapshots", "events", "outbox", "media", "audits", "refunds", "rates"];
+export const TABLES: Table[] = ["appointmentSlots", "operations", "push", "accounts", "sessions", "tokens", "businesses", "offerings", "resources", "requests", "allocations", "snapshots", "events", "outbox", "media", "audits", "refunds", "rates"];
 function empty(): State { return Object.fromEntries(TABLES.map(t => [t, {}])) as State; }
 function transactionFor(state: State): Transaction {
     return {
@@ -172,11 +172,11 @@ export class FileRepository implements Repository {
         }
     }
 }
-export const SQL_TABLES: Record<Table, string> = { operations: "JfOperation", push: "JfPushDevice", accounts: "JfAccount", sessions: "JfSession", tokens: "JfToken", businesses: "JfBusiness", offerings: "JfOffering", resources: "JfResource", requests: "JfRequest", allocations: "JfAllocation", snapshots: "JfCheckoutSnapshot", events: "JfPaymentEvent", outbox: "JfOutbox", media: "JfMedia", audits: "JfAudit", refunds: "JfRefund", rates: "JfRateBucket" };
+export const SQL_TABLES: Record<Table, string> = { appointmentSlots:"JfAppointmentSlot", operations: "JfOperation", push: "JfPushDevice", accounts: "JfAccount", sessions: "JfSession", tokens: "JfToken", businesses: "JfBusiness", offerings: "JfOffering", resources: "JfResource", requests: "JfRequest", allocations: "JfAllocation", snapshots: "JfCheckoutSnapshot", events: "JfPaymentEvent", outbox: "JfOutbox", media: "JfMedia", audits: "JfAudit", refunds: "JfRefund", rates: "JfRateBucket" };
 /** Columns are fixed code-owned identifiers. All values, including JSON lookup keys, are bound parameters. */
 export function indexedColumns<K extends Table>(table: K, row: Tables[K]): Record<string, unknown> {
     const r = row as unknown as Record<string, unknown>, out: Record<string, unknown> = {};
-    const names: Partial<Record<Table, string[]>> = { operations: ["businessId", "kind", "state", "availableAt"], push: ["businessId", "accountId", "sessionHash", "endpointHash", "active"], accounts: ["email"], sessions: ["accountId", "tokenHash", "expiresAt"], tokens: ["hash", "purpose", "expiresAt"], businesses: ["ownerId", "slug", "status"], offerings: ["businessId", "resourceId"], resources: ["businessId", "capacity"], requests: ["businessId", "offeringId", "mode", "status", "idempotencyKey", "payloadHash"], allocations: ["businessId", "requestId", "resourceId", "units", "start", "end", "status", "expiresAt"], snapshots: ["businessId", "requestId", "platformFeeCents", "underlyingSubtotalCents", "pricingPolicyVersion"], events: ["businessId", "requestId", "providerId"], outbox: ["businessId", "key", "state", "availableAt"], media: ["businessId", "expiresAt"], audits: ["businessId", "requestId"], refunds: ["businessId", "requestId", "paymentId", "state"], rates: ["expiresAt"] };
+    const names: Partial<Record<Table, string[]>> = { appointmentSlots:["businessId","requestId","resourceId","units","start","end","status","expiresAt"], operations: ["businessId", "kind", "state", "availableAt"], push: ["businessId", "accountId", "sessionHash", "endpointHash", "active"], accounts: ["email"], sessions: ["accountId", "tokenHash", "expiresAt"], tokens: ["hash", "purpose", "expiresAt"], businesses: ["ownerId", "slug", "status"], offerings: ["businessId", "resourceId"], resources: ["businessId", "capacity"], requests: ["businessId", "offeringId", "mode", "status", "idempotencyKey", "payloadHash"], allocations: ["businessId", "requestId", "resourceId", "units", "start", "end", "status", "expiresAt"], snapshots: ["businessId", "requestId", "platformFeeCents", "underlyingSubtotalCents", "pricingPolicyVersion"], events: ["businessId", "requestId", "providerId"], outbox: ["businessId", "key", "state", "availableAt"], media: ["businessId", "expiresAt"], audits: ["businessId", "requestId"], refunds: ["businessId", "requestId", "paymentId", "state"], rates: ["expiresAt"] };
     for (const key of names[table] ?? []) {
         let value = r[key] ?? null;
         if (["start", "end", "expiresAt", "availableAt"].includes(key) && typeof value === "string")

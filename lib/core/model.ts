@@ -164,6 +164,7 @@ export interface Selection {
 }
 export type RequestStatus = "PENDING_PAYMENT" | "CONFIRMED" | "DELIVERED" | "EXPIRED" | "RELEASED" | "REFUND_REQUIRED";
 export interface RequestRecord {
+    retryOf?:string;
     quoteId?:string;
     browserHash?: string;
     id: string;
@@ -306,6 +307,7 @@ export interface PushDevice {
     createdAt: string;
 }
 export interface Tables {
+    appointmentSlots: Allocation;
     operations: Operation;
     push: PushDevice;
     accounts: Account;
@@ -332,9 +334,11 @@ export interface Scope {
 export const EMPTY_CONTENT: WebsiteContent = { headline: "", description: "", gallery: [], testimonials: [], theme: { page: 0, components: 0, trim: 0, button: "SOFT", letters: 0 } };
 export const LEGACY_DISCLOSURE = "JF collects only its platform fee for request delivery or booking facilitation. Pay the business directly for the underlying offering. Once JF fulfills its obligation, cancellations, no-shows, business nonresponse or independent business nonperformance do not automatically refund the fee. Duplicate charges, JF failures and legally or provider-required refunds remain eligible for remediation. Contact the business directly for changes.";
 
-export const DISCLOSURE = "JobFray collects a flat $3 appointment booking fee, exclusive of any legally required tax that may subsequently be established. All worker functionality is free. Quote requests, responses and accepting quotes are free. A fee applies only when booking an appointment. Workers collect all service payments independently. JobFray absorbs processing expenses on its own fee. Cancellation, no-show or independent worker nonperformance does not automatically refund a fulfilled booking fee. Duplicate charges, JobFray failures and legally or provider-required refunds remain eligible for remediation. Historical transactions retain their recorded fees and policy.";
-export function disclosureForPolicy(version: string): string {
+export const ORIGINAL_BOOKING_DISCLOSURE = "JobFray collects a flat $3 appointment booking fee, exclusive of any legally required tax that may subsequently be established. All worker functionality is free. Quote requests, responses and accepting quotes are free. A fee applies only when booking an appointment. Workers collect all service payments independently. JobFray absorbs processing expenses on its own fee. Cancellation, no-show or independent worker nonperformance does not automatically refund a fulfilled booking fee. Duplicate charges, JobFray failures and legally or provider-required refunds remain eligible for remediation. Historical transactions retain their recorded fees and policy.";
+export const APPOINTMENT_DISCLOSURE_VERSION="jf-appointments-v1-2026-11-28";
+export const DISCLOSURE = "JobFray collects a flat $3 appointment booking fee, exclusive of any legally required tax that may subsequently be established. All worker functionality is free. Quote requests, responses and accepting quotes are free. A fee applies only when booking an appointment. Workers collect all service payments independently. JobFray absorbs processing expenses on its own fee. Customer cancellations are nonrefundable by default, subject to applicable law. Worker cancellations and verified worker no-shows qualify for a booking-fee refund. No-show claims require administrative verification. Rescheduling is worker-controlled with documented customer agreement and no additional booking fee. Duplicate charges, JobFray failures and legally or provider-required refunds remain eligible for remediation. Historical transactions retain their recorded fees and policy.";
+export function disclosureForPolicy(version: string,disclosureVersion?:string): string {
     if (version === "jobfray-platform-fees-v2-2026-11-23") return LEGACY_DISCLOSURE;
-    if (version === "jobfray-booking-fee-v3-2026-11-27") return DISCLOSURE;
+    if (version === "jobfray-booking-fee-v3-2026-11-27") {if(disclosureVersion==="jf-booking-v3-2026-11-27")return ORIGINAL_BOOKING_DISCLOSURE;if(disclosureVersion===undefined||disclosureVersion===APPOINTMENT_DISCLOSURE_VERSION)return DISCLOSURE;throw new Error("Unknown booking disclosure version");}
     throw new Error("Unknown financial disclosure policy");
 }

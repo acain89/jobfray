@@ -26,6 +26,6 @@ export default async function RequestPage({ params, searchParams }: {
         notFound();
     const offered=site.offerings.find(o=>o.id===p.offeringId)!,config=offered.configurations.find(c=>c.mode===(mode||"SERVICE"));
     if(config?.price.kind==="QUOTE_REQUIRED")return <QuoteRequestForm site={site} offeringId={p.offeringId} websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} sandbox={app.sandbox} enabled={app.sandbox||freeQuotesEnabled()}/>;
-    const window = rollingWindow(new Date(), site.timeZone);
+    const window = rollingWindow(new Date(), site.timeZone,config?.mode==="SERVICE"?14:30);
     return <RequestForm websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} site={site} offeringId={p.offeringId} initialMode={mode} sandbox={app.sandbox} enabled={checkoutEnabled()} today={window.today} lastDate={window.lastDate}/>;
 }

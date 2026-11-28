@@ -82,8 +82,17 @@ try {
     assert.equal((await originalFetch(origin+path,{redirect:"manual",headers:{"x-jf-edge-secret":"forged", "x-jf-client-ip":"127.0.0.1", "x-forwarded-for":"203.0.113.55"}})).status,403,"spoofed ingress blocked: "+path);
   }
   assert.equal((await originalFetch(origin+"/api/health")).status,200,"public read-only health remains available");
+  // Approved simplified architecture consolidates How It Works into discovery disclosures.
+  const howRedirect = await fetch(origin + "/how-it-works", { redirect: "manual" });
+  assert.equal(howRedirect.status, 308, "legacy How It Works is a permanent redirect");
+  assert.equal(new URL(howRedirect.headers.get("location"), origin).pathname + new URL(howRedirect.headers.get("location"), origin).hash, "/find#fees", "exact compatibility destination");
+  const howFollowed = await fetch(origin + "/how-it-works");
+  assert.equal(howFollowed.status, 200);
+  const howHtml = await howFollowed.text();
+  assert.ok(howHtml.includes('id="fees"'), "redirect destination retains payment disclosures");
+  assert.match(howHtml, /rel="canonical"[^>]*href="[^"]*\/find"/);
   const titles = new Set();
-  for (const route of ["/", "/find", "/for-businesses", "/how-it-works", "/login", "/register", "/terms"]) {
+  for (const route of ["/", "/find", "/for-businesses", "/login", "/register", "/terms"]) {
     const r = await fetch(origin + route);
     assert.equal(r.status, 200, route);
     assert.equal(r.headers.get("x-robots-tag"), "noindex, nofollow");
@@ -102,8 +111,10 @@ try {
       assert.equal(link.status, 200, "working link " + match[1]);
     }
   }
+  const siteAlias = await fetch(origin + "/sites/synthetic-business", {redirect:"manual",headers:{"x-forwarded-host":"forged.jobfray.com"}});
+  assert.equal(siteAlias.status,308,"legacy website path redirects canonically");
+  assert.equal(siteAlias.headers.get("location"),"https://synthetic-business.jobfray.com/","forwarded host cannot alter canonical destination");
   for (const route of [
-    "/sites/synthetic-business",
     "/worker/dashboard",
     "/api/post/create",
     "/api/worker/billing/setup-intent",
@@ -134,19 +145,18 @@ try {
   ).text();
   assert.ok(search.includes("&lt;script&gt;"));
   assert.ok(!search.includes("<script>alert(1)</script>"));
-  assert.ok(search.includes("Mobile"));
-  assert.ok(search.includes("RENTAL"));
-  const how = await (await fetch(origin + "/how-it-works")).text();
-  for (const fee of [2, 3, 4, 5]) assert.ok(how.replace(/<[^>]+>/g, "").includes("$" + fee));
-  for (const band of ["$0.00 to $30.00", "$30.01 to $75.00", "$75.01 to $150.99", "$151.00 and above"]) assert.ok(how.includes(band));
-  assert.ok(how.includes("genuinely unknown offering price"));
-  for (const mode of ["RENTAL", "SERVICE", "QUOTE", "RESERVATION"]) assert.ok(search.includes('value="' + mode + '"'));
-  assert.ok(search.includes("Fulfillment"));
-  assert.match(how.replace(/<[^>]+>/g, ""), /\$5/);
-  assert.match(
-    how,
-    /pay businesses directly|pay you directly|pay the provider directly|pay service providers directly|arrange payment.*directly/i,
-  );
+  assert.ok(search.includes('value="MOBILE"'));
+  assert.ok(search.includes('value="STOREFRONT"'));
+  assert.ok(search.includes("How would you like to receive it?"));
+  assert.ok(!/<select[^>]*name="mode"/.test(search),"retired commerce mode selector stays removed");
+  for(const retired of ["RENTAL","QUOTE","RESERVATION"])assert.ok(!search.includes('value="'+retired+'"'),"retired option absent: "+retired);
+  const how = await (await fetch(origin + "/how-it-works")).text(),disclosures=how.replace(/<[^>]+>/g,"");
+  assert.match(disclosures,/flat \$3 customer booking fee/i);
+  assert.match(disclosures,/exactly \$3 when booking an appointment/i);
+  assert.match(disclosures,/Quote requests are free/);
+  assert.match(disclosures,/No quote-only payment can be started/);
+  assert.match(disclosures,/pay businesses directly|pay you directly|pay the provider directly|pay service providers directly|arrange payment.*directly/i);
+  for(const retiredBand of ["$0.00 to $30.00","$30.01 to $75.00","$75.01 to $150.99","$151.00 and above"])assert.ok(!how.includes(retiredBand),"historical tier must not be advertised as current");
   console.log(
     "PASS: public HTML, navigation, fees, escaped filters, fail-closed owner/tenant routes, old-route removal, health, indexing headers and robots; no provider or DB access.",
   );

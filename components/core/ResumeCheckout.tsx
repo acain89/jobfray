@@ -1,0 +1,4 @@
+"use client";
+import { useState } from "react";
+import { api,query } from "./api";
+export function ResumeCheckout({requestId}:{requestId:string}){const [busy,setBusy]=useState(false),[error,setError]=useState("");return <section><button disabled={busy} onClick={async()=>{setBusy(true);setError("");try{const session=await query<{sandbox:boolean}>("session");if(session.sandbox){await api("mock-pay",{requestId});location.reload();}else{const result=await api<{checkoutUrl:string}>("payment-start",{requestId});const url=new URL(result.checkoutUrl);if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error("Invalid payment destination");location.assign(url.href);}}catch(e){setError((e as Error).message);setBusy(false);}}}>Continue existing booking payment</button>{error&&<p role="alert">{error}</p>}</section>;}
