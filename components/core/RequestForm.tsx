@@ -1,4 +1,5 @@
 "use client";
+import { BotCheck } from "./BotCheck";
 
 import { servicePriceLabel } from "@/lib/domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "@/lib/domain/fee-policy";
@@ -27,6 +28,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
     today: string;
     lastDate: string;
 }) {
+    const [botToken,setBotToken]=useState(""),[botReset,setBotReset]=useState(0);
     const router = useRouter();
     const offering = site.offerings.find(o => o.id === offeringId)!, [mode, setMode] = useState(initialMode), config = offering.configurations.find(c => c.mode === mode) ?? offering.configurations[0]!, [fulfillment, setFulfillment] = useState(config.fulfillments[0]!), [phone, setPhone] = useState(""), [photos, setPhotos] = useState<string[]>([]), [error, setError] = useState(""), [message, setMessage] = useState(""), [date, setDate] = useState(today), [slots, setSlots] = useState<Slot[]>([]), [slot, setSlot] = useState(""), [result, setResult] = useState<{
         snapshot: Awaited<ReturnType<import("@/lib/core/booking").BookingService["preview"]>>;
@@ -106,10 +108,11 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                 setPhotos(v => [...v, ...added]);
             })}/><small>Up to 5 MB per image; private, validated and metadata-stripped.</small></label><div className="pills">{photos.map((id, i) => <button type="button" key={id} onClick={() => setPhotos(v => v.filter(x => x !== id))}>Photo {i + 1} / remove</button>)}</div></>}
       <aside className="notice"><h2>Before you continue</h2><p>{DISCLOSURE}</p><Link href="/terms">Read the draft Terms and privacy information</Link></aside>
+      {(sandbox||enabled)&&config.mode!=="QUOTE"&&config.price.kind!=="QUOTE_REQUIRED"&&<BotCheck onToken={setBotToken} reset={botReset}/>}
       {!result && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>
     </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE"} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
+    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&!botToken} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
 
     <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;if(e.shiftKey&&document.activeElement===yesButton.current){e.preventDefault();noButton.current?.focus();}else if(!e.shiftKey&&document.activeElement===noButton.current){e.preventDefault();yesButton.current?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
         setPhoneModal(false); }}>
@@ -122,7 +125,8 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             void run(async () => {
                 if (!pending.current || !result)
                     throw new Error("Review your current request first");
-                const checkout = await api<CheckoutResult>("checkout", { selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
+                const proof=botToken;setBotToken("");setBotReset(v=>v+1);
+                const checkout = await api<CheckoutResult>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
                 if (sandbox) {
                     await api("mock-pay", { requestId: checkout.requestId });
                     router.push("/confirmation");

@@ -271,6 +271,7 @@ export interface Refund {
     resolvedAt: string | null;
 }
 export interface RateBucket {
+    entries?: string[];
     id: string;
     count: number;
     expiresAt: string;

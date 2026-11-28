@@ -3,7 +3,7 @@ import { servicePrice } from "../domain/service-catalog";
 import { recordedFee } from "../domain/fee-policy";
 import { onboardingRecord } from "../domain/onboarding";
 import type { Table, Tables } from "./model";
-import { record, integer } from "../domain/validation";
+import { record, integer, keys } from "../domain/validation";
 import { AppError, string, email, phone, profile, content, hours, offering, whole, number } from "./validation";
 /** Validate stored JSON aggregates at the adapter boundary; malformed records fail closed. */
 export function storedDocument<K extends Table>(table: K, input: unknown): Tables[K] {
@@ -11,6 +11,8 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="rates"&&v.entries!==undefined){const entries=v.entries;if(!Array.isArray(entries)||entries.length>1000||entries.length!==v.count||entries.some(t=>typeof t!=="string"||!Number.isFinite(Date.parse(t))||new Date(t).toISOString()!==t))throw new AppError("Invalid rolling rate record",503);}
+    if(table==="operations"&&String(v.kind).startsWith("ABUSE_")){const p=record(v.payload);if(!["ABUSE_BLOCK","ABUSE_REPORT","ABUSE_QUOTE","ABUSE_RETRY"].includes(String(v.kind))||v.state!=="DONE"||v.leaseUntil!==null||v.attempts!==0||!v.businessId)throw new AppError("Invalid abuse record",503);if(typeof v.availableAt!=="string"||!Number.isFinite(Date.parse(v.availableAt))||new Date(v.availableAt).toISOString()!==v.availableAt)throw new AppError("Invalid abuse expiry",503);string(p.requestId,100);keys(p,v.kind==="ABUSE_BLOCK"?["requestId","reason","actor","createdAt","active"]:v.kind==="ABUSE_REPORT"?["requestId","reason","actor","createdAt"]:v.kind==="ABUSE_QUOTE"?["requestId","quoteState"]:["requestId","payloadHash"]);if(v.kind==="ABUSE_RETRY"&&(typeof p.payloadHash!=="string"||!/^[a-f0-9]{64}$/.test(p.payloadHash)))throw new AppError("Invalid quote fingerprint",503);if(v.kind==="ABUSE_BLOCK"||v.kind==="ABUSE_REPORT"){if(!["SPAM","INAPPROPRIATE","MISLEADING","HARASSMENT","OTHER"].includes(String(p.reason)))throw new AppError("Invalid abuse reason",503);string(p.actor,100);if(typeof p.createdAt!=="string"||!Number.isFinite(Date.parse(p.createdAt))||v.kind==="ABUSE_BLOCK"&&typeof p.active!=="boolean")throw new AppError("Invalid abuse metadata",503);}if(v.kind==="ABUSE_QUOTE"&&!["PENDING","RESPONDED","DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(String(p.quoteState)))throw new AppError("Invalid quote guard state",503);}
     if (table === "businesses") {
         if(v.workerOnboardingVersion!==undefined&&v.workerOnboardingVersion!==2)throw new AppError("Invalid worker onboarding version",503);
         if(v.workerName!==undefined)string(v.workerName,120);

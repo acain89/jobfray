@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 "use client";
+import { CustomerSafety } from "./CustomerSafety";
 import { websiteUrl } from "@/lib/domain/website";
 
 import { useEffect, useState } from "react";
@@ -74,7 +75,7 @@ export function Dashboard() {
                             if (window.confirm("Release future capacity while preserving all confirmation and financial history?"))
                                 void act("release", { businessId: b.id, requestId: r.id });
                         }}>Mark operationally closed / release future capacity</button>}</article>;
-            })}</div>
+            })}</div><CustomerSafety key={b.id+String(data.historyCursor)} businessId={b.id} requests={data.requests}/>
       </section>
       <section hidden={tab !== "Business"}><ProfileForm key={b.revision} business={b} onSaved={() => void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></section>
       <section hidden={tab !== "Offerings"}><div className="section-heading"><h2>Your offerings</h2><button onClick={() => setEditing(null)}>New offering</button></div><div className="pills">{data.offerings.map(o => <button key={o.id} onClick={() => setEditing(o)}>{o.name}{o.active ? "" : " (inactive)"}</button>)}</div><OfferingForm key={editing?.id ?? "new"} business={b} resources={data.resources} offering={editing} onSaved={() => { setEditing(null); void load(); }}/></section>

@@ -15,7 +15,7 @@ if(!origin){const probe=net.createServer();await new Promise(r=>probe.listen(0,"
 const jar=new Map();let csrf="";
 async function call(path,options={}){const r=await fetch(origin+path,{...options,headers:{Cookie:[...jar].map(([k,v])=>k+"="+v).join(";"),...options.headers}});for(const value of r.headers.getSetCookie()){const pair=value.split(";")[0],i=pair.indexOf("=");jar.set(pair.slice(0,i),pair.slice(i+1));}return r;}
 async function get(op){const r=await call("/api/core?op="+op);assert.equal(r.status,200,"GET "+op);return r.json();}
-async function post(op,data,expect=200){const r=await call("/api/core",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json","x-csrf-token":csrf},body:JSON.stringify({op,data})});const v=await r.json();assert.equal(r.status,expect,op+" failed: "+(v.error??""));if(v.csrf)csrf=v.csrf;return v;}
+async function post(op,data,expect=200){if(op==="checkout"&&!Object.hasOwn(data,"turnstileToken"))data={...data,turnstileToken:"local-pass:"+randomUUID()};const r=await call("/api/core",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json","x-csrf-token":csrf},body:JSON.stringify({op,data})});const v=await r.json();assert.equal(r.status,expect,op+" failed: "+(v.error??""));if(v.csrf)csrf=v.csrf;return v;}
 try{
   for(let i=0;i<100;i++){try{if((await fetch(origin+"/api/health")).ok)break;}catch{}if(server?.exitCode!==null&&server?.exitCode!==undefined)throw new Error("Sandbox server exited");await new Promise(r=>setTimeout(r,200));}
   csrf=(await get("session")).csrf;assert.equal((await call("/sandbox/inbox")).status,200);
@@ -51,6 +51,8 @@ try{
     await post("checkout",{selection,review,capability,confirmedPhone:"+15125550199",idempotencyKey:"wrong-phone-"+id+mode},400);
     const browserCookie=jar.get("jf_request_browser");jar.set("jf_request_browser","synthetic-other-browser-binding");await post("checkout",{selection,review,capability,confirmedPhone:phone,idempotencyKey:"stolen-cap-"+id+mode},403);jar.set("jf_request_browser",browserCookie);
     await post("checkout",{selection,review:{...review,platformFeeCents:1},capability,confirmedPhone:phone,idempotencyKey:"tamper-fee-"+id+mode},409);
+    await post("checkout",{selection,review,capability,confirmedPhone:phone,idempotencyKey:"missing-bot-"+id+mode,turnstileToken:undefined},403);
+    await post("checkout",{selection,review,capability,confirmedPhone:phone,idempotencyKey:"bad-bot-"+id+mode,turnstileToken:"invalid"},403);
     const checkout=await post("checkout",{selection,review,capability,confirmedPhone:phone,idempotencyKey:"smoke-"+id+mode}),again=await post("checkout",{selection,review,capability,confirmedPhone:phone,idempotencyKey:"smoke-"+id+mode});assert.equal(checkout.requestId,again.requestId);assert.equal(checkout.snapshot.customerPhone,phone);
     assert.deepEqual(checkout.snapshot.servicePrice,{kind:"ESTIMATED",minimumCents:2500,maximumCents:7500});assert.equal(checkout.snapshot.underlyingSubtotalCents,null);assert.equal(checkout.snapshot.platformFeeCents,300);await post("mock-pay",{requestId:checkout.requestId});
     lastToken=checkout.confirmationToken;const receipt=await get("confirmation");assert.ok(receipt.request);assert.equal(receipt.request.businessPhone,profile.phone);receipts.push(receipt);

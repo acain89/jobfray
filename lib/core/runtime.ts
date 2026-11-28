@@ -1,3 +1,6 @@
+import { createHmac } from "node:crypto";
+import { AbuseProtection, abusePolicy } from "./abuse";
+import { TurnstileVerifier, SandboxBotVerifier } from "../integrations/turnstile";
 import { verifiedDatabaseURL } from "./database-acceptance";
 import { providerConfiguration } from "../integrations/configuration";
 import { StripeAdapter } from "../integrations/stripe";
@@ -18,6 +21,7 @@ import type { Geocoder, NotificationTransport, PaymentAdapter } from "./provider
 import { secret } from "./security";
 import { AppError } from "./validation";
 export interface Runtime {
+    abuse?: AbuseProtection | undefined;
     repo: Repository;
     booking: BookingService;
     geocoder: Geocoder;
@@ -62,6 +66,8 @@ async function createRuntime(): Promise<Runtime> {
         if (key.length < 32)
             throw new AppError("Confirmation signing configuration is required", 503);
     }
+    const customerKey=sandbox?createHmac("sha256",key).update("customer-abuse-local").digest("hex"):process.env.JOBFRAY_CUSTOMER_ID_KEY;
+    const abuse=customerKey&&customerKey.length>=32?new AbuseProtection(repo,customerKey,sandbox?new SandboxBotVerifier():new TurnstileVerifier(process.env.TURNSTILE_SECRET_KEY??""),abusePolicy()):undefined;
     // No live provider is selected or called in Phase 3. Production adapters deliberately fail closed.
     const disabled = () => { throw new AppError("The production provider has not been authorized or connected", 503); };
     const geocoder: Geocoder = sandbox ? new MockGeocoder() : { zip: async () => disabled(), address: async () => disabled() };
@@ -69,10 +75,10 @@ async function createRuntime(): Promise<Runtime> {
     const notifications: NotificationTransport = sandbox ? new MockNotificationTransport() : { send: async () => disabled() };
     if (!sandbox && process.env.JOBFRAY_PRODUCTION_PROVIDERS === "1") {
         const c = providerConfiguration(), stripe = new StripeAdapter(c.stripe), geocoder = new GeocodioAdapter(c.geocodio);
-        const booking = new BookingService(repo, geocoder, stripe, key, process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", previousConfirmationKeys(), true);
-        return { repo, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(",").filter(Boolean)) };
+        const booking = new BookingService(repo, geocoder, stripe, key, process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", previousConfirmationKeys(), true, abuse);
+        return { repo, abuse, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(",").filter(Boolean)) };
     }
-    return { repo, booking: new BookingService(repo, geocoder, payments, key, sandbox ? "v1" : process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", sandbox ? {} : previousConfirmationKeys()), geocoder, payments, notifications, sandbox };
+    return { repo, abuse, booking: new BookingService(repo, geocoder, payments, key, sandbox ? "v1" : process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", sandbox ? {} : previousConfirmationKeys(),false,abuse), geocoder, payments, notifications, sandbox };
 }
 export function runtime(): Promise<Runtime> { globalRuntime.jobfrayRuntime ??= createRuntime(); return globalRuntime.jobfrayRuntime; }
 export function checkoutEnabled() { return process.env.JOBFRAY_CHECKOUT_ENABLED === "1" && process.env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED === "1" && process.env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED === "1"; }

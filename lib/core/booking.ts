@@ -1,3 +1,4 @@
+import type { AbuseProtection } from "./abuse";
 import { servicePrice as parseServicePrice, servicePriceLabel } from "../domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "../domain/fee-policy";
 import { refundAuthorizationAction } from "./refund-authorization";
@@ -51,7 +52,7 @@ export interface CheckoutResult {
     status: RequestRecord["status"];
 }
 export class BookingService {
-    constructor(readonly repo: Repository, readonly geocoder: Geocoder, readonly payments: PaymentAdapter, private confirmationKey: string, private keyVersion = "v1", private previousKeys: Readonly<Record<string, string>> = {}, private durableCheckout = false) {
+    constructor(readonly repo: Repository, readonly geocoder: Geocoder, readonly payments: PaymentAdapter, private confirmationKey: string, private keyVersion = "v1", private previousKeys: Readonly<Record<string, string>> = {}, private durableCheckout = false, private abuse?:AbuseProtection) {
         if (confirmationKey.length < 32 || !/^[a-z0-9-]{1,40}$/.test(keyVersion) || Object.entries(previousKeys).some(([id, key]) => !(/^[a-z0-9-]{1,40}$/.test(id)) || typeof key !== "string" || key.length < 32))
             throw new Error("Invalid confirmation signing configuration");
     }
@@ -61,7 +62,7 @@ export class BookingService {
             throw new AppError("Historical confirmation key is unavailable", 503);
         return createHmac("sha256", key).update("confirmation:" + id).digest("base64url");
     }
-    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown): Promise<CheckoutResult> {
+    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown,bot?:{token:unknown;principal:string}): Promise<CheckoutResult> {
         const s = selection(input);
         string(key, 100);
         const validateCapability = (tx: Transaction) => requestCapability(tx, capability, s.businessId, browser, now);
@@ -83,6 +84,7 @@ export class BookingService {
         if (cached)
             return cached;
         requireAppointment(s.mode);
+        if(this.abuse)await this.abuse.booking(browser,s.businessId,s.contact.phone,bot?.principal??"",bot?.token,now);
         await rateLimit(this.repo, "checkout-browser:" + s.businessId + ":" + hash(browser), 10, now);
         // No provider call occurs before contact verification or on a historical replay.
         const point = s.fulfillment === "MOBILE" ? await this.geocoder.address(s.contact.address) : null;
@@ -91,6 +93,7 @@ export class BookingService {
             const existing = await replay(tx);
             if (existing)
                 return existing;
+            if(this.abuse)await this.abuse.assertUnblocked(tx,s.businessId,hash(browser),now);
             const business = await tx.get("businesses", s.businessId), offering = await tx.get("offerings", s.offeringId);
             if (!business || business.status !== "PUBLISHED" || !business.published || !offering || offering.businessId !== s.businessId || !offering.active || !business.modes.includes(s.mode))
                 throw new AppError("Offering is not available", 404);

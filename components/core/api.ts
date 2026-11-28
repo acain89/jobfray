@@ -6,6 +6,7 @@ export async function appSession(): Promise<{
     available: boolean;
     signedIn?: boolean;
     sandbox: boolean;
+    bot?:{required:boolean;siteKey:string|null};
     csrf: string;
 }> {
     const r = await fetch("/api/core?op=session", { cache: "no-store" }), data = await r.json();

@@ -1,3 +1,5 @@
+import { customerCookieOptions } from "@/lib/core/customer-identity";
+import { abuseReports } from "@/lib/core/abuse";
 import { normalizeSlug } from "@/lib/domain/website";
 import { saveWorkerDetails } from "@/lib/core/business";
 import { readOnboarding, upgradeOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "@/lib/core/onboarding";
@@ -7,8 +9,8 @@ import { subscribePush, unsubscribePush } from "@/lib/core/push";
 import { cookies } from "next/headers";
 import { runtime, applicationEnabled, requireSandbox, requireCheckout } from "@/lib/core/runtime";
 import { body, response, failure, csrf, csrfResponse, COOKIE, CONFIRMATION, REQUEST_BROWSER, secure, cookieValue } from "@/lib/core/http";
-import { AppError, string, whole, phone } from "@/lib/core/validation";
-import { register, login, recover, consumeAccountToken, session, ownerScope, rateLimit, hash, secret } from "@/lib/core/security";
+import { AppError, string, whole, phone, selection as parseSelection } from "@/lib/core/validation";
+import { register, login, recover, consumeAccountToken, session, ownerScope, rateLimit, hash } from "@/lib/core/security";
 import { saveProfile, workspace, saveOffering, saveResource, autosave, publish, unpublish, suspend, readiness, ownerBusiness } from "@/lib/core/business";
 import { deliverNotifications } from "@/lib/core/booking";
 import { MockPaymentAdapter } from "@/lib/core/providers";
@@ -32,9 +34,12 @@ export async function GET(request: Request) {
                     currentCsrf = current.session.csrf;
                 }
                 catch { }
-            const r = csrfResponse({ available: true, signedIn, sandbox: app.sandbox }, currentCsrf);
-            if (!jar.get(REQUEST_BROWSER))
-                r.cookies.set(REQUEST_BROWSER, secret(), { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 86400 });
+            const r = csrfResponse({ available: true, signedIn, sandbox: app.sandbox,bot:{required:!app.sandbox,siteKey:process.env.TURNSTILE_SITE_KEY??null} }, currentCsrf);
+            if(app.abuse&&(app.sandbox||(request.headers.get("host")??"")==="jobfray.com")){
+                const raw=jar.get(REQUEST_BROWSER)?.value,now=new Date();let valid=false;try{app.abuse.identity.read(raw,now);valid=true;}catch{}
+                if(!valid){let legacy:string|undefined;if(raw&&/^[A-Za-z0-9_-]{32,80}$/.test(raw)){const known=await app.repo.transaction([],tx=>tx.find("tokens",{subject:hash(raw),purpose:"REQUEST_CAPABILITY"},{limit:1,ranges:[{field:"expiresAt",operator:"gt",value:now.toISOString()}]}));if(known.length)legacy=raw;}
+                r.cookies.set(REQUEST_BROWSER,app.abuse.identity.issue(now,legacy),customerCookieOptions(secure()));}
+            }
             return r;
         }
         const app = await runtime();
@@ -53,6 +58,8 @@ export async function GET(request: Request) {
             const slug = normalizeSlug(string(new URL(request.url).searchParams.get("slug"), 40));
             return response(await slugAvailability(app.repo, token, slug, now));
         }
+        if(op==="customer-blocks"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);const p=new URL(request.url).searchParams;return response(await app.abuse.list(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
+        if(op==="abuse-reports")return response(await abuseReports(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
         if (op === "workspace")
             return response(await workspace(app.repo, token, new Date(), new URL(request.url).searchParams.get("after") ?? undefined));
         if (op === "confirmation")
@@ -154,13 +161,18 @@ export async function POST(request: Request) {
         }
         if (op === "release")
             return response(await app.booking.release(token, string(v.businessId, 80), string(v.requestId, 80), now));
+        if(["customer-block","customer-unblock","customer-report"].includes(op)){if(!app.abuse)throw new AppError("Customer protection is not configured",503);return response(await app.abuse.manage(token,string(v.businessId,80),string(v.requestId,80),op==="customer-block"?"block":op==="customer-unblock"?"unblock":"report",v.reason,now));}
         if (op === "request-capability") {
-            const browser = cookieValue(request, REQUEST_BROWSER) ?? secret(), r = response(await createRequestCapability(app.repo, string(v.businessId, 80), browser, now));
-            r.cookies.set(REQUEST_BROWSER, browser, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 86400 });
-            return r;
+            if(!app.abuse)throw new AppError("Customer protection is not configured",503);
+            if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);
+            const browser=app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now);
+            return response(await createRequestCapability(app.repo,string(v.businessId,80),browser,now));
         }
-        if (op === "review")
+        if (op === "review") {
+            const selected=parseSelection(v.selection);
+            if(selected.mode!=="QUOTE"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);await app.abuse.review(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),selected.businessId,principal,now);}
             return response({ snapshot: await app.booking.preview(v.selection, now) });
+        }
         if (op === "checkout") {
             if (app.sandbox)
                 requireSandbox(request);
@@ -174,7 +186,10 @@ export async function POST(request: Request) {
             };
             if (phone(v.confirmedPhone) !== phone(selected?.contact?.phone))
                 throw new AppError("Confirm the current phone number");
-            const result = await app.booking.checkout(v.selection, string(v.capability, 100), string(v.idempotencyKey, 100), now, cookieValue(request, REQUEST_BROWSER) ?? "",v.review), r = response(result);
+            if(!app.abuse)throw new AppError("Customer protection is not configured",503);
+            if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);
+            const browser=app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now);
+            const result = await app.booking.checkout(v.selection, string(v.capability, 100), string(v.idempotencyKey, 100), now, browser,v.review,{token:v.turnstileToken,principal}), r = response(result);
             r.cookies.set(CONFIRMATION, result.confirmationToken, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86400 });
             return r;
         }

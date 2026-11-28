@@ -1,3 +1,4 @@
+import { expireAbuseRecords } from "./abuse";
 import { isAdminRefundReason, refundAuthorizationAction } from "./refund-authorization";
 import { randomUUID } from "node:crypto";
 import type { Repository } from "./repository";
@@ -60,6 +61,7 @@ export async function simulateRefund(repo: Repository, token: string | undefined
 }
 /** Retention cleanup is repository-local. Financial snapshots, confirmations and audits are never deleted. */
 export async function cleanup(repo: Repository, now: Date) {
+    await expireAbuseRecords(repo,now);
     return repo.transaction(["retention"], async (tx) => {
         let removed = 0;
         for (const table of ["sessions", "tokens", "rates"] as const)
