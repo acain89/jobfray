@@ -18,16 +18,16 @@ import HowPage from "../app/how-it-works/page";
 test("landing has exactly two balanced audience cards and only their two destinations", () => {
   const html = renderToStaticMarkup(createElement(HomePage));
   assert.equal((html.match(/class="audience-card"/g) ?? []).length, 2);
-  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["/for-businesses", "/find"]);
-  for (const text of ["What you do", "Create your website", "Discover businesses", "Build my website", "Find a business", "Discover. Connect. Book."]) assert.ok(html.includes(text));
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["/find", "/for-businesses"]);
+  for (const text of ["What you do", "Get Your Free Website", "Find Local Workers", "Free for workers. Free to search. Just $3 to book."]) assert.ok(html.includes(text));
   assert.doesNotMatch(html, /jobfray-builder|website-pricing|journey-steps|brand-cta|customer-benefits/);
 });
 test("website creation offers the exact free pricing block before the three starting points", () => {
   const html = renderToStaticMarkup(createElement(BusinessPage));
-  assert.match(html, /Let&#x27;s get your business online/);
+  assert.match(html, /Your skills. Your business. Your website. Free./);
   assert.ok(html.indexOf('id="website-pricing-heading"') < html.indexOf('id="starting-heading"'));
   assert.equal((html.match(/<strong>\$0<\/strong>/g) ?? []).length, 4);
-  for (const text of ["Website creation","Monthly subscription","Setup fees","Marketplace listing","No card required.","Customer request and payment fees are separate"]) assert.ok(html.includes(text));
+  for (const text of ["Website creation","Monthly subscription","Setup fees","Marketplace listing","No card required.","Customers pay $3 to book; quote requests are free"]) assert.ok(html.includes(text));
   assert.doesNotMatch(html, /jobfray-builder|journey-steps|brand-cta/);
 });
 for (const entry of businessEntries) test(`${entry.title} selects registration context without account variants`, () => {
@@ -68,7 +68,7 @@ test("public header is only home, sign in and existing canonical installation co
 
 test("Discover label polish preserves query names, options and existing payment disclosures", () => {
   const source=readFileSync("app/find/page.tsx","utf8");
-  for(const label of ["What service do you need?","ZIP code or location","How would you like to receive it?","Find businesses"]) assert.ok(source.includes(label));
+  for(const label of ["What service do you need?","ZIP code or location","How would you like to receive it?","Find Local Workers"]) assert.ok(source.includes(label));
   for(const placeholder of ["Haircuts, lawn care, home cleaning...","Enter ZIP code"]) assert.ok(source.includes(`placeholder="${placeholder}"`));
   for(const name of ["q","zip","fulfillment"]) assert.ok(source.includes(`name="${name}"`));
   for(const value of ["MOBILE","STOREFRONT"]) assert.ok(source.includes(`"${value}"`));

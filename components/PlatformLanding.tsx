@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { MarketingIcon } from "@/components/MarketingIcon";
+import { MARKETPLACE_MESSAGE } from "@/lib/public-copy";
 export default function PlatformLanding() {
-  return <div className="marketing-page simple-home"><section className="simple-hero"><h1>What you do<br />deserves a <em>place.</em></h1><p className="lede">Turn your trade, craft or side hustle into a professional website. Or discover talented people and small businesses near you.</p></section>
+  return <div className="marketing-page simple-home"><section className="simple-hero"><h1>What you do<br />deserves a <em>place.</em></h1><p className="lede">{MARKETPLACE_MESSAGE}</p></section>
     <section className="audience-grid" aria-label="Choose your starting point">
-      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="window" /></div><h2>Create your website</h2><p>Start a business, get your existing business online or reach more customers. Give what you do a professional home.</p><Link className="button" href="/for-businesses">Build my website <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">No card required. It&apos;s free.</p></article>
-      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="pin" /></div><h2>Discover businesses</h2><p>Find local businesses, explore what they offer and find the right person for what you need.</p><Link className="button" href="/find">Find a business <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">Discover. Connect. Book.</p></article>
+      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="pin" /></div><h2>Find Local Workers</h2><p>Find independent workers in your area. Compare services, request a free quote or choose an appointment.</p><Link className="button" href="/find">Find Local Workers <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">No customer account required.</p></article>
+      <article className="audience-card"><div className="entry-icon"><MarketingIcon name="window" /></div><h2>Get Your Free Website</h2><p>Give your services a professional home. Set your service area and schedule, and receive local bookings.</p><Link className="button" href="/for-businesses">Get Your Free Website <span aria-hidden="true">&#8599;</span></Link><p className="audience-statement">No card required. It&apos;s free.</p></article>
     </section>
   </div>;
 }

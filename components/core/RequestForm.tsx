@@ -1,4 +1,5 @@
 "use client";
+import { BookingFeeHelp } from "@/components/BookingFeeHelp";
 import { BotCheck } from "./BotCheck";
 
 import { servicePriceLabel } from "@/lib/domain/service-catalog";
@@ -113,7 +114,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
       {!result && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>
     </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JF platform fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&!botToken} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
+    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JobFray booking fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p><BookingFeeHelp/></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&!botToken} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
 
     <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;if(e.shiftKey&&document.activeElement===yesButton.current){e.preventDefault();noButton.current?.focus();}else if(!e.shiftKey&&document.activeElement===noButton.current){e.preventDefault();yesButton.current?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
         setPhoneModal(false); }}>

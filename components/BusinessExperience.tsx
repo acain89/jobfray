@@ -6,7 +6,7 @@ export function WebsitePricing() {
     <h2 id="website-pricing-heading">Simple, transparent pricing.</h2><p>Everything you need to get your business online.</p>
     <ul className="pricing-panels">{["Website creation", "Monthly subscription", "Setup fees", "Marketplace listing"].map(label => <li key={label}><strong>$0</strong><span>{label}</span></li>)}</ul>
     <p className="pricing-promise">No card required. It&apos;s free.</p>
-    <p className="pricing-disclosure">Website and listing prices only. <Link href="/find#fees">Customer request and payment fees are separate</Link>.</p>
+    <p className="pricing-disclosure">Website and listing prices only. <Link href="/find#fees">Customers pay $3 to book; quote requests are free</Link>.</p>
   </section>;
 }
 export function BusinessEntryCards() {

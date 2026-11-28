@@ -27,5 +27,7 @@ export function pageMetadata(
     description,
     robots:{index:publicIndexing,follow:publicIndexing},
     alternates: { canonical: new URL(path, siteOrigin).toString() },
+    openGraph: { type: "website", siteName: "JobFray", title, description, url: new URL(path, siteOrigin).toString(), images: [{ url: new URL("/jf-icon-512.png",siteOrigin).toString(),width:512,height:512,alt:"JobFray" }] },
+    twitter: { card: "summary", title, description },
   };
 }

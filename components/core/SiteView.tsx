@@ -39,7 +39,7 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
     <header className="business-mast"><strong>{site.name}</strong><span>{site.locationLabel??site.city}</span></header>
     {(site.selfReported?.licensed||site.selfReported?.insured)&&<aside className="notice" aria-label="Self-reported credentials">{site.selfReported.licensed&&<p>Licensed - self-reported</p>}{site.selfReported.insured&&<p>Business liability insurance - self-reported</p>}<small>Reported by this business; not independently verified.</small></aside>}
     <section className="business-hero"><p className="eyebrow">{site.category} / {site.city}</p><h1>{site.content.headline || "Your business headline"}</h1><p className="lede">{site.content.description || "Describe what makes your business the right choice."}</p><a className="site-button" href={preview ? undefined : "#offerings"}>Explore offerings</a></section>
-    <section id={preview ? undefined : "offerings"} className="business-section"><h2>What we offer</h2><div className="grid two">
+    <section id={preview ? undefined : "offerings"} className="business-section"><h2>Services</h2><div className="grid two">
       {site.offerings.map(o => <article className="business-card" key={o.id}>
         {o.photos[0] && <img className="offering-image" src={"/media/" + o.photos[0]} alt={o.name} width={640} height={400}/>}
         <div className="pills">{o.configurations.map(c => <span key={c.mode}>{c.mode}</span>)}</div><h3>{o.name}</h3><p>{o.description}</p>
@@ -52,7 +52,7 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
     {site.content.gallery.length > 0 && <section className="business-section"><h2>A closer look</h2><div className="photo-grid">{site.content.gallery.map((id, i) => <img src={"/media/" + id} alt={`${site.name} gallery photo ${i + 1}`} width={600} height={400} key={id}/>)}</div></section>}
     {site.content.testimonials.length > 0 && <section className="business-section"><h2>Worker-provided testimonials</h2>{site.content.testimonials.map((v, i) => <blockquote key={i}><p>{v.text}</p><cite>{v.name}</cite></blockquote>)}</section>}
     {site.reviewSummary&&site.reviewSummary.count>0&&<section className="business-section"><h2>Verified-booking reviews</h2><p>{site.reviewSummary.average} / 5 from {site.reviewSummary.count} paid, completed appointment reviews. Separate from worker-provided testimonials.</p>{site.reviews?.map((r,i)=><blockquote key={i}><p>{r.rating} / 5 / verified booking</p>{r.text&&<p>{r.text}</p>}<p>{new Date(r.createdAt).toLocaleDateString("en-US")}</p></blockquote>)}</section>}
-    <footer className="business-section"><h2>Find us</h2><p>{site.locationLabel??site.city} / {site.timeZone}</p><p>Business contact information is provided after successful request confirmation. Customers pay the business directly for underlying offerings.</p></footer>
+    <footer className="business-section"><h2>Find us</h2><p>{site.locationLabel??site.city} / {site.timeZone}</p><p>Worker contact information is provided after confirmed booking-fee payment. Customers pay the worker directly for services.</p></footer>
     <p className="business-section"><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p>
   {!preview&&<p className="business-section"><DiscoveryReturn origin={platformOrigin}/></p>}
   </article>;
