@@ -1,3 +1,4 @@
+import { verifiedReview,reviewReport } from "../domain/reviews";
 import { appointmentDocument } from "../domain/appointments";
 import { freeQuote,acceptedQuote } from "../domain/quotes";
 import { declarations } from "../domain/declarations";
@@ -13,6 +14,8 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="operations"&&v.kind==="REVIEW_REPORT"){reviewReport(v.payload);if(!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid report scope",503);}
+    if(table==="operations"&&v.kind==="VERIFIED_REVIEW"){const r=verifiedReview(v.payload);if(v.id!=="review:"+r.requestId||!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid review scope",503);}
     if(table==="operations"&&v.kind==="APPOINTMENT"){const a=appointmentDocument(v.payload);if(v.businessId!==a.businessId||v.id!=="appointment:"+a.requestId||v.state!=="DONE")throw new AppError("Invalid appointment scope",503);}
     if(table==="appointmentSlots"){for(const k of ["businessId","requestId","resourceId"])string(v[k],100);if(v.units!==1||v.expiresAt!==null||!["CONFIRMED","RELEASED"].includes(String(v.status))||typeof v.start!=="string"||typeof v.end!=="string"||!Number.isFinite(Date.parse(v.start))||!(Date.parse(v.start)<Date.parse(v.end)))throw new AppError("Invalid replacement capacity",503);}
     if(table==="operations"&&v.kind==="FREE_QUOTE"){const q=freeQuote(v.payload);if(q.id!==v.id||q.businessId!==v.businessId||v.state!=="DONE"||v.availableAt!==q.expiresAt)throw new AppError("Invalid free quote aggregate",503);}

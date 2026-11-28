@@ -9,6 +9,8 @@ export const COMPONENT_COLORS = ["#ffffff", "#e8f0ea", "#e8edf6", "#f5e9d9", "#e
 export const TRIM_COLORS = ["#204e40", "#243f63", "#5c354d", "#663f23", "#334d4d", "#4a4167", "#563d32", "#303e35", "#39414b", "#1f2428"];
 const FONTS = ["Arial, sans-serif", "Georgia, serif", "Verdana, sans-serif", "Trebuchet MS, sans-serif", "Palatino Linotype, Georgia, serif"];
 export interface SiteData {
+    reviews?:{rating:number;text:string;createdAt:string}[];
+    reviewSummary?:import("@/lib/domain/reviews").ReviewSummary;
     id: string;
     slug: string;
     name: string;
@@ -48,7 +50,8 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
       </article>)}
     </div></section>
     {site.content.gallery.length > 0 && <section className="business-section"><h2>A closer look</h2><div className="photo-grid">{site.content.gallery.map((id, i) => <img src={"/media/" + id} alt={`${site.name} gallery photo ${i + 1}`} width={600} height={400} key={id}/>)}</div></section>}
-    {site.content.testimonials.length > 0 && <section className="business-section"><h2>From our customers</h2>{site.content.testimonials.map((v, i) => <blockquote key={i}><p>{v.text}</p><cite>{v.name}</cite></blockquote>)}</section>}
+    {site.content.testimonials.length > 0 && <section className="business-section"><h2>Worker-provided testimonials</h2>{site.content.testimonials.map((v, i) => <blockquote key={i}><p>{v.text}</p><cite>{v.name}</cite></blockquote>)}</section>}
+    {site.reviewSummary&&site.reviewSummary.count>0&&<section className="business-section"><h2>Verified-booking reviews</h2><p>{site.reviewSummary.average} / 5 from {site.reviewSummary.count} paid, completed appointment reviews. Separate from worker-provided testimonials.</p>{site.reviews?.map((r,i)=><blockquote key={i}><p>{r.rating} / 5 / verified booking</p>{r.text&&<p>{r.text}</p>}<p>{new Date(r.createdAt).toLocaleDateString("en-US")}</p></blockquote>)}</section>}
     <footer className="business-section"><h2>Find us</h2><p>{site.locationLabel??site.city} / {site.timeZone}</p><p>Business contact information is provided after successful request confirmation. Customers pay the business directly for underlying offerings.</p></footer>
     <p className="business-section"><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p>
   {!preview&&<p className="business-section"><DiscoveryReturn origin={platformOrigin}/></p>}

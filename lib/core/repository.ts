@@ -1,3 +1,4 @@
+import { reviewMutation } from "../domain/reviews";
 import { mkdir, readFile, writeFile, rename, rm, open, stat } from "node:fs/promises";
 import { resolve, join, relative, isAbsolute } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -34,6 +35,10 @@ export interface Transaction {
     remove<K extends Table>(table: K, id: string): Promise<void>;
 }
 export interface Repository {
+    workerQuoteRows?(businessId:string,stage:string,now:Date,after?:string):Promise<import("./model").Operation[]>;
+    publicReviewItems?(businessId:string):Promise<{rating:number;text:string;createdAt:string}[]>;
+    searchWorkerJobs?(businessId:string,q:import("./worker-dashboard").JobQuery,now:Date):Promise<import("./worker-dashboard").JobPage>;
+    reviewSummaries?(ids:string[]):Promise<Record<string,import("../domain/reviews").ReviewSummary>>;
     searchDirectory?(query: import("./discovery").DirectoryQuery): Promise<import("./discovery").DirectoryRow[]>;
     transaction<T>(locks: readonly string[], fn: (tx: Transaction) => Promise<T>): Promise<T>;
 }
@@ -73,11 +78,13 @@ function transactionFor(state: State): Transaction {
             return rows.slice(0, limit).map(row => storedDocument(table, structuredClone(row)));
         },
         async put(table, row) {
+            if(table==="operations"&&state.operations[row.id])reviewMutation(state.operations[row.id],row);
             if ((table === "snapshots" || table === "events" || table === "audits") && state[table][row.id])
                 throw new AppError("Immutable record", 409);
             (state[table] as Record<string, Tables[typeof table]>)[row.id] = structuredClone(row);
         },
         async remove(table, id) {
+            if(table==="operations"&&["VERIFIED_REVIEW","REVIEW_REPORT"].includes(state.operations[id]?.kind??""))throw new AppError("Review evidence cannot be deleted",409);
             if (["snapshots", "events", "audits", "requests", "refunds"].includes(table))
                 throw new AppError("Historical record cannot be deleted", 409);
             delete state[table][id];

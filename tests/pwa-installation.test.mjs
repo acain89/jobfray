@@ -98,20 +98,20 @@ test("existing push handlers retain fixed private messages, deduplication and se
 });
 
 if (jf) test("Web Push permission stays in the user gesture before worker activation; disabling never prompts", async () => {
-    const calls = [], permission = { requestPermission: async () => { calls.push("permission"); return "denied"; } };
+    const calls = [], permission = { permission:"default", requestPermission: async () => { calls.push("permission"); return "denied"; } };
     const registration = { pushManager: { getSubscription: async () => ({ unsubscribe: async () => { calls.push("unsubscribe"); } }) } };
     const jsx = (type, props) => ({ type, props });
     const controls = moduleAt("components/core/PushControls.tsx", {
         window: { Notification: permission, PushManager: {} }, Notification: permission, navigator: { serviceWorker: {} },
-        require: name => name === "react" ? { useState: initial => [initial, () => {}] }
+        require: name => name === "react" ? { useState: initial => [initial, () => {}],useSyncExternalStore:(_subscribe,getSnapshot)=>getSnapshot() }
             : name === "react/jsx-runtime" ? { jsx, jsxs: jsx }
             : name === "@/lib/pwa" ? { readyJobFrayWorker: async () => { calls.push("worker"); return registration; } }
             : { api: async name => { calls.push(name); } },
     }).PushControls({ businessId: "synthetic", publicKey: "synthetic" });
-    controls.props.children[0].props.onClick();
+    const buttons=controls.props.children.filter(child=>child?.type==="button");assert.equal(buttons[0].props.disabled,false);buttons[0].props.onClick();
     assert.equal(calls.join(","), "permission,worker");
     await new Promise(resolve => setImmediate(resolve)); assert.equal(calls.includes("push-subscribe"), false);
-    controls.props.children[1].props.onClick(); await new Promise(resolve => setImmediate(resolve));
+    buttons[1].props.onClick(); await new Promise(resolve => setImmediate(resolve));
     assert.equal(calls.filter(call => call === "permission").length, 1);
     assert.ok(calls.includes("push-unsubscribe")); assert.ok(calls.includes("unsubscribe"));
 });

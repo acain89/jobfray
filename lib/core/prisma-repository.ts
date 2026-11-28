@@ -1,3 +1,6 @@
+import { verifiedReview } from "../domain/reviews";
+import { indexedReviewSummaries } from "./review-summary";
+import { indexedWorkerJobs } from "./worker-dashboard";
 import { Prisma, PrismaClient } from "@prisma/client";
 import type { Table, Tables } from "./model";
 import type { Repository, Transaction } from "./repository";
@@ -7,6 +10,10 @@ import { AppError } from "./validation";
 /** Construction is side-effect free. Runtime is disabled unless separately configured after DB verification. */
 import { indexedDirectory, type DirectoryQuery } from "./discovery";
 export class PrismaRepository implements Repository {
+    async workerQuoteRows(businessId:string,stage:string,now:Date,after?:string){const effective=Prisma.sql`CASE WHEN document->'payload'->>'state' IN ('SUBMITTED','RESPONDED') AND "availableAt"<=${now.toISOString()}::timestamptz THEN 'EXPIRED' ELSE document->'payload'->>'state' END`;const rows=await this.client.$queryRaw<{document:unknown}[]>(Prisma.sql`SELECT document FROM "JfOperation" WHERE "businessId"=${businessId} AND kind='FREE_QUOTE' AND (${stage}='' OR (${stage}='CLOSED' AND ${effective} IN ('DECLINED','EXPIRED')) OR ${effective}=${stage}) ${after?Prisma.sql`AND id>${after}`:Prisma.empty} ORDER BY id LIMIT 21`);return rows.map(r=>storedDocument("operations",r.document));}
+    searchWorkerJobs(businessId:string,q:import("./worker-dashboard").JobQuery,now:Date){return indexedWorkerJobs(this.client,businessId,q,now);}
+    async publicReviewItems(businessId:string){const rows=await this.client.$queryRaw<{payload:unknown}[]>(Prisma.sql`SELECT document->'payload' AS payload FROM "JfOperation" WHERE "businessId"=${businessId} AND kind='VERIFIED_REVIEW' AND document->'payload'->>'visibility'='PUBLISHED' ORDER BY "availableAt" DESC,id DESC LIMIT 3`);return rows.map(row=>{const r=verifiedReview(row.payload);return {rating:r.rating,text:r.text,createdAt:r.createdAt};});}
+    reviewSummaries(ids:string[]){return indexedReviewSummaries(this.client,ids);}
     searchDirectory(query: DirectoryQuery) { return indexedDirectory(this.client, query); }
     constructor(private client: PrismaClient, private onRetry: () => void = () => { }) { }
     async transaction<T>(locks: readonly string[], fn: (tx: Transaction) => Promise<T>): Promise<T> {

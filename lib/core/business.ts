@@ -1,3 +1,4 @@
+import { reviewSummaries,publicReviewItems } from "./reviews";
 import { nextAvailability } from "./discovery-availability";
 import { directoryRow,directoryCursor,readDirectoryCursor,validateDirectoryQuery,DIRECTORY_PAGE_SIZE,type DirectoryRow } from "./discovery-contract";
 import { appointmentCapacity } from "./appointment-capacity";
@@ -60,13 +61,13 @@ export async function businessOfferings(tx: Transaction, businessId: string): Pr
         afterId = page.at(-1)!.id;
     }
 }
-export async function workspace(repo: Repository, rawSession: string | undefined, now: Date, afterId?: string) {
+export async function workspace(repo: Repository, rawSession: string | undefined, now: Date, afterId?: string, includeHistory=true) {
     return repo.transaction([], async (tx) => {
         const { account } = await session(tx, rawSession, now), business = (await tx.find("businesses", { ownerId: account.id }))[0] ?? null;
         const cursor = business && afterId ? await tenantRecord(tx, "requests", afterId, business.id) : null;
         if (cursor && !cursor.confirmedAt)
             throw new AppError("Invalid history cursor");
-        const requests = business ? await tx.find("requests", { businessId: business.id }, { limit: 100, afterId, orderBy: "createdAt", ...(cursor ? { afterValue: cursor.createdAt } : {}), ranges: [{ field: "confirmedAt", operator: "notNull" }] }) : [];
+        const requests = business && includeHistory ? await tx.find("requests", { businessId: business.id }, { limit: 100, afterId, orderBy: "createdAt", ...(cursor ? { afterValue: cursor.createdAt } : {}), ranges: [{ field: "confirmedAt", operator: "notNull" }] }) : [];
         const snapshots = business && requests.length ? await tx.find("snapshots", { businessId: business.id }, { oneOf: { field: "requestId", values: requests.map(r => r.id) }, limit: 100 }) : [];
         return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await businessOfferings(tx, business.id) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests:await Promise.all(requests.map(async r=>({...r,appointment:await appointmentView(tx,r)}))), snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
     });
@@ -234,12 +235,13 @@ export function publicBusiness(b: Business, offerings: Offering[]) {
  return {id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.city,"Local area"),timeZone:b.timeZone,address:null,locationLabel:safe(b.city,"Local area")+" "+b.zip,selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
 }
 export async function publishedSite(repo: Repository, slug: string) {
-    return repo.transaction([], async (tx) => {
+    const site=await repo.transaction([], async (tx) => {
         const b = (await tx.find("businesses", { slug, status: "PUBLISHED" }))[0];
         if (!b?.published)
             return null;
-        return publicBusiness(b, await businessOfferings(tx, b.id));
+        return {site:publicBusiness(b, await businessOfferings(tx, b.id)),privateAddress:b.address};
     });
+    if(!site)return null;return {...site.site,reviewSummary:(await reviewSummaries(repo,[site.site.id]))[site.site.id]??{count:0,average:null},reviews:await publicReviewItems(repo,site.site.id,site.privateAddress)};
 }
 export async function directory(repo:Repository,query:{text:string;mode:string;fulfillment:string;zip:string;point?:Point;after?:string;licensed?:boolean;insured?:boolean;available?:boolean;now?:Date},geocoder:Geocoder){
  if(query.zip&&!/^\d{5}$/.test(query.zip))throw new AppError("Enter a valid five-digit ZIP code");
@@ -257,6 +259,6 @@ export async function directory(repo:Repository,query:{text:string;mode:string;f
  const availability=nextAvailability(b,offers,page.resources,page.allocations,row,q,budget);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);
  row.cursor=directoryCursor(q,rank,b.id);result.push({rank,id:b.id,row});result.sort((a,b)=>a.rank-b.rank||(a.id<b.id?-1:a.id>b.id?1:0));result.splice(DIRECTORY_PAGE_SIZE);
  }if(page.businesses.length<100)break;afterId=page.businesses.at(-1)!.id;}
- return result.map(r=>r.row);
+ const sums=await reviewSummaries(repo,result.map(r=>r.id));return result.map(r=>({...r.row,reviewSummary:sums[r.id]??{count:0,average:null}}));
 }
 export function subdomainSlug(host:string,baseHost="jobfray.com"):string|null{return hostSlug(host,baseHost);}

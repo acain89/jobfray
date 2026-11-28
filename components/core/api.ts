@@ -2,6 +2,7 @@
 let currentCsrf = "";
 let draftFlush: (() => Promise<void>) | undefined;
 export function registerDraftFlush(callback: (() => Promise<void>) | undefined) { draftFlush = callback; }
+export async function flushDraft(){if(draftFlush)await draftFlush();}
 export async function appSession(): Promise<{
     available: boolean;
     signedIn?: boolean;
@@ -24,6 +25,7 @@ export async function api<T = Record<string, unknown>>(op: string, data: unknown
     const keepalive=(op==="autosave"||op==="onboarding-save")&&new TextEncoder().encode(body).byteLength<=60000;
     const r = await fetch("/api/core", { method: "POST", keepalive, headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body });
     const result = await r.json();
+    if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
     if (!r.ok)
         throw new Error(result.error ?? "Unable to complete this request");
     if (result.csrf)
@@ -32,6 +34,7 @@ export async function api<T = Record<string, unknown>>(op: string, data: unknown
 }
 export async function query<T>(op: string, parameters: Record<string, string> = {}): Promise<T> {
     const r = await fetch("/api/core?op=" + encodeURIComponent(op) + "&" + new URLSearchParams(parameters), { cache: "no-store" }), v = await r.json();
+    if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
     if (!r.ok)
         throw new Error(v.error ?? "Unable to load");
     return v as T;
@@ -43,6 +46,7 @@ export async function imageUpload(file: File, businessId: string, kind: "BUSINES
         await appSession();
     const bytes = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(new Error("Could not read this image")); reader.readAsDataURL(file); });
     const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability }) }), v = await r.json();
+    if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
     if (!r.ok)
         throw new Error(v.error ?? "Upload failed");
     return v.id;

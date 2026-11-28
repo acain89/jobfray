@@ -1,3 +1,5 @@
+import { Reviews } from "@/lib/core/reviews";
+import { workerJobs } from "@/lib/core/worker-dashboard";
 import { Appointments } from "@/lib/core/appointments";
 import { customerCookieOptions } from "@/lib/core/customer-identity";
 import { abuseReports } from "@/lib/core/abuse";
@@ -60,11 +62,15 @@ export async function GET(request: Request) {
             return response(await slugAvailability(app.repo, token, slug, now));
         }
         if(op==="appointment-claims")return response(await new Appointments(app.repo,app.geocoder).claims(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
-        if(op==="free-quotes"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;return response(await app.quotes.workerList(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
+        if(op==="free-quotes"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;return response(await app.quotes.workerList(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined,p.get("stage")??""));}
         if(op==="quote"){if(!app.quotes)throw new AppError("Quotes unavailable",503);return response(await app.quotes.view(jar.get(QUOTE_COOKIE)?.value??"",new Date()));}
         if(op==="quote-slots"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;await rateLimit(app.repo,"quote-slots:"+hash(jar.get(QUOTE_COOKIE)?.value??"")+":"+(app.sandbox?"local":trustedPrincipal(request)),60,new Date(),1);return response(await app.quotes.slots(jar.get(QUOTE_COOKIE)?.value??"",string(p.get("quoteId"),100),string(p.get("date"),10),new Date()));}
         if(op==="customer-blocks"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);const p=new URL(request.url).searchParams;return response(await app.abuse.list(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
         if(op==="abuse-reports")return response(await abuseReports(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
+        if(op==="worker-jobs"){const p=new URL(request.url).searchParams;return response(await workerJobs(app.repo,token,string(p.get("businessId"),80),{view:p.get("view")==="history"?"history":"upcoming",text:p.get("text")??"",service:p.get("service")??"",status:p.get("status")??"",from:p.get("from")??"",to:p.get("to")??"",...(p.get("after")?{after:p.get("after")!}:{})},new Date()));}
+        if(op==="review-access"){if(!app.sandbox)await rateLimit(app.repo,"review-edge:"+trustedPrincipal(request),60,new Date(),1);return response(await new Reviews(app.repo).access(jar.get(CONFIRMATION)?.value??"",string(new URL(request.url).searchParams.get("requestId"),80),new Date()));}
+        if(op==="worker-reviews"||op==="admin-reviews"){const p=new URL(request.url).searchParams;return response(await new Reviews(app.repo).list(token,op==="worker-reviews"?string(p.get("businessId"),80):undefined,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),p.get("after")??undefined,p.get("reviewId")??undefined,p.get("reportAfter")??undefined));}
+        if(op==="worker-workspace")return response(await workspace(app.repo,token,new Date(),undefined,false));
         if (op === "workspace")
             return response(await workspace(app.repo, token, new Date(), new URL(request.url).searchParams.get("after") ?? undefined));
         if (op === "confirmation")
@@ -165,6 +171,9 @@ export async function POST(request: Request) {
             return response(await simulateRefund(app.repo, token, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(","), string(v.refundId, 80), now));
         }
         if (op === "release") {const id=string(v.requestId,80),r=await app.repo.transaction([],tx=>tx.get("requests",id));if(r?.mode==="SERVICE")throw new AppError("Use the worker cancellation control; eligible booking-fee refunds are preserved",409);return response(await app.booking.release(token,string(v.businessId,80),id,now));}
+        if(op==="review-submit")return response(await new Reviews(app.repo).submit(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.review,now));
+        if(op==="review-report")return response(await new Reviews(app.repo).report(token,string(v.businessId,80),string(v.reviewId,100),string(v.reason,30),now));
+        if(op==="review-moderate")return response(await new Reviews(app.repo).moderate(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.reviewId,100),v.moderation,now));
         if(op==="appointment-customer"){await rateLimit(app.repo,"appointment-customer:"+hash(cookieValue(request,CONFIRMATION)??"")+":"+principal,20,now,1);if(v.action!=="cancel"&&v.action!=="no-show")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).customer(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.action,v.details,now));}
         if(op==="appointment-worker"){if(v.action!=="cancel"&&v.action!=="complete"&&v.action!=="reschedule")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).worker(token,string(v.businessId,80),string(v.requestId,80),v.action,v.details,now));}
         if(op==="appointment-review")return response(await new Appointments(app.repo,app.geocoder).review(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.details,now));

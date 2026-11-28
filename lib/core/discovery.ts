@@ -1,3 +1,4 @@
+import { indexedReviewSummaries } from "./review-summary";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { AppError } from "./validation";
 import { storedDocument } from "./documents";
@@ -9,7 +10,8 @@ export type {DirectoryRow,DirectoryQuery} from "./discovery-contract";
 /** Indexed relational candidates; private documents stay on the server and are explicitly projected below. */
 export async function indexedDirectory(client:PrismaClient,q:DirectoryQuery):Promise<DirectoryRow[]>{
  validateDirectoryQuery(q);if(q.mode&&q.mode!=="SERVICE")return [];
- const budget={remaining:6000};let cursor=readDirectoryCursor(q);const results:DirectoryRow[]=[],p=q.point;
+ const budget={remaining:6000};let cursor=readDirectoryCursor(q);const results:DirectoryRow[]=[],p=q.point,reviewIds=new Map<string,string>();
+ const finish=async()=>{const sums=await indexedReviewSummaries(client,[...reviewIds.values()]);return results.map(r=>({...r,reviewSummary:sums[reviewIds.get(r.slug)!]??{count:0,average:null}}));};
  const rank=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,d.latitude,d.longitude)`:Prisma.sql`0::float8`;
  const eligibility=p?Prisma.sql`public.jf_miles(${p.latitude}::float8,${p.longitude}::float8,(b.document->>'latitude')::float8,(b.document->>'longitude')::float8)`:Prisma.sql`0::float8`;
  const geographic=p?Prisma.sql`AND d.latitude IS NOT NULL AND d.longitude IS NOT NULL AND public.jf_earth(d.latitude,d.longitude) OPERATOR(public.<@) public.jf_box(${p.latitude}::float8,${p.longitude}::float8,1005::float8)`:Prisma.empty;
@@ -40,11 +42,11 @@ export async function indexedDirectory(client:PrismaClient,q:DirectoryQuery):Pro
  for(const table of ["JfAllocation","JfAppointmentSlot"] as const){const rows=await client.$queryRaw<{document:unknown}[]>(Prisma.sql`SELECT document FROM ${Prisma.raw('"'+table+'"')} WHERE "businessId" IN (${Prisma.join(ids)}) AND "resourceId" IN (${Prisma.join(resourceIds)}) AND status IN ('HELD','CONFIRMED') AND "end">${from}::timestamptz AND start<${to}::timestamptz LIMIT 10001`);if(rows.length>10000)throw new AppError("Availability is temporarily unavailable. Refine your search.",503);allocations.push(...rows.map(r=>storedDocument(table==="JfAllocation"?"allocations":"appointmentSlots",r.document)));}}
  for(const candidate of candidates){cursor={rank:candidate.rank,id:candidate.id};const b:Business=storedDocument("businesses",candidate.business),os=offers.filter(o=>o.businessId===b.id),row=directoryRow(b,os,q,candidate.latitude===null||candidate.longitude===null?null:{latitude:candidate.latitude,longitude:candidate.longitude});if(!row)continue;
  const availability=nextAvailability(b,os,resources,allocations,row,q,budget);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);
- row.cursor=directoryCursor(q,candidate.rank,candidate.id);results.push(row);if(results.length===DIRECTORY_PAGE_SIZE)return results;
+ row.cursor=directoryCursor(q,candidate.rank,candidate.id);results.push(row);reviewIds.set(row.slug,b.id);if(results.length===DIRECTORY_PAGE_SIZE)return finish();
  }
  if(candidates.length<40)break;
  if(batch===4)throw new AppError("No available matches in this search batch. Try a more specific service or remove the availability filter.",503);
  }
  // Cursor is bound to all search criteria; it never contains private coordinates or contact details.
- return results;
+ return finish();
 }

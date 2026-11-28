@@ -7,7 +7,7 @@ import { safePublicText } from "../domain/website";
 import { servicePriceLabel,servicePrice } from "../domain/service-catalog";
 export const DIRECTORY_PAGE_SIZE=20, STOREFRONT_SEARCH_MILES=50;
 export interface DirectoryRow {
- slug:string;name:string;category:string;city:string;distance:number|null;
+ reviewSummary?:import("../domain/reviews").ReviewSummary;slug:string;name:string;category:string;city:string;distance:number|null;
  offerings:{name:string;modes:["SERVICE"];priceLabel:string;quoteRequired:boolean;fulfillments:Fulfillment[]}[];
  matchingServices:number;licensed:boolean;insured:boolean; image?:string; availability?:string; cursor?:string;
 }
