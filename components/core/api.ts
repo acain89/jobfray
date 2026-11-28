@@ -19,7 +19,7 @@ export async function api<T = Record<string, unknown>>(op: string, data: unknown
         await draftFlush();
     if (!currentCsrf)
         await appSession();
-    const r = await fetch("/api/core", { method: "POST", keepalive: op === "autosave", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ op, data }) });
+    const r = await fetch("/api/core", { method: "POST", keepalive: op === "autosave" || op === "onboarding-save", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ op, data }) });
     const result = await r.json();
     if (!r.ok)
         throw new Error(result.error ?? "Unable to complete this request");

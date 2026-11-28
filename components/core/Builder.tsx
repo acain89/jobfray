@@ -11,6 +11,7 @@ export function Builder({ business, offerings, design }: {
     design: boolean;
 }) {
     const [value, setValue] = useState<WebsiteContent>(business.draft), [state, setState] = useState("Saved"), [error, setError] = useState(""), [retry, setRetry] = useState(0);
+    const [mobileView, setMobileView] = useState<"editor" | "preview">("editor");
     const generation = useRef(0), dirty = useRef(false), latest = useRef(value);
     const [saver] = useState(() => new DraftSaver(business.draft, business.revision, {
         write: async (next, revision) => (await api<{
@@ -70,7 +71,7 @@ export function Builder({ business, offerings, design }: {
         return () => window.removeEventListener("beforeunload", warn);
     }, []);
     const change = (update: Partial<WebsiteContent>) => (setState("Saving..."), setValue(current => ({ ...current, ...update })));
-    return <div className="builder-layout"><section className="editor-panel stack"><div className="section-heading"><h2>{design ? "Website design" : "Website content"}</h2><span aria-live="polite" className="save-state">{state}</span></div>
+    return <div className="builder-layout" data-view={mobileView}><div className="builder-toolbar"><div className="builder-view-controls" role="group" aria-label="Website workspace"><button type="button" aria-pressed={mobileView === "editor"} onClick={() => setMobileView("editor")}>Edit website</button><button type="button" aria-pressed={mobileView === "preview"} onClick={() => setMobileView("preview")}>Preview website</button></div><span aria-live="polite" className="save-state">{state}</span>{error && <div role="alert"><p>{error}</p><button type="button" onClick={() => setRetry(v => v + 1)}>Retry save</button></div>}</div><section className="editor-panel stack"><div className="section-heading"><h2>{design ? "Website design" : "Website content"}</h2></div>
     <p>{design ? "Three curated color reels and professional letter styles. Preview every change live." : "Edit everyday website content here. Design customization has its own tab."}</p>
     <label>Headline<input value={value.headline} maxLength={120} onChange={e => change({ headline: e.target.value })}/></label>
     <label>Business story<textarea value={value.description} maxLength={3000} rows={5} onChange={e => change({ description: e.target.value })}/></label>
@@ -85,6 +86,7 @@ export function Builder({ business, offerings, design }: {
                 const ids: string[] = [];
                 for (const file of Array.from(e.target.files ?? []).slice(0, 12 - value.gallery.length))
                     ids.push(await imageUpload(file, business.id, "BUSINESS"));
+                setState("Saving...");
                 setValue(v => ({ ...v, gallery: [...v.gallery, ...ids] }));
             }
             catch (err) {
@@ -96,6 +98,5 @@ export function Builder({ business, offerings, design }: {
             if (window.confirm("I confirm this is a genuine testimonial shared with permission."))
                 change({ testimonials: [...value.testimonials, { name: "Customer", text: "Add the genuine testimonial", genuine: true }] });
         }}>Add genuine testimonial</button></details>
-    {error && <div role="alert"><p className="error-text">{error}</p><button type="button" onClick={() => setRetry(v => v + 1)}>Retry save</button></div>}
   </section><section className="preview-panel" tabIndex={0} aria-label="Live website preview"><div className="preview-label">Live preview / unpublished changes</div><SiteView preview site={{ id: business.id, slug: business.slug, name: business.name, category: business.category, city: business.city, timeZone: business.timeZone, address: business.addressPublic ? business.address : null, content: value, offerings: offerings.filter(o => o.active).map(o => ({ ...o, configurations: o.configurations.filter(c => business.modes.includes(c.mode)) })) }}/></section></div>;
 }

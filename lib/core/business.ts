@@ -46,7 +46,7 @@ export async function workspace(repo: Repository, rawSession: string | undefined
             throw new AppError("Invalid history cursor");
         const requests = business ? await tx.find("requests", { businessId: business.id }, { limit: 100, afterId, orderBy: "createdAt", ...(cursor ? { afterValue: cursor.createdAt } : {}), ranges: [{ field: "confirmedAt", operator: "notNull" }] }) : [];
         const snapshots = business && requests.length ? await tx.find("snapshots", { businessId: business.id }, { oneOf: { field: "requestId", values: requests.map(r => r.id) }, limit: 100 }) : [];
-        return { asOf: now.toISOString(), account: { id: account.id, email: account.email }, business, offerings: business ? await tx.find("offerings", { businessId: business.id }) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests, snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
+        return { asOf: now.toISOString(), account: { id: account.id, email: account.email, ...(account.onboarding ? { onboarding: account.onboarding } : {}) }, business, offerings: business ? await tx.find("offerings", { businessId: business.id }) : [], resources: business ? await tx.find("resources", { businessId: business.id }) : [], requests, snapshots, historyCursor: afterId ?? null, historyLimited: requests.length === 100, nextCursor: requests.length === 100 ? requests.at(-1)!.id : null };
     });
 }
 export async function saveResource(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {

@@ -19,7 +19,7 @@ try {
  const owner=await browser.newContext();await owner.route("**/*",r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
  let csrf=(await(await owner.request.get(origin+"/api/core?op=session")).json()).csrf;
  const post=async(op,data)=>{const r=await owner.request.post(origin+"/api/core",{headers:{Origin:origin,"x-csrf-token":csrf},data:{op,data}});const body=await r.json();assert.equal(r.status(),200,op+": "+JSON.stringify(body));if(body.csrf)csrf=body.csrf;return body;};
- const id=crypto.randomUUID().slice(0,8),email=`platform-${id}@example.test`,password="Synthetic local acceptance password!";
+ const id=crypto.randomUUID().slice(0,8),email=`platform-${id}@example.test`,password="Synthetic local acceptance password 42!";
  await post("register",{email,password});const inbox=await(await owner.request.get(origin+"/api/core?op=sandbox-inbox")).json();await post("verify-email",{token:inbox.items.find(v=>v.destination===email&&v.kind==="VERIFY_EMAIL").body});await post("login",{email,password});
  const business=await post("save-profile",{name:"Acceptance Workshop "+id,slug:"acceptance-workshop-"+id,category:"Local services",description:"Synthetic search and dashboard acceptance fixture.",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true});
  const hours={weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[String(i),[{start:540,end:1020}]])),exceptions:{},blocked:[]};

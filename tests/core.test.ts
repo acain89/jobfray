@@ -450,12 +450,12 @@ test("reissued verification binds the replacement credentials and never activate
     await register(repo, { email: profile.email, password }, now);
     const before = await repo.transaction([], tx => tx.find("outbox", { kind: "VERIFY_EMAIL" }));
     const later = new Date(now.getTime() + 61 * 60000);
-    await register(repo, { email: profile.email, password: "Unrelated synthetic password" }, later);
+    await register(repo, { email: profile.email, password: "Unrelated synthetic password 44" }, later);
     const after = await repo.transaction([], tx => tx.find("outbox", { kind: "VERIFY_EMAIL" }));
     const token = after.find(r => !before.some(old => old.id === r.id))!.body;
     await consumeAccountToken(repo, token, "VERIFY_EMAIL", null, later);
     await assert.rejects(login(repo, profile.email, password, later), /incorrect/);
-    assert.ok((await login(repo, profile.email, "Unrelated synthetic password", later)).token);
+    assert.ok((await login(repo, profile.email, "Unrelated synthetic password 44", later)).token);
     await assert.rejects(consumeAccountToken(repo, before[0]!.body, "VERIFY_EMAIL", null, later));
 });
 test("calendar edits racing checkout preserve any already purchased hold", async () => {

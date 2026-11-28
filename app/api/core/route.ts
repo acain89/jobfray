@@ -1,3 +1,4 @@
+import { readOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "@/lib/core/onboarding";
 import { createRequestCapability } from "@/lib/core/request-capability";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { subscribePush, unsubscribePush } from "@/lib/core/push";
@@ -42,6 +43,14 @@ export async function GET(request: Request) {
                 await rateLimit(app.repo, "slots-edge:" + trustedPrincipal(request), 120, new Date(), 1);
             const p = new URL(request.url).searchParams;
             return response(await app.booking.slots(string(p.get("businessId"), 80), string(p.get("offeringId"), 80), string(p.get("mode"), 20), string(p.get("fulfillment"), 20), string(p.get("date"), 10), new Date(), p.has("partySize") ? whole(Number(p.get("partySize")), 1, 10000) : undefined));
+        }
+        if (op === "onboarding") return response(await readOnboarding(app.repo, token, new Date()));
+        if (op === "slug-availability") {
+            const now = new Date(), owner = await app.repo.transaction([], async tx => (await session(tx, token, now)).account);
+            await rateLimit(app.repo, "slug-check:" + owner.id, 60, now, 1);
+            const slug = string(new URL(request.url).searchParams.get("slug"), 40);
+            if (!/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || ["www","app","api","admin","auth","find","mail","support","dashboard","sites","localhost"].includes(slug)) return response({available:false});
+            return response(await slugAvailability(app.repo, token, slug, now));
         }
         if (op === "workspace")
             return response(await workspace(app.repo, token, new Date(), new URL(request.url).searchParams.get("after") ?? undefined));
@@ -103,6 +112,9 @@ export async function POST(request: Request) {
             r.cookies.set(COOKIE, "", { httpOnly: true, secure: secure(), sameSite: "lax", path: "/", maxAge: 0 });
             return r;
         }
+        if (op === "onboarding-save") return response(await saveOnboarding(app.repo, token, data, now));
+        if (op === "onboarding-prepare") return response(await prepareOnboarding(app.repo, token, whole(v.revision, 0, 2147483647), app.geocoder, now));
+        if (op === "onboarding-complete") return response(await finishOnboarding(app.repo, token, now));
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));
             const point = await app.geocoder.address(string(v.address, 250));

@@ -1,6 +1,8 @@
+import type { OnboardingRecord } from "../domain/onboarding";
 import type { BusinessMode, Fulfillment, CheckoutSnapshot } from "../domain/types";
 export type { BusinessMode, Fulfillment };
 export interface Account {
+    onboarding?: OnboardingRecord;
     id: string;
     email: string;
     passwordHash: string;

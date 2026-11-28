@@ -509,3 +509,35 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrin
 
 .simple-home .simple-hero .lede { font-size: 1.25rem; font-weight: 400; color: var(--ink); line-height: 1.6; }
 @media(max-width:760px) { .simple-home .simple-hero .lede { font-size: 1.1875rem; } }
+
+/* Guided owner setup; public branding and business-selected themes remain unchanged. */
+.setup-workspace { max-width: 1120px; margin-inline: auto; }
+.setup-heading { display: flex; align-items: start; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; }
+.setup-heading h1 { font-size: clamp(2rem,5vw,3.2rem); }
+.setup-heading p { max-width: 740px; }
+.setup-progress { margin-block: 1.5rem; }
+.setup-progress progress { display: block; width: 100%; height: 14px; accent-color: var(--green); margin-top: .5rem; }
+.setup-progress p { margin: .5rem 0; }
+.setup-fields { border: 0; padding: 0; }
+.setup-fields > .stack { max-width: 760px; padding: clamp(1rem,3vw,2rem); background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.setup-actions { display: flex; flex-wrap: wrap; gap: .8rem; padding-block: 1.5rem; }
+.setup-workspace dd { margin: .3rem 0 1.2rem; overflow-wrap: anywhere; }
+.setup-workspace dt { font-weight: 700; }
+.website-address { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.website-address input { flex: 1 1 170px; width: auto; min-width: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.builder-toolbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem; }
+.builder-view-controls { display: none; }
+.builder-view-controls button[aria-pressed="true"] { color: #fff; background: var(--green); }
+@media(max-width:699px) {
+ .builder-view-controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+ .builder-layout[data-view="editor"] > .preview-panel,.builder-layout[data-view="preview"] > .editor-panel { display: none; }
+ .builder-layout .preview-panel { position: static; max-height: none; overflow: visible; }
+ .setup-actions { align-items: stretch; }
+ .setup-actions > * { flex: 1 1 160px; }
+}
+
+.builder-layout { grid-template-columns: minmax(0,1fr); }
+.builder-layout > .editor-panel { min-width: 0; }
+.builder-layout input,.builder-layout select,.builder-layout textarea { min-width: 0; max-width: 100%; }
+@media(min-width:1000px) { .builder-layout { grid-template-columns: minmax(280px,.85fr) minmax(0,1.35fr); } }

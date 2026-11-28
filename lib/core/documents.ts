@@ -1,3 +1,4 @@
+import { onboardingRecord } from "../domain/onboarding";
 import type { Table, Tables } from "./model";
 import { record, integer } from "../domain/validation";
 import { AppError, string, email, phone, profile, content, hours, offering, whole, number } from "./validation";
@@ -32,6 +33,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         hours(v.hours);
     }
     if (table === "accounts") {
+        if (v.onboarding !== undefined) onboardingRecord(v.onboarding);
         email(v.email);
         if (typeof v.passwordHash !== "string" || !/^scrypt-32768:[A-Za-z0-9_-]+:[a-f0-9]{128}$/.test(v.passwordHash))
             throw new AppError("Invalid stored credential", 503);

@@ -2,10 +2,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { validEntryContext, onboardingContextKey, type BusinessEntryContext } from "@/lib/marketing";
 import { api, appSession } from "./api";
-export function AuthForm({ mode, entryLabel }: {
+import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH, NEW_PASSWORD_PATTERN } from "@/lib/domain/password";
+export function AuthForm({ mode, entryLabel, entry }: {
     mode: "login" | "register" | "recover" | "verify-email" | "reset-password";
     entryLabel?: string;
+    entry?: BusinessEntryContext;
 }) {
     const router = useRouter();
     const [message, setMessage] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [sandbox, setSandbox] = useState(false), [token, setToken] = useState(""), [fromLink,setFromLink] = useState(false);
@@ -28,9 +31,11 @@ export function AuthForm({ mode, entryLabel }: {
             setMessage("");
             const f = new FormData(event.currentTarget);
             try {
+                let selectedEntry = entry;
+                if (mode === "register" && !selectedEntry) { try { selectedEntry = validEntryContext(sessionStorage.getItem(onboardingContextKey)); } catch { /* URL context still works without browser storage. */ } }
                 const result = await api<{
                     message?: string;
-                }>(mode, { email: f.get("email"), password: f.get("password"), token });
+                }>(mode, { email: f.get("email"), password: f.get("password"), token, ...(mode === "register" && selectedEntry ? { entry: selectedEntry } : {}) });
                 if (mode === "login")
                     router.push("/dashboard");
                 else
@@ -44,7 +49,7 @@ export function AuthForm({ mode, entryLabel }: {
             }
         }}>
       {["login", "register", "recover"].includes(mode) && <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254}/></label>}
-      {["login", "register", "reset-password"].includes(mode) && <label>Password<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : 12} maxLength={128} required/><small>At least 12 characters for a new password.</small></label>}
+      {["login", "register", "reset-password"].includes(mode) && <label>Password<input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} pattern={mode === "login" ? undefined : NEW_PASSWORD_PATTERN} required/>{mode !== "login" && <small>{PASSWORD_HINT}</small>}</label>}
       {["verify-email", "reset-password"].includes(mode) && !fromLink && <label>Verification token<input value={token} onChange={e => setToken(e.target.value)} autoComplete="off" required/></label>}
       <button className="button" disabled={busy}>{busy ? "Please wait..." : mode === "login" ? "Sign in" : mode === "register" ? "Create free account" : mode === "recover" ? "Send recovery instructions" : mode === "verify-email" ? "Verify email" : "Save new password"}</button>
       {error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}

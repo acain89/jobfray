@@ -1,3 +1,6 @@
+import { emptyOnboarding } from "../domain/onboarding";
+import { newPasswordError } from "../domain/password";
+import { validEntryContext } from "../marketing";
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash, randomUUID } from "node:crypto";
 import type { Repository, Transaction } from "./repository";
 import type { Scope, Token, Outbox } from "./model";
@@ -26,11 +29,9 @@ async function scrypt(password: string, salt: string): Promise<Buffer> {
     }
 }
 export async function passwordHash(value: unknown): Promise<string> {
-    if (typeof value !== "string" || value.length > 128)
-        throw new AppError("Invalid password");
+    const problem = newPasswordError(value);
+    if (problem || typeof value !== "string") throw new AppError(problem ?? "Invalid password");
     const password = value;
-    if (password.length < 12)
-        throw new AppError("Use at least 12 characters for your password");
     const salt = secret();
     return `scrypt-32768:${salt}:${(await scrypt(password, salt)).toString("hex")}`;
 }
@@ -67,7 +68,10 @@ export async function register(repo: Repository, input: unknown, now: Date) {
     const v = input as {
         email?: unknown;
         password?: unknown;
+        entry?: unknown;
     }, address = email(v.email);
+    const entry = v.entry === undefined || v.entry === null ? null : validEntryContext(v.entry);
+    if (entry === undefined) throw new AppError("Choose a valid starting point");
     await rateLimit(repo, "register:" + address, 4, now, 60);
     const encoded = await passwordHash(v.password);
     return repo.transaction(["account:" + address], async (tx) => {
@@ -75,6 +79,7 @@ export async function register(repo: Repository, input: unknown, now: Date) {
         if (existing) {
             if (!existing.verifiedAt) {
                 existing.passwordHash = encoded;
+                existing.onboarding = emptyOnboarding(entry);
                 await tx.put("accounts", existing);
                 for (const old of await tx.find("tokens", { subject: existing.id }))
                     if (!old.usedAt) await tx.put("tokens", { ...old, usedAt: now.toISOString() });
@@ -84,7 +89,7 @@ export async function register(repo: Repository, input: unknown, now: Date) {
             return { message: "If eligible, a verification email has been queued." };
         }
         const id = randomUUID();
-        await tx.put("accounts", { id, email: address, passwordHash: encoded, verifiedAt: null, createdAt: now.toISOString() });
+        await tx.put("accounts", { id, email: address, passwordHash: encoded, verifiedAt: null, createdAt: now.toISOString(), onboarding: emptyOnboarding(entry) });
         const token = await issue(tx, "VERIFY_EMAIL", id, now, 60, hash(encoded));
         await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + id + ":" + hash(token) }, now);
         return { message: "If eligible, a verification email has been queued." };
