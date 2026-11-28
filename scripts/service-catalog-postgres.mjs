@@ -73,7 +73,7 @@ class DisposableRepository extends PrismaRepository {
 afterEach(async()=>{await Promise.all(clients.splice(0).map(c=>c.$disconnect()));});
 after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
 `;
-  const source=readFileSync("tests/service-catalog.test.ts","utf8").replaceAll('"../lib/','"../../lib/').replaceAll('"../components/','"../../components/').replace('"./provider-fixtures"','"../../tests/provider-fixtures"').replaceAll("await fixture()","await fixture(10, new DisposableRepository())").replace('import { MemoryRepository } from "../../lib/core/repository";','');
+  const source=readFileSync("tests/service-catalog.test.ts","utf8").replaceAll('"../lib/','"../../lib/').replaceAll('"../components/','"../../components/').replace('"./provider-fixtures"','"../../tests/provider-fixtures"').replace('"./financial-provider-fixture"','"../../tests/financial-provider-fixture"').replaceAll("await fixture()","await fixture(10, new DisposableRepository())").replace('import { MemoryRepository } from "../../lib/core/repository";','');
   writeFileSync(generated,helper+source);
   const url=`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`;
   // Native Prisma connections are constrained by the fresh cluster, role, nonce and grants;
