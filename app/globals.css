@@ -541,3 +541,6 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrin
 .builder-layout > .editor-panel { min-width: 0; }
 .builder-layout input,.builder-layout select,.builder-layout textarea { min-width: 0; max-width: 100%; }
 @media(min-width:1000px) { .builder-layout { grid-template-columns: minmax(280px,.85fr) minmax(0,1.35fr); } }
+
+.business-site { overflow-wrap: anywhere; }
+.business-site .offering-action { min-width: 0; }

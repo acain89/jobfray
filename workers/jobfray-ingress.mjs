@@ -1,6 +1,6 @@
 ﻿// Dedicated JobFray ingress. No credentials belong in this source.
 const BASE = 'jobfray.com';
-const RESERVED = new Set(['app', 'api', 'admin', 'auth', 'find', 'mail', 'support']);
+const RESERVED = new Set(['app', 'api', 'admin', 'auth', 'find', 'mail', 'support', 'dashboard', 'sites', 'localhost']);
 export function validClientIP(ip) {
     if (typeof ip !== 'string' || ip.length > 45 || /[\s,%]/.test(ip)) return false;
     if (ip.includes(':')) { try { return new URL('http://[' + ip + ']/').hostname.startsWith('['); } catch { return false; } }

@@ -1,5 +1,7 @@
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
 "use client";
+import { websiteUrl } from "@/lib/domain/website";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -57,7 +59,7 @@ export function Dashboard() {
     if (!data)
         return <section className="auth-panel"><h1>Your business workspace</h1>{error ? <p role="alert">{error}</p> : <p>Loading your workspace...</p>}<Link href="/login">Sign in</Link></section>;
     if (!data.business || guided === true || guided === null && data.account.onboarding?.businessId === data.business.id && !data.account.onboarding.completedAt) return <Onboarding onExit={() => { setGuided(false); void load(); }} />;
-    const b = data.business, url = b ? (sandbox ? origin + "/sites/" + b.slug : `https://${b.slug}.jobfray.com`) : "";
+    const b = data.business, url = b ? websiteUrl(b.slug,sandbox?origin:undefined) : "";
     return <div className="dashboard"><div className="dashboard-heading"><div><p className="eyebrow">Your free business workspace</p><h1>{b?.name ?? "Welcome to JobFray"}</h1><p>{b ? `${b.status} / ${b.city}` : "Build your website in a few simple steps."}</p></div><button type="button" onClick={async () => { await api("logout"); router.push("/login"); }}>Sign out</button></div>
     {sandbox && <div className="sandbox-banner">Local sandbox / synthetic data only / payments and delivery are simulated. <Link href="/sandbox/inbox">Local inbox</Link></div>}
     {data.account.onboarding && !data.account.onboarding.completedAt && data.account.onboarding.businessId === b?.id && <aside className="notice"><p>Your website setup is saved and not yet complete.</p><button type="button" onClick={() => setGuided(true)}>Resume website setup</button></aside>}
@@ -89,9 +91,9 @@ export function Dashboard() {
                     setError((e as Error).message);
                 }
             }}>Check publication readiness</button>{ready && <div role="status">{ready.length ? <ul>{ready.map(v => <li key={v}>{v}</li>)}</ul> : <p>Your website is ready to publish.</p>}</div>}
-        <div className="actions"><button className="button" onClick={() => void act("publish", { businessId: b.id })} disabled={b.status === "SUSPENDED"}>Publish current saved draft</button><button onClick={() => void act("unpublish", { businessId: b.id })}>Unpublish</button><Link href={"/sites/" + b.slug}>View published website</Link></div>
+        <div className="actions"><button className="button" onClick={() => void act("publish", { businessId: b.id })} disabled={b.status === "SUSPENDED"}>Publish current saved draft</button><button onClick={() => void act("unpublish", { businessId: b.id })}>Unpublish</button><Link href={url}>View published website</Link></div>
         {b.status === "SUSPENDED" && <p role="alert">Suspended: {b.suspensionReason}</p>}
-        <div className="print-card"><h3>{b.name}</h3><p className="share-url">{url}</p><img src="/api/qr" width={260} height={260} alt="QR code for this business website"/><p>Rentals / Services / Quotes / Reservations</p></div>
+        <div className="print-card"><h3>{b.name}</h3><p className="share-url">{url}</p><img src="/api/qr" width={260} height={260} alt="QR code for this business website"/><p>Independent local services</p></div>
         <div className="actions"><button onClick={async () => {
                 try {
                     await navigator.clipboard.writeText(url);

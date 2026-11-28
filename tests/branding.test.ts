@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import HomePage from "../app/page";
+import HomePage from "../components/PlatformLanding";
 import BusinessPage from "../app/for-businesses/page";
 import { PaymentDisclosures } from "../components/PaymentDisclosures";
 import { businessEntries, registrationHref, validEntryContext, onboardingContextKey } from "../lib/marketing";

@@ -93,7 +93,7 @@ export function Builder({ business, offerings, design }: {
             catch (err) {
                 setError((err as Error).message);
             }
-        }}/><small>JPEG, PNG or WebP; 5 MB per photo. Metadata is removed.</small></label>
+        }}/><small>JPEG, PNG or WebP; 5 MB per photo. Metadata is removed. Do not include phone numbers, email, addresses, QR codes or external booking instructions in photos. Photos are not automatically screened for contact details.</small></label>
     <div className="photo-grid">{value.gallery.map(id => <div key={id}><img src={"/media/" + id} alt="Gallery preview" width={160} height={110}/><button type="button" onClick={() => change({ gallery: value.gallery.filter(v => v !== id) })}>Remove photo</button></div>)}</div>
     <details><summary>Genuine testimonials (optional)</summary>{value.testimonials.map((t, i) => <fieldset key={i}><label>Customer name<input value={t.name} maxLength={80} onChange={e => change({ testimonials: value.testimonials.map((v, n) => n === i ? { ...v, name: e.target.value } : v) })}/></label><label>Testimonial<textarea value={t.text} maxLength={500} onChange={e => change({ testimonials: value.testimonials.map((v, n) => n === i ? { ...v, text: e.target.value } : v) })}/></label><button type="button" onClick={() => change({ testimonials: value.testimonials.filter((_, n) => n !== i) })}>Remove testimonial</button></fieldset>)}<button type="button" disabled={value.testimonials.length >= 6} onClick={() => {
             if (window.confirm("I confirm this is a genuine testimonial shared with permission."))

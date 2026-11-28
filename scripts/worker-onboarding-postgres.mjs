@@ -9,7 +9,7 @@ import net from "node:net";
 const bin="C:/Program Files/PostgreSQL/17/bin", clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>["PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(k.toUpperCase())));
 assert.ok(existsSync(join(bin,"initdb.exe")),"PostgreSQL 17 binaries required");
 const root=mkdtempSync(join(tmpdir(),"jf-worker-onboarding-disposable-")), data=join(root,"data"), nonce=randomUUID(), admin="jf_owner_"+nonce.replaceAll("-","").slice(0,12), app="jf_app_"+nonce.replaceAll("-","").slice(0,12), password=randomBytes(30).toString("hex"), database="jf_disposable";
-const output=resolve("artifacts/onboarding-6"), generated=join(output,"postgres-onboarding-tests.ts");mkdirSync(output,{recursive:true});
+const website=process.argv.includes("--website"),output=resolve(website?"artifacts/website-7":"artifacts/onboarding-6"), generated=join(output,"postgres-onboarding-tests.ts");mkdirSync(output,{recursive:true});
 writeFileSync(join(root,"ownership.json"),JSON.stringify({nonce,root}));
 const probe=net.createServer();await new Promise(r=>probe.listen(0,"127.0.0.1",r));const port=probe.address().port;await new Promise(r=>probe.close(r));
 let result;
@@ -67,7 +67,7 @@ class DisposableRepository extends PrismaRepository {
 }
 after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
 `;
-  const source=readFileSync("tests/onboarding.test.ts","utf8").replaceAll('"../lib/','"../../lib/').replaceAll('"../components/','"../../components/').replace('"./provider-fixtures"','"../../tests/provider-fixtures"').replaceAll("new MemoryRepository()","new DisposableRepository()").replace('import { MemoryRepository } from "../../lib/core/repository";','');
+  const source=readFileSync(website?"tests/website-builder.test.ts":"tests/onboarding.test.ts","utf8").replace('"../proxy"','"../../proxy"').replaceAll('"../lib/','"../../lib/').replaceAll('"../components/','"../../components/').replace('"./provider-fixtures"','"../../tests/provider-fixtures"').replaceAll("new MemoryRepository()","new DisposableRepository()").replace('import { MemoryRepository } from "../../lib/core/repository";','');
   writeFileSync(generated,helper+source);
   const url=`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`;
   // Native Prisma connections are constrained by the fresh cluster, role, nonce and grants;

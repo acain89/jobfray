@@ -1,3 +1,4 @@
+import { availableSlug, hostSlug, publicText, safePublicText } from "../domain/website";
 import { preparationInput } from "../domain/onboarding";
 import { declarationChoice, declarations, confirmDeclarations, publicDeclarations } from "../domain/declarations";
 import { servicePrice } from "../domain/service-catalog";
@@ -24,6 +25,9 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
     }
     return repo.transaction(["business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
         const { account } = await session(tx, rawSession, now), existing = (await tx.find("businesses", { ownerId: account.id }))[0];
+        if(existing?.published && existing.slug!==data.slug)throw new AppError("Your published website address cannot be changed",409);
+        if(existing?.slug!==data.slug)availableSlug(data.slug);
+        for(const text of [data.name,data.category,data.description,data.city])publicText(text,data.address);
         const duplicate = (await tx.find("businesses", { slug: data.slug }))[0];
         if (duplicate && duplicate.id !== existing?.id)
             throw new AppError("That business slug is already in use", 409);
@@ -90,8 +94,10 @@ export async function saveResource(repo: Repository, token: string | undefined, 
 }
 export async function saveOffering(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
     const data = offering(input, businessId, id ?? randomUUID());
+    publicText(data.name);publicText(data.description);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const scope = await ownerScope(tx, token, businessId, now), business = (await tx.get("businesses", businessId))!;
+        publicText(data.name,business.address);publicText(data.description,business.address);
         const previous = id ? await tenantRecord(tx, "offerings", id, businessId) : null;
         const retired = data.configurations.some(c => c.mode !== "SERVICE");
         if (previous?.configurations.some(c => c.mode !== "SERVICE") && !retired) throw new AppError("Historical retired configurations must be retained; create a separate service instead");
@@ -121,9 +127,11 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
 }
 export async function autosave(repo: Repository, token: string | undefined, businessId: string, revision: number, input: unknown, now: Date, design = true) {
     const draft = content(input);
+    for(const text of [draft.headline,draft.description,...draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         await ownerScope(tx, token, businessId, now);
         const business = (await tx.get("businesses", businessId))!;
+        for(const text of [draft.headline,draft.description,...draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text,business.address);
         if (business.revision !== revision)
             throw new AppError("The website changed in another tab. Reload before saving.", 409);
         for (const image of draft.gallery) {
@@ -147,6 +155,7 @@ export async function saveWorkerDetails(repo:Repository,token:string|undefined,b
 }
 export async function readiness(tx: Transaction, business: Business): Promise<string[]> {
     const errors: string[] = [];
+    try{for(const text of [business.name,business.category,business.city,business.description,business.draft.headline,business.draft.description,...business.draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text,business.address);}catch{errors.push("Remove contact details, addresses, links or HTML from public website text.");}
     if(business.workerOnboardingVersion===2){
         if(!business.workerName?.trim())errors.push("Add your private worker name.");
         try{declarations(business.declarations);}catch{errors.push("Confirm licensing and insurance separately before publishing.");}
@@ -164,12 +173,14 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
     if (!offerings.length)
         errors.push("Add at least one active offering in an enabled mode.");
     const resources = new Map((await tx.find("resources", { businessId: business.id })).map(resource => [resource.id, resource]));
-    for (const item of offerings)
+    for (const item of offerings) {
+        try{publicText(item.name,business.address);publicText(item.description,business.address);}catch{errors.push("Remove contact details or links from service text.");}
         if (item.configurations.some(c => c.mode !== "QUOTE" && business.modes.includes(c.mode))) {
             const resource = item.resourceId ? resources.get(item.resourceId) : null;
             if (!resource || !Object.values(resource.hours.weekly).some(w => w.length))
                 errors.push(`Configure operating hours for ${item.name}.`);
         }
+    }
     if (business.status === "SUSPENDED")
         errors.push("This business is suspended. Contact platform administration.");
     return errors;
@@ -212,8 +223,12 @@ export async function suspend(repo: Repository, token: string | undefined, busin
         return { suspended: true };
     });
 }
-export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: o.name, description: o.description, photos: o.photos, configurations: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)) }; }
-export function publicBusiness(b: Business, offerings: Offering[]) { return { id: b.id, slug: b.slug, name: b.name, category: b.category, city: b.city, timeZone: b.timeZone, address: b.workerOnboardingVersion===2 ? null : b.addressPublic ? b.address : null, locationLabel:b.city+" "+b.zip, selfReported:publicDeclarations(b.declarations), content: b.published!, offerings: offerings.filter(o => o.active).map(o => publicOffering(o, b)).filter(o => o.configurations.length) }; }
+export function publicOffering(o: Offering, b: Business) { return { id: o.id, name: safePublicText(o.name,"Service",b.address), description: safePublicText(o.description,"Details available when booking.",b.address), photos: o.photos, configurations: o.configurations.filter(c => c.mode === "SERVICE" && b.modes.includes(c.mode)) }; }
+export function publicBusiness(b: Business, offerings: Offering[]) {
+ const safe=(value:string,fallback:string)=>safePublicText(value,fallback,b.address);
+ const source=b.published!,content={...source,headline:safe(source.headline,"Welcome"),description:safe(source.description,"Discover our services."),testimonials:source.testimonials.filter(t=>!([t.name,t.text].some(v=>safePublicText(v,"",b.address)==="")))};
+ return {id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.city,"Local area"),timeZone:b.timeZone,address:null,locationLabel:safe(b.city,"Local area")+" "+b.zip,selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
+}
 export async function publishedSite(repo: Repository, slug: string) {
     return repo.transaction([], async (tx) => {
         const b = (await tx.find("businesses", { slug, status: "PUBLISHED" }))[0];
@@ -233,7 +248,7 @@ export async function directory(repo: Repository, query: {
     if (query.mode && query.mode !== "SERVICE") return [];
     const point = query.point ?? (query.zip ? await geocoder.zip(query.zip) : null);
     if (repo.searchDirectory)
-        return repo.searchDirectory({ text: query.text, mode: query.mode, fulfillment: query.fulfillment, point, ...(query.after ? { after: query.after } : {}) });
+        return (await repo.searchDirectory({ text: query.text, mode: query.mode, fulfillment: query.fulfillment, point, ...(query.after ? { after: query.after } : {}) })).map(safeDirectoryRow);
     const result: import("./discovery").DirectoryRow[] = [];
     let afterId: string | undefined;
     const centroids = new Map<string, Point>();
@@ -264,12 +279,7 @@ export async function directory(repo: Repository, query: {
             break;
         afterId = page.businesses.at(-1)!.id;
     }
-    return result;
+    return result.map(safeDirectoryRow);
 }
-export function subdomainSlug(host: string, baseHost = "jobfray.com"): string | null {
-    const normalized = host.toLowerCase().split(":")[0] ?? "";
-    if (!normalized.endsWith("." + baseHost))
-        return null;
-    const slug = normalized.slice(0, -baseHost.length - 1);
-    return /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) && !["www", "app", "api", "admin", "auth", "find", "mail", "support"].includes(slug) ? slug : null;
-}
+function safeDirectoryRow(row:import("./discovery").DirectoryRow):import("./discovery").DirectoryRow{return {...row,name:safePublicText(row.name,"Local business"),category:safePublicText(row.category,"Local services"),city:safePublicText(row.city,"Local area"),offerings:row.offerings.map(o=>({...o,name:safePublicText(o.name,"Service")}))};}
+export function subdomainSlug(host:string,baseHost="jobfray.com"):string|null{return hostSlug(host,baseHost);}

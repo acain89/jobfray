@@ -42,11 +42,13 @@ export function SiteView({ site, preview = false, platformOrigin = "" }: {
         <div className="pills">{o.configurations.map(c => <span key={c.mode}>{c.mode}</span>)}</div><h3>{o.name}</h3><p>{o.description}</p>
         {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED" ? servicePriceLabel(c.price) : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
           {!preview && <Link className="site-button" href={`${platformOrigin}/request/${site.slug}/${o.id}?mode=${c.mode}`}>{c.price.kind === "QUOTE_REQUIRED" || c.mode === "QUOTE" ? "Quote requests temporarily unavailable" : c.mode === "RENTAL" ? "Choose rental dates" : c.mode === "RESERVATION" ? "Make a reservation" : "Book a service"}</Link>}
+          <p>{c.fulfillments.map(f=>f==="MOBILE"?`Mobile service within ${c.radiusMiles} miles`:f==="STOREFRONT"?"Visit our storefront (approximate location above)":f).join(" · ")}</p>{c.mode==="SERVICE"&&<p>Appointments: {c.durationMinutes} minutes. Check current availability when booking.</p>}
         </div>)}
       </article>)}
     </div></section>
     {site.content.gallery.length > 0 && <section className="business-section"><h2>A closer look</h2><div className="photo-grid">{site.content.gallery.map((id, i) => <img src={"/media/" + id} alt={`${site.name} gallery photo ${i + 1}`} width={600} height={400} key={id}/>)}</div></section>}
     {site.content.testimonials.length > 0 && <section className="business-section"><h2>From our customers</h2>{site.content.testimonials.map((v, i) => <blockquote key={i}><p>{v.text}</p><cite>{v.name}</cite></blockquote>)}</section>}
-    <footer className="business-section"><h2>Find us</h2><p>{site.address ?? site.city} / {site.timeZone}</p><p>Business contact information is provided after successful request confirmation. Customers pay the business directly for underlying offerings.</p></footer>
+    <footer className="business-section"><h2>Find us</h2><p>{site.locationLabel??site.city} / {site.timeZone}</p><p>Business contact information is provided after successful request confirmation. Customers pay the business directly for underlying offerings.</p></footer>
+    <p className="business-section"><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p>
   </article>;
 }

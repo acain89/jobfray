@@ -1,3 +1,4 @@
+import { availableSlug, normalizeSlug } from "../domain/website";
 import { confirmDeclarations, declarationChoice } from "../domain/declarations";
 import type { Repository } from "./repository";
 import { hash, session } from "./security";
@@ -85,5 +86,6 @@ export async function finishOnboarding(repo:Repository,token:string|undefined,no
  });
 }
 export async function slugAvailability(repo:Repository,token:string|undefined,slug:string,now:Date) {
- return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const match=(await tx.find("businesses",{slug}))[0];return {available:!match||match.ownerId===account.id};});
+ slug=normalizeSlug(slug);
+ return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const match=(await tx.find("businesses",{slug}))[0];if(match?.ownerId===account.id)return {available:true};try{availableSlug(slug);}catch{return {available:false};}return {available:!match};});
 }

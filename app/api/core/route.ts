@@ -1,3 +1,4 @@
+import { normalizeSlug } from "@/lib/domain/website";
 import { saveWorkerDetails } from "@/lib/core/business";
 import { readOnboarding, upgradeOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "@/lib/core/onboarding";
 import { createRequestCapability } from "@/lib/core/request-capability";
@@ -49,8 +50,7 @@ export async function GET(request: Request) {
         if (op === "slug-availability") {
             const now = new Date(), owner = await app.repo.transaction([], async tx => (await session(tx, token, now)).account);
             await rateLimit(app.repo, "slug-check:" + owner.id, 60, now, 1);
-            const slug = string(new URL(request.url).searchParams.get("slug"), 40);
-            if (!/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || ["www","app","api","admin","auth","find","mail","support","dashboard","sites","localhost"].includes(slug)) return response({available:false});
+            const slug = normalizeSlug(string(new URL(request.url).searchParams.get("slug"), 40));
             return response(await slugAvailability(app.repo, token, slug, now));
         }
         if (op === "workspace")

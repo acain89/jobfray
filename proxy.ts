@@ -1,19 +1,26 @@
-﻿import { NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { requireTrustedIngress } from "./lib/core/ingress";
 import { AppError } from "./lib/core/validation";
-export function proxy(request: NextRequest) {
-    try { requireTrustedIngress(request); }
-    catch (error) { return new NextResponse("Trusted ingress is required", { status: error instanceof AppError ? error.status : 403, headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } }); }
-    const base = process.env.JOBFRAY_BASE_HOST ?? "jobfray.com", host = (request.headers.get("host") ?? "").toLowerCase().split(":")[0] ?? "";
-    if (host === "www." + base) { const canonical = new URL(process.env.JOBFRAY_PUBLIC_ORIGIN ?? "https://jobfray.com"); canonical.pathname = request.nextUrl.pathname; canonical.search = request.nextUrl.search; return NextResponse.redirect(canonical, 308); }
-    if (!host.endsWith("." + base)) return NextResponse.next();
-    const slug = host.slice(0, -base.length - 1);
-    if (!/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || ["www", "app", "api", "admin", "auth", "find", "mail", "support"].includes(slug)) return NextResponse.next();
-    // Keep all request bytes and headers intact. Only public document navigation
-    // dispatches a business homepage or redirects to the canonical origin.
-    if (request.nextUrl.pathname.startsWith("/api/") || request.nextUrl.pathname.startsWith("/_next/") || request.nextUrl.pathname.startsWith("/media/")) return NextResponse.next();
-    if (request.nextUrl.pathname === "/") { const url = request.nextUrl.clone(); url.pathname = "/sites/" + slug; return NextResponse.rewrite(url); }
-    const canonical = new URL(process.env.JOBFRAY_PUBLIC_ORIGIN ?? "https://jobfray.com"); canonical.pathname = request.nextUrl.pathname; canonical.search = request.nextUrl.search; return NextResponse.redirect(canonical, 308);
+import { hostSlug, slugFormat, websiteUrl } from "./lib/domain/website";
+import { localSandboxAllowed } from "./lib/core/configuration";
+export function proxy(request:NextRequest) {
+ try{requireTrustedIngress(request);}catch(error){return new NextResponse("Trusted ingress is required",{status:error instanceof AppError?error.status:403,headers:{"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow"}});}
+ const base=process.env.JOBFRAY_BASE_HOST??"jobfray.com",host=(request.headers.get("host")??"").toLowerCase().replace(/:443$/,"");
+ const path=request.nextUrl.pathname;
+ // Raw APIs/webhooks are never redirected or reconstructed.
+ if(path.startsWith("/api/")||path.startsWith("/_next/")||path.startsWith("/media/"))return NextResponse.next();
+ const platform=new URL(process.env.JOBFRAY_PUBLIC_ORIGIN??"https://jobfray.com");
+ const redirect=(url:URL)=>{const response=NextResponse.redirect(url,308);response.headers.set("Cache-Control","private, no-store");return response;};
+ if(host==="www."+base){platform.pathname=path;platform.search=request.nextUrl.search;return redirect(platform);}
+ const slug=hostSlug(host,base);
+ if(slug){
+  if(path==="/")return NextResponse.next(); // Root server route dispatches by validated host, without an internal-origin rewrite.
+  if(path.startsWith("/sites/")){if(path!=="/sites/"+slug)return new NextResponse("Not found",{status:404});return redirect(new URL(websiteUrl(slug)));}
+  platform.pathname=path;platform.search=request.nextUrl.search;return redirect(platform);
+ }
+ const legacy=/^\/sites\/([^/]+)$/.exec(path);
+ if(!localSandboxAllowed()&&legacy&&slugFormat(legacy[1]!.toLowerCase())&&hostSlug(legacy[1]+"."+base,base))return redirect(new URL(websiteUrl(legacy[1]!)));
+ return NextResponse.next();
 }
-export const config = { matcher: ["/:path*"] };
+export const config={matcher:["/:path*"]};

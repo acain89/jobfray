@@ -1,3 +1,5 @@
+import { websiteUrl } from "@/lib/domain/website";
+import { siteOrigin } from "@/lib/site";
 import { checkoutEnabled } from "@/lib/core/runtime";
 import { notFound } from "next/navigation";
 import { runtime, applicationEnabled } from "@/lib/core/runtime";
@@ -21,5 +23,5 @@ export default async function RequestPage({ params, searchParams }: {
     if (!site || !site.offerings.some(o => o.id === p.offeringId && (!mode || o.configurations.some(c => c.mode === mode))))
         notFound();
     const window = rollingWindow(new Date(), site.timeZone);
-    return <RequestForm site={site} offeringId={p.offeringId} initialMode={mode} sandbox={app.sandbox} enabled={checkoutEnabled()} today={window.today} lastDate={window.lastDate}/>;
+    return <RequestForm websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} site={site} offeringId={p.offeringId} initialMode={mode} sandbox={app.sandbox} enabled={checkoutEnabled()} today={window.today} lastDate={window.lastDate}/>;
 }

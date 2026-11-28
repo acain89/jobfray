@@ -1,3 +1,4 @@
+import { normalizeSlug } from "../domain/website";
 import { servicePrice } from "../domain/service-catalog";
 import { businessMode, fulfillment, integer, keys, parseBusinessModes, parseFulfillments, record } from "../domain/validation";
 import type { Business, Hours, ModeConfig, Offering, Price, Selection, WebsiteContent } from "./model";
@@ -150,9 +151,7 @@ export function offering(input: unknown, businessId: string, id: string): Offeri
 export function profile(input: unknown): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);
     keys(v, ["name", "slug", "category", "description", "email", "phone", "address", "addressPublic", "city", "zip", "latitude", "longitude", "timeZone", "modes", "directory"]);
-    const slug = string(v.slug, 40);
-    if (!/^[a-z][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || ["www", "app", "api", "admin", "auth", "find", "mail", "support", "dashboard", "sites", "localhost"].includes(slug))
-        throw new AppError("Choose an available business slug, 3-40 lowercase letters, numbers or hyphens");
+    const slug = normalizeSlug(string(v.slug, 40));
     const timeZone = string(v.timeZone, 80);
     new Intl.DateTimeFormat("en-US", { timeZone }).format(0);
     const zip = string(v.zip, 5);

@@ -1,4 +1,5 @@
 "use client";
+
 import { servicePriceLabel } from "@/lib/domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "@/lib/domain/fee-policy";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +17,8 @@ interface Slot {
     endAmbiguity: "EARLIER" | "LATER";
     label: string;
 }
-export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = false, today, lastDate }: {
+export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = false, today, lastDate, websiteHref }: {
+    websiteHref: string;
     site: SiteData;
     offeringId: string;
     initialMode: string;
@@ -64,7 +66,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             setBusy(false);
         }
     };
-    return <section className="request-form"><Link href={"/sites/" + site.slug}>Back to {site.name}</Link><p className="eyebrow">{site.name} / {site.city}</p><h1>{offering.name}</h1><p>{offering.description}</p>
+    return <section className="request-form"><Link href={websiteHref}>Back to {site.name}</Link><p className="eyebrow">{site.name} / {site.city}</p><h1>{offering.name}</h1><p>{offering.description}</p>
     {!sandbox && !enabled && <aside className="notice"><h2>Online requests are not open yet</h2><p>Financial checkout remains disabled until the real payment adapter is separately authorized and verified. You can inspect offering information and availability.</p></aside>}
     {sandbox && <div className="sandbox-banner">Local mock workflow. No money is collected. Use synthetic contact details only.</div>}
     <form className="card stack" onChange={() => setResult(null)} onSubmit={e => {
