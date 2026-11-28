@@ -7,8 +7,8 @@ import { createRequestCapability } from "@/lib/core/request-capability";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { subscribePush, unsubscribePush } from "@/lib/core/push";
 import { cookies } from "next/headers";
-import { runtime, applicationEnabled, requireSandbox, requireCheckout } from "@/lib/core/runtime";
-import { body, response, failure, csrf, csrfResponse, COOKIE, CONFIRMATION, REQUEST_BROWSER, secure, cookieValue } from "@/lib/core/http";
+import { runtime, applicationEnabled, requireSandbox, requireCheckout,freeQuotesEnabled } from "@/lib/core/runtime";
+import { body, response, failure, csrf, csrfResponse, COOKIE, CONFIRMATION, REQUEST_BROWSER,QUOTE_COOKIE, secure, cookieValue } from "@/lib/core/http";
 import { AppError, string, whole, phone, selection as parseSelection } from "@/lib/core/validation";
 import { register, login, recover, consumeAccountToken, session, ownerScope, rateLimit, hash } from "@/lib/core/security";
 import { saveProfile, workspace, saveOffering, saveResource, autosave, publish, unpublish, suspend, readiness, ownerBusiness } from "@/lib/core/business";
@@ -58,6 +58,9 @@ export async function GET(request: Request) {
             const slug = normalizeSlug(string(new URL(request.url).searchParams.get("slug"), 40));
             return response(await slugAvailability(app.repo, token, slug, now));
         }
+        if(op==="free-quotes"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;return response(await app.quotes.workerList(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
+        if(op==="quote"){if(!app.quotes)throw new AppError("Quotes unavailable",503);return response(await app.quotes.view(jar.get(QUOTE_COOKIE)?.value??"",new Date()));}
+        if(op==="quote-slots"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;await rateLimit(app.repo,"quote-slots:"+hash(jar.get(QUOTE_COOKIE)?.value??"")+":"+(app.sandbox?"local":trustedPrincipal(request)),60,new Date(),1);return response(await app.quotes.slots(jar.get(QUOTE_COOKIE)?.value??"",string(p.get("quoteId"),100),string(p.get("date"),10),new Date()));}
         if(op==="customer-blocks"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);const p=new URL(request.url).searchParams;return response(await app.abuse.list(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
         if(op==="abuse-reports")return response(await abuseReports(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
         if (op === "workspace")
@@ -161,6 +164,10 @@ export async function POST(request: Request) {
         }
         if (op === "release")
             return response(await app.booking.release(token, string(v.businessId, 80), string(v.requestId, 80), now));
+        if(op==="quote-open"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const raw=string(v.token,100);await rateLimit(app.repo,"quote-open:"+hash(raw)+":"+principal,10,now,1);await rateLimit(app.repo,"quote-open-ip:"+principal,90,now,1);await app.quotes.view(raw,now);const r=response({opened:true});r.cookies.set(QUOTE_COOKIE,raw,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
+        if(["quote-submit","quote-respond","quote-decline"].includes(op)){if(!app.quotes||!app.abuse||!app.sandbox&&!freeQuotesEnabled())throw new AppError("Free quotes are not open yet",503);if(op==="quote-respond")return response(await app.quotes.respond(token,string(v.businessId,80),string(v.quoteId,100),v.response,now));if(op==="quote-decline")return response(await app.quotes.decline(token,string(v.businessId,80),string(v.quoteId,100),now));if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);const result=await app.quotes.submit(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response({submitted:true});r.cookies.set(QUOTE_COOKIE,result.capability,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
+        if(op==="quote-booking"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const result=await app.quotes.receipt(cookieValue(request,QUOTE_COOKIE)??"",string(v.quoteId,100),now),r=response({opened:true});r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
+        if(op==="quote-convert"){if(!app.quotes||!app.abuse)throw new AppError("Quotes unavailable",503);if(!app.sandbox)requireCheckout();if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to book",403);const result=await app.quotes.convert(cookieValue(request,QUOTE_COOKIE)??"",app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response(result);r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
         if(["customer-block","customer-unblock","customer-report"].includes(op)){if(!app.abuse)throw new AppError("Customer protection is not configured",503);return response(await app.abuse.manage(token,string(v.businessId,80),string(v.requestId,80),op==="customer-block"?"block":op==="customer-unblock"?"unblock":"report",v.reason,now));}
         if (op === "request-capability") {
             if(!app.abuse)throw new AppError("Customer protection is not configured",503);

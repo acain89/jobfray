@@ -163,11 +163,11 @@ export function selection(input: unknown): Selection {
     const v = record(input);
     keys(v, ["businessId", "offeringId", "mode", "fulfillment", "quantity", "partySize", "startLocal", "endLocal", "ambiguity", "endAmbiguity", "contact", "photos"]);
     const c = record(v.contact);
-    keys(c, ["name", "phone", "address", "notes"]);
+    keys(c, ["name", "phone", "address", "notes","email"]);
     if (v.ambiguity !== "REJECT" && v.ambiguity !== "EARLIER" && v.ambiguity !== "LATER")
         throw new AppError("Invalid DST selection");
     if(v.endAmbiguity!==undefined&&v.endAmbiguity!=="REJECT"&&v.endAmbiguity!=="EARLIER"&&v.endAmbiguity!=="LATER")throw new AppError("Invalid end-time DST selection");
     const mode = businessMode(v.mode);
     return { businessId: string(v.businessId, 80), offeringId: string(v.offeringId, 80), mode, fulfillment: fulfillment(v.fulfillment), quantity: whole(v.quantity, 1, 10000), partySize: whole(v.partySize, 1, 10000), startLocal: string(v.startLocal, 16, false), endLocal: string(v.endLocal, 16, false), ambiguity: v.ambiguity, endAmbiguity:(v.endAmbiguity??v.ambiguity) as Selection["ambiguity"],
-        contact: { name: string(c.name, 100), phone: phone(c.phone), address: string(c.address, 250, false), notes: string(c.notes, mode === "QUOTE" ? 200 : 1000, false) }, photos: ids(v.photos, mode === "QUOTE" ? 3 : 0) };
+        contact: { ...(c.email===undefined?{}:{email:email(c.email)}), name: string(c.name, 100), phone: phone(c.phone), address: string(c.address, 250, false), notes: string(c.notes, mode === "QUOTE" ? 200 : 1000, false) }, photos: ids(v.photos, mode === "QUOTE" ? 3 : 0) };
 }

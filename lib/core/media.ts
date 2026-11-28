@@ -1,3 +1,4 @@
+import { quoteCapability,getFreeQuote } from "./quotes";
 import { requestCapability } from "./request-capability";
 import type { MediaStorage } from "../integrations/cloudinary";
 import sharp from "sharp";
@@ -78,7 +79,7 @@ export async function uploadImage(repo: Repository, input: {
     }
     return result;
 }
-export async function readImage(repo: Repository, id: string, sessionToken: string | undefined, confirmationToken: string | undefined, now: Date) {
+export async function readImage(repo: Repository, id: string, sessionToken: string | undefined, confirmationToken: string | undefined, now: Date,quoteToken?:string) {
     return repo.transaction([], async (tx) => {
         const image = await tx.get("media", id);
         if (!image || image.expiresAt && Date.parse(image.expiresAt) <= now.getTime())
@@ -91,9 +92,11 @@ export async function readImage(repo: Repository, id: string, sessionToken: stri
             if (business.published.gallery.includes(id) || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))
                 return image;
         }
+        if(quoteToken&&image.quoteId){try{const q=await quoteCapability(tx,quoteToken,now);if(q.id===image.quoteId&&q.photos.includes(id)&&q.state!=="DECLINED"&&q.state!=="EXPIRED"&&Date.parse(q.expiresAt)>now.getTime())return image;}catch{}}
         if (sessionToken) {
             try {
                 await ownerScope(tx, sessionToken, image.businessId, now);
+                if(image.quoteId){const q=await getFreeQuote(tx,image.quoteId);if(q.businessId===image.businessId&&q.photos.includes(id))return image;}
                 if (image.kind === "BUSINESS" || (await tx.find("requests", { businessId: image.businessId }, { limit: 1, containsPhoto: id, ranges: [{ field: "confirmedAt", operator: "notNull" }] })).length > 0)
                     return image;
             }

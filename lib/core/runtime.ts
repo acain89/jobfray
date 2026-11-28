@@ -1,3 +1,4 @@
+import { QuoteService } from "./quotes";
 import { createHmac } from "node:crypto";
 import { AbuseProtection, abusePolicy } from "./abuse";
 import { TurnstileVerifier, SandboxBotVerifier } from "../integrations/turnstile";
@@ -22,6 +23,7 @@ import { secret } from "./security";
 import { AppError } from "./validation";
 export interface Runtime {
     abuse?: AbuseProtection | undefined;
+    quotes?:QuoteService|undefined;
     repo: Repository;
     booking: BookingService;
     geocoder: Geocoder;
@@ -76,9 +78,10 @@ async function createRuntime(): Promise<Runtime> {
     if (!sandbox && process.env.JOBFRAY_PRODUCTION_PROVIDERS === "1") {
         const c = providerConfiguration(), stripe = new StripeAdapter(c.stripe), geocoder = new GeocodioAdapter(c.geocodio);
         const booking = new BookingService(repo, geocoder, stripe, key, process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", previousConfirmationKeys(), true, abuse);
-        return { repo, abuse, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(",").filter(Boolean)) };
+        return { repo, abuse, quotes:abuse?new QuoteService(repo,geocoder,booking,abuse,key,process.env.JOBFRAY_CONFIRMATION_KEY_VERSION??"v1",previousConfirmationKeys()):undefined, booking, geocoder, payments: stripe, notifications: new ProductionNotifications(repo, new ResendAdapter(c.email.key, c.email.sender, c.origin), { origin: c.origin, ...(c.vapidPublic && c.vapidPrivate && c.vapidSubject ? { vapidPublic: c.vapidPublic, vapidPrivate: c.vapidPrivate, vapidSubject: c.vapidSubject } : {}) }), sandbox: false, storage: new CloudinaryAdapter(c.cloudinary.cloud, c.cloudinary.key, c.cloudinary.secret), paymentOperations: new PaymentOperations(repo, stripe, booking, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(",").filter(Boolean)) };
     }
-    return { repo, abuse, booking: new BookingService(repo, geocoder, payments, key, sandbox ? "v1" : process.env.JOBFRAY_CONFIRMATION_KEY_VERSION ?? "v1", sandbox ? {} : previousConfirmationKeys(),false,abuse), geocoder, payments, notifications, sandbox };
+    const booking=new BookingService(repo,geocoder,payments,key,sandbox?"v1":process.env.JOBFRAY_CONFIRMATION_KEY_VERSION??"v1",sandbox?{}:previousConfirmationKeys(),false,abuse);
+    return { repo, abuse, quotes:abuse?new QuoteService(repo,geocoder,booking,abuse,key,sandbox?"v1":process.env.JOBFRAY_CONFIRMATION_KEY_VERSION??"v1",sandbox?{}:previousConfirmationKeys()):undefined,booking, geocoder, payments, notifications, sandbox };
 }
 export function runtime(): Promise<Runtime> { globalRuntime.jobfrayRuntime ??= createRuntime(); return globalRuntime.jobfrayRuntime; }
 export function checkoutEnabled() { return process.env.JOBFRAY_CHECKOUT_ENABLED === "1" && process.env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED === "1" && process.env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED === "1"; }
@@ -91,3 +94,5 @@ export function requireSandbox(request: Request) {
     if (!sandboxEnabled() || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || (request.headers.get("x-forwarded-for") ?? "").split(",").filter(Boolean).some(ip => !["localhost", "127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(ip.trim())))
         throw new AppError("Not found", 404);
 }
+
+export function freeQuotesEnabled(){return process.env.JOBFRAY_FREE_QUOTES_ENABLED==="1"&&process.env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED==="1"&&process.env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED==="1";}

@@ -142,6 +142,7 @@ export interface Offering {
     configurations: ModeConfig[];
 }
 export interface Contact {
+    email?:string;
     name: string;
     phone: string;
     address: string;
@@ -163,6 +164,7 @@ export interface Selection {
 }
 export type RequestStatus = "PENDING_PAYMENT" | "CONFIRMED" | "DELIVERED" | "EXPIRED" | "RELEASED" | "REFUND_REQUIRED";
 export interface RequestRecord {
+    quoteId?:string;
     browserHash?: string;
     id: string;
     businessId: string;
@@ -244,12 +246,14 @@ export interface Media {
     capabilityHash: string | null;
     kind: "BUSINESS" | "QUOTE";
     bytes: string;
+    quoteId?:string;
     storage?: import("../integrations/cloudinary").Asset;
     contentType: "image/webp";
     createdAt: string;
     expiresAt: string | null;
 }
 export interface Audit {
+    quoteId?:string;
     id: string;
     businessId: string | null;
     requestId: string | null;
@@ -328,7 +332,7 @@ export interface Scope {
 export const EMPTY_CONTENT: WebsiteContent = { headline: "", description: "", gallery: [], testimonials: [], theme: { page: 0, components: 0, trim: 0, button: "SOFT", letters: 0 } };
 export const LEGACY_DISCLOSURE = "JF collects only its platform fee for request delivery or booking facilitation. Pay the business directly for the underlying offering. Once JF fulfills its obligation, cancellations, no-shows, business nonresponse or independent business nonperformance do not automatically refund the fee. Duplicate charges, JF failures and legally or provider-required refunds remain eligible for remediation. Contact the business directly for changes.";
 
-export const DISCLOSURE = "JobFray collects a flat $3 appointment booking fee, exclusive of any legally required tax that may subsequently be established. All worker functionality is free. Quote requests and accepting quotes are free; the free quote workflow is temporarily unavailable. Workers collect all service payments independently. JobFray absorbs processing expenses on its own fee. Cancellation, no-show or independent worker nonperformance does not automatically refund a fulfilled booking fee. Duplicate charges, JobFray failures and legally or provider-required refunds remain eligible for remediation. Historical transactions retain their recorded fees and policy.";
+export const DISCLOSURE = "JobFray collects a flat $3 appointment booking fee, exclusive of any legally required tax that may subsequently be established. All worker functionality is free. Quote requests, responses and accepting quotes are free. A fee applies only when booking an appointment. Workers collect all service payments independently. JobFray absorbs processing expenses on its own fee. Cancellation, no-show or independent worker nonperformance does not automatically refund a fulfilled booking fee. Duplicate charges, JobFray failures and legally or provider-required refunds remain eligible for remediation. Historical transactions retain their recorded fees and policy.";
 export function disclosureForPolicy(version: string): string {
     if (version === "jobfray-platform-fees-v2-2026-11-23") return LEGACY_DISCLOSURE;
     if (version === "jobfray-booking-fee-v3-2026-11-27") return DISCLOSURE;

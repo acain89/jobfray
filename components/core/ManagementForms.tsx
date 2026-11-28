@@ -101,7 +101,7 @@ function ServiceFields({ config }: { config: ModeConfig | undefined }) {
     <label>Buffer after (minutes)<input name="SERVICE-after" type="number" min={0} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.bufferAfter : 0}/></label>
     <label>Minimum notice (minutes)<input name="SERVICE-notice" type="number" min={0} max={43200} required defaultValue={config?.mode === "SERVICE" ? config.noticeMinutes : 60}/></label></div>
     {kind === "" && <p>Historical pricing is retained until you explicitly choose a service pricing type. No price is converted automatically.</p>}
-    {kind === "QUOTE_REQUIRED" && <p>Quote requests are free. Submission remains unavailable until the free quote workflow is ready. This option never starts a payment.</p>}
+    {kind === "QUOTE_REQUIRED" && <p>Quote requests are free. Customers request a free structured quote before choosing an appointment. This option never starts a payment.</p>}
     </fieldset>;
 }
 export function OfferingForm({ business, resources, offering, onSaved }: {

@@ -1,3 +1,4 @@
+import { freeQuote,acceptedQuote } from "../domain/quotes";
 import { declarations } from "../domain/declarations";
 import { servicePrice } from "../domain/service-catalog";
 import { recordedFee } from "../domain/fee-policy";
@@ -11,6 +12,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="operations"&&v.kind==="FREE_QUOTE"){const q=freeQuote(v.payload);if(q.id!==v.id||q.businessId!==v.businessId||v.state!=="DONE"||v.availableAt!==q.expiresAt)throw new AppError("Invalid free quote aggregate",503);}
     if(table==="rates"&&v.entries!==undefined){const entries=v.entries;if(!Array.isArray(entries)||entries.length>1000||entries.length!==v.count||entries.some(t=>typeof t!=="string"||!Number.isFinite(Date.parse(t))||new Date(t).toISOString()!==t))throw new AppError("Invalid rolling rate record",503);}
     if(table==="operations"&&String(v.kind).startsWith("ABUSE_")){const p=record(v.payload);if(!["ABUSE_BLOCK","ABUSE_REPORT","ABUSE_QUOTE","ABUSE_RETRY"].includes(String(v.kind))||v.state!=="DONE"||v.leaseUntil!==null||v.attempts!==0||!v.businessId)throw new AppError("Invalid abuse record",503);if(typeof v.availableAt!=="string"||!Number.isFinite(Date.parse(v.availableAt))||new Date(v.availableAt).toISOString()!==v.availableAt)throw new AppError("Invalid abuse expiry",503);string(p.requestId,100);keys(p,v.kind==="ABUSE_BLOCK"?["requestId","reason","actor","createdAt","active"]:v.kind==="ABUSE_REPORT"?["requestId","reason","actor","createdAt"]:v.kind==="ABUSE_QUOTE"?["requestId","quoteState"]:["requestId","payloadHash"]);if(v.kind==="ABUSE_RETRY"&&(typeof p.payloadHash!=="string"||!/^[a-f0-9]{64}$/.test(p.payloadHash)))throw new AppError("Invalid quote fingerprint",503);if(v.kind==="ABUSE_BLOCK"||v.kind==="ABUSE_REPORT"){if(!["SPAM","INAPPROPRIATE","MISLEADING","HARASSMENT","OTHER"].includes(String(p.reason)))throw new AppError("Invalid abuse reason",503);string(p.actor,100);if(typeof p.createdAt!=="string"||!Number.isFinite(Date.parse(p.createdAt))||v.kind==="ABUSE_BLOCK"&&typeof p.active!=="boolean")throw new AppError("Invalid abuse metadata",503);}if(v.kind==="ABUSE_QUOTE"&&!["PENDING","RESPONDED","DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(String(p.quoteState)))throw new AppError("Invalid quote guard state",503);}
     if (table === "businesses") {
@@ -49,7 +51,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     }
     if (table === "requests") {
         const c = record(v.contact);
-        phone(c.phone);
+        phone(c.phone);if(c.email!==undefined)email(c.email);
         string(c.name, 100);
         string(c.notes, v.mode === "QUOTE" ? 200 : 1000, false);
         string(c.address, 250, false);
@@ -70,6 +72,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         if (v.amountCents !== undefined) integer(v.amountCents);
     }
     if (table === "snapshots") {
+        if(v.acceptedQuote!==undefined){const q=acceptedQuote(v.acceptedQuote);if(q.serviceId!==v.offeringId||q.fulfillment!==v.fulfillment||JSON.stringify(q.response.price)!==JSON.stringify(servicePrice(v.servicePrice))||v.mode!=="SERVICE"||v.platformFeeCents!==300)throw new AppError("Invalid accepted quote snapshot",503);}
         if (v.customerPhone !== undefined && phone(v.customerPhone) !== v.customerPhone)
             throw new AppError("Invalid stored contact phone", 503);
         if (v.underlyingSubtotalCents !== null)

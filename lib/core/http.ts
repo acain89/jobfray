@@ -5,6 +5,7 @@ import { AppError } from "./validation";
 import { secret } from "./security";
 import { localSandboxAllowed } from "./configuration";
 const prefix = localSandboxAllowed() ? "" : "__Host-";
+export const QUOTE_COOKIE=prefix+"jf_quote";
 export const REQUEST_BROWSER = prefix + "jf_request_browser";
 export const COOKIE = prefix + "jf_session", CSRF = prefix + "jf_csrf", CONFIRMATION = prefix + "jf_confirmation";
 export const secure = () => !localSandboxAllowed();

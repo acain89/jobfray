@@ -30,7 +30,7 @@ export function targetFrom(raw:string | undefined):Target {
 }
 export function migrationsFromDisk(base:Baseline):Migration[] {
   const names=readdirSync('prisma/migrations',{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>d.name).sort();
-  if(names.length!==base.migrations.length || base.snapshots.length!==names.length+1 || names.length!==10 || base.postgresMajor!==17) throw new Error('Expected ten pinned migrations and eleven PostgreSQL 17 catalog fixtures.');
+  if(names.length!==base.migrations.length || base.snapshots.length!==names.length+1 || names.length!==11 || base.postgresMajor!==17) throw new Error('Expected eleven pinned migrations and twelve PostgreSQL 17 catalog fixtures.');
   if(createHash('sha256').update(readFileSync('prisma/schema.prisma')).digest('hex')!==base.schemaChecksum)throw new Error('Prisma schema differs from the schema verified against this catalog fixture.');
   return names.map((name,i)=>{
     const bytes=readFileSync(`prisma/migrations/${name}/migration.sql`),checksum=createHash('sha256').update(bytes).digest('hex');

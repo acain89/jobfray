@@ -42,8 +42,8 @@ export async function verifyPassword(value: string, encoded: string): Promise<bo
     const actual = await scrypt(value, salt), expected = Buffer.from(key, "hex");
     return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
-export async function audit(tx: Transaction, businessId: string | null, action: string, actor: string, now: Date, requestId: string | null = null) {
-    await tx.put("audits", { id: randomUUID(), businessId, requestId, action, actor, at: now.toISOString() });
+export async function audit(tx: Transaction, businessId: string | null, action: string, actor: string, now: Date, requestId: string | null = null, quoteId?:string) {
+    await tx.put("audits", { id: randomUUID(), businessId, requestId, action, actor, at: now.toISOString(),...(quoteId?{quoteId}:{}) });
 }
 export async function enqueue(tx: Transaction, mail: Omit<Outbox, "id" | "state" | "attempts" | "availableAt" | "leaseUntil" | "leaseToken">, now: Date) {
     if ((await tx.find("outbox", { key: mail.key })).length)

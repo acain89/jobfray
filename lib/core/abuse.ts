@@ -15,6 +15,7 @@ const operation=(id:string,businessId:string|null,kind:string,payload:Record<str
 export class AbuseProtection {
  readonly identity:CustomerIdentity;
  constructor(readonly repo:Repository,key:string,private verifier:BotVerifier,readonly policy:AbusePolicy=abusePolicy()){this.identity=new CustomerIdentity(key);}
+ quoteGuardId(browser:string,business:string){return "aquote:"+this.identity.digest("quote-outstanding",business+":"+browser);}
  private blockId(business:string,browserHash:string){return "ablock:"+this.identity.digest("block",business+":"+browserHash);}
  async assertUnblocked(tx:Transaction,business:string,browserHash:string,now:Date){const row=await tx.get("operations",this.blockId(business,browserHash));if(row?.payload.active===true&&Date.parse(row.availableAt)>now.getTime())throw new AppError("This request cannot be completed. Contact JobFray support if you need help.",403);}
  private async limits(values:[string,number][],now:Date,period=900000){const ids=values.map(([v,n])=>[this.identity.digest("rate",v),n] as const);await this.repo.transaction(ids.map(([id])=>"abuse-rate:"+id),async tx=>{for(const [id,n] of ids)await rolling(tx,id,n,now,period);});}
@@ -59,12 +60,12 @@ export class AbuseProtection {
  async closeQuote(tx:Transaction,business:string,browser:string,requestId:string,state:"DECLINED"|"COMPLETED"|"EXPIRED"|"CANCELLED",now:Date){if(!["DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(state))throw new AppError("Invalid quote state");const id="aquote:"+this.identity.digest("quote-outstanding",business+":"+browser),row=await tx.get("operations",id);if(row?.payload.requestId!==requestId)throw new AppError("Quote not found",404);row.payload.quoteState=state;row.availableAt=now.toISOString();await tx.put("operations",row);}
  async manage(token:string|undefined,business:string,requestId:string,action:"block"|"unblock"|"report",reason:unknown,now:Date){
   if(!ABUSE_REASONS.includes(reason as AbuseReason))throw new AppError("Choose a reporting reason");
-  return this.repo.transaction(["tenant:"+business],async tx=>{const scope=await ownerScope(tx,token,business,now),request=await tx.get("requests",requestId);if(!request||request.businessId!==business||!request.confirmedAt)throw new AppError("Request not found",404);
+  return this.repo.transaction(["tenant:"+business],async tx=>{const scope=await ownerScope(tx,token,business,now),booking=await tx.get("requests",requestId),quote=booking?null:await tx.get("operations",requestId);const request=booking??(quote?.kind==="FREE_QUOTE"&&quote.businessId===business?{businessId:business,confirmedAt:true,browserHash:String(quote.payload.browserHash)}:null);if(!request||request.businessId!==business||!request.confirmedAt)throw new AppError("Request not found",404);
    const expiry=new Date(now.getTime()+(action==="report"?180:90)*86400000).toISOString();
    if(action!=="report"&&!request.browserHash)throw new AppError("Browser identification is unavailable for this historical request");
    const id=action==="report"?"areport:"+randomUUID():this.blockId(business,request.browserHash!);
    await tx.put("operations",operation(id,business,action==="report"?"ABUSE_REPORT":"ABUSE_BLOCK",{requestId,reason,actor:scope.accountId,createdAt:now.toISOString(),...(action!=="report"?{active:action==="block"}:{})},expiry));
-   await audit(tx,business,"CUSTOMER_"+action.toUpperCase()+"_"+String(reason),scope.accountId,now,requestId);return {saved:true};});
+   await audit(tx,business,"CUSTOMER_"+action.toUpperCase()+"_"+String(reason),scope.accountId,now,booking?requestId:null,booking?undefined:requestId);return {saved:true};});
  }
  async list(token:string|undefined,business:string,now:Date,after?:string){return this.repo.transaction([],async tx=>{await ownerScope(tx,token,business,now);const rows=await tx.find("operations",{businessId:business,kind:"ABUSE_BLOCK"},{limit:100,afterId:after,ranges:[{field:"availableAt",operator:"gt",value:now.toISOString()}]});return {items:rows.map(r=>({id:r.id,requestId:String(r.payload.requestId),active:r.payload.active===true,reason:String(r.payload.reason),expiresAt:r.availableAt})),next:rows.length===100?rows.at(-1)!.id:null};});}
 }

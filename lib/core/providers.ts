@@ -51,11 +51,16 @@ export interface VerifiedPayment {
     currency: "USD";
 }
 export interface PaymentAdapter {
+    status?(id:string):Promise<{status:string;paid:boolean}>;
+    expire?(id:string):Promise<void>;
     create(input: Omit<PaymentIntent, "id">): Promise<PaymentIntent>;
     verify(payload: string, signature: string): VerifiedPayment | Promise<VerifiedPayment>;
 }
 /** Test adapter only. Signing material is never exposed to the browser. No financial operation. */
 export class MockPaymentAdapter implements PaymentAdapter {
+    readonly statuses=new Map<string,{status:string;paid:boolean}>();
+    async status(id:string){return this.statuses.get(id)??{status:"open",paid:false};}
+    async expire(id:string){const status=await this.status(id);if(status.paid)throw new AppError("Payment already completed",409);this.statuses.set(id,{status:"expired",paid:false});}
     constructor(private key: string) {
         if (key.length < 32)
             throw new Error("Mock signing key too short");

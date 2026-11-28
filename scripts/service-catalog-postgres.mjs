@@ -24,7 +24,7 @@ try {
   // Recreate historical catalog boundaries and prove prior snapshots/checksums unchanged.
   sql("postgres","CREATE DATABASE jf_catalog;");
   const names=readdirSync("prisma/migrations",{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort();
-  assert.equal(names.length,10);
+  assert.equal(names.length,11);
   const catalog=()=>JSON.parse(sql("jf_catalog",readFileSync("scripts/phase6b/catalog.sql","utf8")));
   const old=JSON.parse(readFileSync("scripts/phase6b/baseline.json","utf8")), snapshots=[catalog()], hashes=[];
   for(const name of names.slice(0,8)){const bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");hashes.push({name,checksum:createHash("sha256").update(bytes).digest("hex")});if(name.includes("service_catalog_v2")){const applied=spawnSync(process.execPath,["node_modules/prisma/build/index.js","db","execute","--file","prisma/migrations/"+name+"/migration.sql"],{env:{...clean,DATABASE_URL:`postgresql://${admin}@127.0.0.1:${port}/jf_catalog`,CHECKPOINT_DISABLE:"1"},encoding:"utf8",timeout:120000});assert.equal(applied.status,0,"Historical Prisma SQL execution failed");}else sql("jf_catalog",(name.includes("flat_booking_fee_v3")?'SET search_path TO "$user",public;\n':"")+bytes.toString());snapshots.push(catalog());}
@@ -37,12 +37,15 @@ try {
   // Historical multi-mode rows predate the catalog retirement. Seed before migration nine.
   {const name=names[8],bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");const applied=spawnSync(process.execPath,["node_modules/prisma/build/index.js","db","execute","--file","prisma/migrations/"+name+"/migration.sql"],{env:{...clean,DATABASE_URL:`postgresql://${admin}@127.0.0.1:${port}/jf_catalog`,CHECKPOINT_DISABLE:"1"},encoding:"utf8",timeout:120000});assert.equal(applied.status,0,"Historical catalog migration failed");const checksum=createHash("sha256").update(bytes).digest("hex");hashes.push({name,checksum});snapshots.push(catalog());sql("jf_catalog",`INSERT INTO "_prisma_migrations"(id,checksum,finished_at,migration_name,applied_steps_count)VALUES('${randomUUID()}','${checksum}',now(),'${name}',1);`);assert.deepEqual(hashes,old.migrations.slice(0,9));assert.deepEqual(snapshots,old.snapshots.slice(0,10));}
 
+  // Preserve the entire ten-migration historical boundary before applying the quote addition.
+  {const name=names[9],bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");const applied=spawnSync(process.execPath,["node_modules/prisma/build/index.js","db","execute","--file","prisma/migrations/"+name+"/migration.sql"],{env:{...clean,DATABASE_URL:`postgresql://${admin}@127.0.0.1:${port}/jf_catalog`,CHECKPOINT_DISABLE:"1"},encoding:"utf8",timeout:120000});assert.equal(applied.status,0,"Historical onboarding migration failed: "+String(applied.stderr??applied.error??"").replaceAll(password,"[redacted]"));const checksum=createHash("sha256").update(bytes).digest("hex");hashes.push({name,checksum});snapshots.push(catalog());sql("jf_catalog",`INSERT INTO "_prisma_migrations"(id,checksum,finished_at,migration_name,applied_steps_count)VALUES('${randomUUID()}','${checksum}',now(),'${name}',1);`);assert.deepEqual(hashes,old.migrations.slice(0,10));assert.deepEqual(snapshots,old.snapshots.slice(0,11));}
+
   const deployed=spawnSync(process.execPath,["node_modules/prisma/build/index.js","migrate","deploy"],{env:{...clean,DATABASE_URL:`postgresql://${admin}@127.0.0.1:${port}/jf_catalog`,NEXT_TELEMETRY_DISABLED:"1"},encoding:"utf8",timeout:180000});writeFileSync(join(output,"migration-deploy.log"),(deployed.stdout??"")+(deployed.stderr??""));assert.equal(deployed.status,0,"Prisma migration deploy failed");
-  assert.equal(Number(sql("jf_catalog",'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;').trim()),10);
+  assert.equal(Number(sql("jf_catalog",'SELECT count(*) FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;').trim()),11);
   sql("jf_catalog",`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${app};`);
   acceptance("verify");snapshots.push(catalog());
-  const last=names[9],bytes=readFileSync("prisma/migrations/"+last+"/migration.sql");hashes.push({name:last,checksum:createHash("sha256").update(bytes).digest("hex")});
-  if(old.migrations.length===10){assert.deepEqual(old.migrations.slice(0,9),hashes.slice(0,9));assert.deepEqual(old.snapshots.slice(0,10),snapshots.slice(0,10));if(old.migrations[9].checksum!==hashes[9].checksum){const tracked=spawnSync("git",["ls-tree","-r","--name-only","HEAD","--","prisma/migrations/"+last+"/migration.sql"],{env:clean,encoding:"utf8"});assert.equal(tracked.status,0);assert.equal(tracked.stdout.trim(),"","Never repin a committed migration");writeFileSync("scripts/phase6b/baseline.json",JSON.stringify({...old,migrations:hashes,snapshots:[...old.snapshots.slice(0,10),snapshots[10]]},null,2)+"\n");}else assert.deepEqual(old.snapshots,snapshots);}else{assert.equal(old.migrations.length,9);writeFileSync("scripts/phase6b/baseline.json",JSON.stringify({...old,migrations:hashes,snapshots:[...old.snapshots,snapshots[10]]},null,2)+"\n");}
+  const last=names[10],bytes=readFileSync("prisma/migrations/"+last+"/migration.sql");hashes.push({name:last,checksum:createHash("sha256").update(bytes).digest("hex")});
+  if(old.migrations.length===11){assert.deepEqual(old.migrations,hashes);assert.deepEqual(old.snapshots,snapshots);}else{assert.equal(old.migrations.length,10);assert.deepEqual(old.migrations,hashes.slice(0,10));assert.deepEqual(old.snapshots,snapshots.slice(0,11));writeFileSync("scripts/phase6b/baseline.json",JSON.stringify({...old,migrations:hashes,snapshots:[...old.snapshots,snapshots[11]]},null,2)+"\n");}
   console.log("Verified all prior catalog boundaries and appended only the v3 boundary.");
   const migrations=readdirSync("prisma/migrations",{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name).sort().slice(0,8).map(name=>readFileSync("prisma/migrations/"+name+"/migration.sql","utf8")).join("\n");
   const helper=`
@@ -76,7 +79,7 @@ after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
   writeFileSync(join(output,"postgres-tests.log"),(result.stdout??"")+(result.stderr??""));
   console.log(result.stdout);if(result.status!==0)throw Error("Disposable PostgreSQL service catalog regressions failed; see sanitized test log");
   assert.equal(sql(database,`SELECT rolname,rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname='${app}';`).trim(),`${app}|f|f|f`);
-  writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:10,tests:11,restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
+  writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:11,tests:11,restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
 } finally {
   const ownership=JSON.parse(readFileSync(join(root,"ownership.json"),"utf8"));assert.equal(ownership.nonce,nonce);assert.equal(realpathSync(root),realpathSync(ownership.root));
   if(existsSync(join(data,"postmaster.pid"))){try{execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-m","fast","-w","-t","45","stop"],{env:clean,stdio:"ignore",timeout:50000});}catch(error){if(existsSync(join(data,"postmaster.pid")))throw error;}}

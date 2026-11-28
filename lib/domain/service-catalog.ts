@@ -17,5 +17,5 @@ export function servicePriceLabel(price: ServicePrice): string {
     const usd = (cents: number) => "$" + (cents / 100).toFixed(2);
     return price.kind === "FIXED" ? `Fixed service price: ${usd(price.cents)}; pay the worker directly`
         : price.kind === "ESTIMATED" ? `Estimated service price: ${usd(price.minimumCents)} - ${usd(price.maximumCents)}; not a guaranteed fixed price. Agree the final price with the worker and pay them directly`
-        : "Custom quote required. Quote requests are free; this workflow is temporarily unavailable";
+        : "Custom quote required. Request and receive a quote for free. A separate $3 fee applies only when booking an appointment";
 }

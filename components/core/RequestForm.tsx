@@ -149,7 +149,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
 function priceDescription(c: ModeConfig) {
     if (c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED") return servicePriceLabel(c.price);
     if (c.mode === "QUOTE")
-        return "Quote requests are free. This workflow is temporarily unavailable.";
+        return "Quote-only payments are unavailable. Use the free quote form.";
     if (c.price.kind === "VARIABLE")
         return "Underlying price is genuinely variable and arranged directly with the business; the appointment booking fee is $3.";
     return `${c.price.kind === "STARTING" ? "Advertised minimum, not a guaranteed final price: " : "Underlying price: "}${money(c.price.cents)}${c.price.kind === "HOURLY" ? " per whole hour" : c.price.kind === "DAILY" ? " per whole local day" : c.price.kind === "PER_PERSON" ? " per person" : c.price.kind === "PER_NIGHT" ? " per calendar night" : ""}.`;

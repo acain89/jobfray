@@ -1,3 +1,5 @@
+import { getFreeQuote, confirmQuote } from "./quotes";
+import type { QuoteResponse, AcceptedQuote } from "../domain/quotes";
 import type { AbuseProtection } from "./abuse";
 import { servicePrice as parseServicePrice, servicePriceLabel } from "../domain/service-catalog";
 import { QUOTE_UNAVAILABLE } from "../domain/fee-policy";
@@ -45,6 +47,7 @@ function assertAcceptedReview(accepted:unknown,facts:object){
  if(JSON.stringify(expected.servicePrice===undefined?undefined:parseServicePrice(expected.servicePrice))!==JSON.stringify(actual.servicePrice===undefined?undefined:parseServicePrice(actual.servicePrice)))throw new AppError("Service pricing changed. Review your request again.",409);
  for(const key of ["underlyingSubtotalCents","platformFeeCents","quantity","partySize","durationUnits","durationUnit","customerPhone","priceLabel","pricingPolicyVersion"])if(expected[key]!==actual[key])throw new AppError("Price or request details changed. Review your request again.",409);
 }
+export interface QuoteBooking {photos:string[];id:string;version:number;serviceName:string;response:QuoteResponse;claim(tx:Transaction,requestId:string):Promise<void>}
 export interface CheckoutResult {
     requestId: string;
     confirmationToken: string;
@@ -62,11 +65,11 @@ export class BookingService {
             throw new AppError("Historical confirmation key is unavailable", 503);
         return createHmac("sha256", key).update("confirmation:" + id).digest("base64url");
     }
-    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown,bot?:{token:unknown;principal:string}): Promise<CheckoutResult> {
+    async checkout(input: unknown, capability: string, key: string, now: Date, browser: string,acceptedReview?:unknown,bot?:{token:unknown;principal:string},quote?:QuoteBooking): Promise<CheckoutResult> {
         const s = selection(input);
         string(key, 100);
         const validateCapability = (tx: Transaction) => requestCapability(tx, capability, s.businessId, browser, now);
-        const payloadHash = hash(JSON.stringify(s));
+        const payloadHash = hash(JSON.stringify(quote?{selection:s,quoteId:quote.id,version:quote.version,response:quote.response}:s));
         const replay = async (tx: Transaction): Promise<CheckoutResult | null> => {
             const previous = (await tx.find("requests", { businessId: s.businessId, idempotencyKey: key }))[0];
             if (previous) {
@@ -80,7 +83,7 @@ export class BookingService {
             }
             return null;
         };
-        const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); const previous = await replay(tx); if (previous) return previous; const item = await tx.get("offerings", s.offeringId); if (item?.businessId === s.businessId && item.configurations.find(c => c.mode === s.mode)?.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503); return null; });
+        const cached = await this.repo.transaction([], async (tx) => { await validateCapability(tx); const previous = await replay(tx); if (previous) return previous; const item = await tx.get("offerings", s.offeringId); if (item?.businessId === s.businessId && item.configurations.find(c => c.mode === s.mode)?.price.kind === "QUOTE_REQUIRED"&&!quote) throw new AppError(QUOTE_UNAVAILABLE, 503); return null; });
         if (cached)
             return cached;
         requireAppointment(s.mode);
@@ -97,7 +100,8 @@ export class BookingService {
             const business = await tx.get("businesses", s.businessId), offering = await tx.get("offerings", s.offeringId);
             if (!business || business.status !== "PUBLISHED" || !business.published || !offering || offering.businessId !== s.businessId || !offering.active || !business.modes.includes(s.mode))
                 throw new AppError("Offering is not available", 404);
-            const config = offering.configurations.find(c => c.mode === s.mode);
+            const sourceConfig = offering.configurations.find(c => c.mode === s.mode);
+            const config=quote&&sourceConfig?.mode==="SERVICE"?{...sourceConfig,price:quote.response.price}:sourceConfig;
             if (!config || !config.fulfillments.includes(s.fulfillment))
                 throw new AppError("Unsupported offering or fulfillment");
             if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
@@ -119,6 +123,7 @@ export class BookingService {
                     throw new AppError("Invalid or expired quote image");
             }
             const id = randomUUID(), token = this.confirmationToken(id), expiresAt = new Date(now.getTime() + 15 * 60000).toISOString();
+            if(quote){await quote.claim(tx,id);for(const photo of quote.photos){const image=await tx.get("media",photo);if(!image||image.businessId!==s.businessId||image.quoteId!==quote.id||image.kind!=="QUOTE")throw new AppError("Quote photo unavailable",409);}}
             let timing: ReturnType<typeof checkSchedule> | null = null;
             if (config.mode !== "QUOTE") {
                 const resource = offering.resourceId ? await tx.get("resources", offering.resourceId) : null;
@@ -130,13 +135,14 @@ export class BookingService {
                 capacity(await tx.find("allocations", { businessId: business.id, resourceId: resource.id }, { ranges: [{ field: "end", operator: "gt", value: allocation.start }, { field: "start", operator: "lt", value: allocation.end }] }), allocation, resource.capacity, now);
                 // Request is inserted before its allocation below to satisfy database foreign keys.
                 const request = this.request(s, id, expiresAt, hash(token), business, timing, offering.name, now, config.mode === "RESERVATION" ? config.arrivalInstructions : "");
-                await tx.put("requests", { ...request, browserHash: hash(browser), idempotencyKey: key, payloadHash });
+                await tx.put("requests", { ...request,...(quote?{quoteId:quote.id,offeringName:quote.serviceName,photos:quote.photos}:{}), browserHash: hash(browser), idempotencyKey: key, payloadHash });
                 await tx.put("allocations", allocation);
             }
             else
                 await tx.put("requests", { ...this.request(s, id, expiresAt, hash(token), business, null, offering.name, now, ""), browserHash: hash(browser), idempotencyKey: key, payloadHash });
             const { subtotal, priceLabel, servicePrice } = selectionPrice(s, config, timing);
-            const snapshot: Snapshot = Object.freeze({ id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
+            const quoteFacts:AcceptedQuote|undefined=quote&&config.mode==="SERVICE"&&timing?{quoteId:quote.id,version:quote.version,serviceId:offering.id,serviceName:quote.serviceName,response:quote.response,fulfillment:s.fulfillment as "MOBILE"|"STOREFRONT",durationMinutes:config.durationMinutes,bufferBefore:config.bufferBefore,bufferAfter:config.bufferAfter,noticeMinutes:config.noticeMinutes,radiusMiles:config.radiusMiles,start:timing.start,end:timing.end}:undefined;
+            const snapshot: Snapshot = Object.freeze({...(quoteFacts?{acceptedQuote:quoteFacts}:{}), id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
                 durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null,
                 priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: "cents" in config.price ? config.price.cents : null,
                 underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: "jf-booking-v3-2026-11-27" });
@@ -237,7 +243,7 @@ export class BookingService {
             if (request.status !== "PENDING_PAYMENT" || Date.parse(request.expiresAt) <= now.getTime())
                 throw new AppError("Checkout hold expired or already processed", 409);
             const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId }))[0]!;
-            if (this.durableCheckout) {
+            if (this.durableCheckout || request.quoteId) {
                 const id = "checkout-create:" + request.id;
                 if (!await tx.get("operations", id))
                     await tx.put("operations", { id, businessId: request.businessId, kind: "CHECKOUT_CREATE", state: "RUNNING", availableAt: now.toISOString(), attempts: 1, leaseUntil: null, payload: { requestId: request.id, amountCents: snapshot.platformFeeCents, startedAt: now.toISOString() } });
@@ -252,7 +258,7 @@ export class BookingService {
             if (current.paymentIntentId && current.paymentIntentId !== intent.id)
                 throw new AppError("Provider idempotency conflict", 409);
             await tx.put("requests", { ...current, paymentIntentId: intent.id });
-            if (this.durableCheckout) {
+            if (this.durableCheckout || current.quoteId) {
                 const prepared = await tx.get("operations", "checkout-create:" + current.id);
                 if (prepared)
                     await tx.put("operations", { ...prepared, state: "DONE", payload: { ...prepared.payload, sessionId: intent.id } });
@@ -264,6 +270,18 @@ export class BookingService {
             }
         });
         return intent;
+    }
+    /** Only callers that already validated a request-scoped quote capability may use this internal receipt bridge. */
+    async resumeQuote(requestId:string,quoteId:string,now:Date){return this.repo.transaction([],async tx=>{const r=await tx.get("requests",requestId);if(!r||r.quoteId!==quoteId||!r.confirmedAt&&(r.status!=="PENDING_PAYMENT"||Date.parse(r.expiresAt)<=now.getTime()))return null;const snapshot=(await tx.find("snapshots",{businessId:r.businessId,requestId:r.id}))[0]!;return {requestId:r.id,confirmationToken:this.confirmationToken(r.id,r.confirmationKeyVersion??"v1"),snapshot,status:r.status};});}
+    async prepareQuoteRetry(requestId:string|null,quoteId:string,now:Date){
+        if(!requestId)return;
+        const old=await this.repo.transaction([],tx=>tx.get("requests",requestId));if(!old||old.quoteId!==quoteId)throw new AppError("Booking retry unavailable",409);if(old.confirmedAt)throw new AppError("This quote already has a confirmed booking",409);if(Date.parse(old.expiresAt)>now.getTime()&&old.status==="PENDING_PAYMENT")return;
+        if(old.payment!=="CREATED"&&old.payment!=="REFUNDED")throw new AppError("Previous payment requires reconciliation before retry",409);
+        if(old.paymentIntentId&&old.payment!=="REFUNDED"){
+            if(!this.payments.status||!this.payments.expire)throw new AppError("Previous checkout requires reconciliation",503);
+            let status=await this.payments.status(old.paymentIntentId);if(status.paid)throw new AppError("Previous payment is being reconciled",409);if(status.status==="open"){await this.payments.expire(old.paymentIntentId);status=await this.payments.status(old.paymentIntentId);}if(status.paid||status.status!=="expired")throw new AppError("Previous checkout is not safely closed",409);
+        }
+        await this.repo.transaction(["tenant:"+old.businessId],async tx=>{const current=await tx.get("requests",requestId),op=await tx.get("operations","checkout-create:"+requestId);if(!current||current.quoteId!==quoteId||current.confirmedAt||current.paymentIntentId!==old.paymentIntentId)throw new AppError("Booking changed during retry",409);if(!current.paymentIntentId&&op&&op.state!=="DONE"&&op.state!=="FAILED")throw new AppError("An earlier checkout creation is still uncertain",409);if(op)await tx.put("operations",{...op,payload:{...op.payload,quoteRetrySafe:true}});});
     }
     async paymentEvent(payload: string, signature: string, now: Date) {
         const event = await this.payments.verify(payload, signature);
@@ -296,7 +314,9 @@ export class BookingService {
             const missingAllocation = request.mode !== "QUOTE" && allocations.length !== 1;
             const expired = Date.parse(request.expiresAt) <= now.getTime() || allocations.some(a => a.status !== "HELD");
             const business = await tx.get("businesses", businessId);
-            const failure = missingAllocation ? "JF_ALLOCATION_MISSING" : event.amountCents !== snapshot.platformFeeCents ? "PAYMENT_AMOUNT_MISMATCH" : prior ? "DUPLICATE_CHARGE" : request.status !== "PENDING_PAYMENT" || expired ? "HOLD_EXPIRED" : business?.status !== "PUBLISHED" ? "BUSINESS_UNAVAILABLE" : null;
+            const quoteRecord=request.quoteId?await getFreeQuote(tx,request.quoteId):null;
+            const quoteConflict=quoteRecord&&(quoteRecord.state!=="RESPONDED"||quoteRecord.pendingBookingId!==request.id||snapshot.acceptedQuote?.version!==quoteRecord.version);
+            const failure = missingAllocation ? "JF_ALLOCATION_MISSING" : event.amountCents !== snapshot.platformFeeCents ? "PAYMENT_AMOUNT_MISMATCH" : prior ? "DUPLICATE_CHARGE" : quoteConflict ? "HOLD_EXPIRED" : request.status !== "PENDING_PAYMENT" || expired ? "HOLD_EXPIRED" : business?.status !== "PUBLISHED" ? "BUSINESS_UNAVAILABLE" : null;
             if (failure) {
                 // Preserve a previously fulfilled confirmation if a later duplicate charge arrives.
                 if (!request.confirmedAt) {
@@ -326,6 +346,7 @@ export class BookingService {
                 await enqueue(tx, { businessId, destination: (await tx.get("accounts", business!.ownerId))!.email, channel: "EMAIL", kind: "CONFIRMED_REQUEST", body: `${request.reference}: ${request.offeringName}. Open your authenticated JobFray dashboard for details.`, key: "confirmed-email:" + request.id }, now);
                 if (business?.pushEnabled)
                     await enqueue(tx, { businessId, destination: business.ownerId, channel: "PUSH", kind: "CONFIRMED_REQUEST", body: "A new request is available in your dashboard.", key: "confirmed-push:" + request.id }, now);
+                if(request.quoteId){await confirmQuote(tx,request.quoteId,request.id,now);if(request.contact.email)await enqueue(tx,{businessId,destination:request.contact.email,channel:"EMAIL",kind:"QUOTE_BOOKING_CONFIRMED",body:this.confirmationToken(request.id,request.confirmationKeyVersion??"v1"),key:"quote-customer-confirmed:"+request.id},now);}
                 await audit(tx, businessId, "REQUEST_CONFIRMED", "PAYMENT", now, request.id);
             }
             await tx.put("requests", request);

@@ -30,7 +30,8 @@ export function validateConfiguration(env: Readonly<Record<string, string | unde
         throw new Error("Provider operations require explicit release verification");
     if (env.JOBFRAY_CHECKOUT_ENABLED === "1" && (env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED !== "1" || env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED !== "1"))
         throw new Error("Checkout requires separately verified providers");
-    if(env.JOBFRAY_CHECKOUT_ENABLED==="1"&&((env.JOBFRAY_CUSTOMER_ID_KEY?.length??0)<32||env.JOBFRAY_CUSTOMER_ID_KEY?.trim()!==env.JOBFRAY_CUSTOMER_ID_KEY||!env.TURNSTILE_SITE_KEY||!env.TURNSTILE_SECRET_KEY||/^[123]x0{8}/.test(env.TURNSTILE_SECRET_KEY)))throw new Error("Checkout requires customer identification and production Turnstile configuration");
+    if(env.JOBFRAY_FREE_QUOTES_ENABLED==="1"&&(env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED!=="1"||env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED!=="1"))throw new Error("Free quotes require verified provider operations");
+    if((env.JOBFRAY_CHECKOUT_ENABLED==="1"||env.JOBFRAY_FREE_QUOTES_ENABLED==="1")&&((env.JOBFRAY_CUSTOMER_ID_KEY?.length??0)<32||env.JOBFRAY_CUSTOMER_ID_KEY?.trim()!==env.JOBFRAY_CUSTOMER_ID_KEY||!env.TURNSTILE_SITE_KEY||!env.TURNSTILE_SECRET_KEY||/^[123]x0{8}/.test(env.TURNSTILE_SECRET_KEY)))throw new Error("Checkout requires customer identification and production Turnstile configuration");
     if (env.JOBFRAY_DATABASE_ENABLED === "1") {
         if (env.JOBFRAY_SANDBOX === "1")
             throw new Error("Sandbox and database production configuration cannot be combined");
