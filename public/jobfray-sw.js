@@ -13,7 +13,7 @@ self.addEventListener("notificationclick",event=>{event.notification.close();eve
 self.addEventListener("fetch",event=>{
  if(event.request.method!=="GET"||event.request.mode!=="navigate")return;
  event.respondWith(fetch(event.request,{cache:"no-store"}).catch(()=>new Response(
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JobFray is offline</title></head><body><main><h1>You are offline</h1><p>Reconnect to view current availability and your dashboard. Requests, bookings and payments cannot be submitted offline.</p><p><a href="/dashboard">Try your dashboard again</a></p></main></body></html>',
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#36454F"><title>JobFray is offline</title></head><body><main><h1>You are offline</h1><p>Reconnect to view current availability and your dashboard. Requests, bookings and payments cannot be submitted offline.</p><p><a href="/dashboard">Try your dashboard again</a></p></main></body></html>',
   {status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow","Content-Security-Policy":"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'","Referrer-Policy":"no-referrer"}}
  )));
 });

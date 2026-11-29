@@ -113,7 +113,7 @@ after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
   writeFileSync(join(output,"postgres-results.json"),JSON.stringify({postgres:17,migrations:15,tests:Number(/# tests (\d+)/.exec(result.stdout)?.[1]),restrictedRole:true,loopbackOnly:true,nonceVerified:true,clusterIdentityVerified:true,cleanup:"pending"},null,2));
 } finally {
   const ownership=JSON.parse(readFileSync(join(root,"ownership.json"),"utf8"));assert.equal(ownership.nonce,nonce);assert.equal(realpathSync(root),realpathSync(ownership.root));
-  if(existsSync(join(data,"postmaster.pid"))){try{execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-m","fast","-w","-t","45","stop"],{env:clean,stdio:"ignore",timeout:50000});}catch(error){if(existsSync(join(data,"postmaster.pid")))throw error;}}
+  if(existsSync(join(data,"postmaster.pid"))){try{execFileSync(join(bin,"pg_ctl.exe"),["-D",data,"-m","fast","-w","-t","120","stop"],{env:clean,stdio:"ignore",timeout:130000});}catch(error){if(existsSync(join(data,"postmaster.pid")))throw error;}}
 
   if(existsSync(generated))rmSync(generated);
   const marker=JSON.parse(readFileSync(join(root,"ownership.json"),"utf8"));assert.equal(marker.nonce,nonce);assert.equal(realpathSync(root),realpathSync(marker.root));assert.ok(root.startsWith(join(tmpdir(),"jf-worker-onboarding-disposable-")));

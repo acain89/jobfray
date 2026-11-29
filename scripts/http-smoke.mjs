@@ -145,9 +145,11 @@ try {
   ).text();
   assert.ok(search.includes("&lt;script&gt;"));
   assert.ok(!search.includes("<script>alert(1)</script>"));
-  assert.ok(search.includes('value="MOBILE"'));
-  assert.ok(search.includes('value="STOREFRONT"'));
-  assert.ok(search.includes("How would you like to receive it?"));
+  assert.ok(!search.includes('value="MOBILE"'));
+  assert.ok(!search.includes('value="STOREFRONT"'));
+  assert.ok(!search.includes("Filter results"));
+  assert.ok(!search.includes("Use my location"));
+  assert.ok(search.includes('name="q"')&&search.includes('name="zip"'));
   assert.ok(!/<select[^>]*name="mode"/.test(search),"retired commerce mode selector stays removed");
   for(const retired of ["RENTAL","QUOTE","RESERVATION"])assert.ok(!search.includes('value="'+retired+'"'),"retired option absent: "+retired);
   const how = await (await fetch(origin + "/how-it-works")).text(),disclosures=how.replace(/<[^>]+>/g,"");

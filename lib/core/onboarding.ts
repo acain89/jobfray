@@ -1,3 +1,4 @@
+import {resolveOnboardingLocation} from "./onboarding-location";
 import { availableSlug, normalizeSlug } from "../domain/website";
 import { confirmDeclarations, declarationChoice } from "../domain/declarations";
 import type { Repository } from "./repository";
@@ -50,7 +51,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
  const schedule=setupHours(d),capacity=whole(Number(d.schedule.capacity),1,10000);
  if(!Object.values(schedule.weekly).some(w=>w.length))throw new AppError("Choose working hours for at least one day");
  if(initial.business&&initial.progress.businessId!==initial.business.id)throw new AppError("This business already has a dashboard. Manage its services there.",409);
- const point=await geocoder.address(data.address),discoveryPoint=await geocoder.zip(data.zip);
+ const validated=await resolveOnboardingLocation(d,initial.progress,geocoder,now),point=validated.operatingPoint,discoveryPoint=validated.zipPoint;
  const locks=["account:"+initial.accountId,"business-slug:"+data.slug,"owner-session:"+token?.slice(0,8),...(initial.business?["tenant:"+initial.business.id]:[])];
  return repo.transaction(locks,async tx=>{
   const {account}=await session(tx,token,now),current=account.onboarding??emptyOnboarding();
@@ -70,8 +71,8 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
   business=(await tx.get("businesses",business.id))!;if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
   business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);
   if(!business.draft.headline||!business.draft.description){await autosave(within,token,business.id,business.revision,{...business.draft,headline:business.draft.headline||business.name,description:business.draft.description||business.description},now);business=(await tx.get("businesses",business.id))!;}
-  const next:OnboardingRecord={...current,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};
- });
+  const next:OnboardingRecord={...current,locationValidation:validated,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};
+ }).catch(error=>{if(error instanceof AppError&&/^(Public coverage|Confirm a public service-area|Mobile service)/.test(error.message))throw new AppError("Step 3: "+error.message,error.status);throw error;});
 }
 export async function finishOnboarding(repo:Repository,token:string|undefined,now:Date) {
  const identity=await repo.transaction([],async tx=>(await session(tx,token,now)).account.id);

@@ -28,6 +28,20 @@ test("worker acquisition puts concise pricing first and exposes one registration
   assert.ok(html.indexOf('id="website-pricing-heading"') < html.indexOf('class="worker-introduction"'));
   assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match=>match[1]),["/register"]);
   assert.doesNotMatch(html,/Where are you starting|entry-card|jobfray-builder/);
+  assert.match(html,/Websites are free\. Seriously\./);
+  for(const text of ["No setup fees.","No paid upgrades.","Got a skill, a trade, a craft, or a side hustle?","Turn it into something more."])assert.ok(html.includes(text));
+  assert.doesNotMatch(html,/Simple, transparent pricing\./);
+});
+test("landing expresses its two purposes as separate blocks",()=>{
+ const html=renderToStaticMarkup(createElement(HomePage));
+ assert.match(html,/<div class="purpose-statements"><p>Free websites for independent workers\.<\/p><p>A simpler way for customers to find them\.<\/p><\/div>/);
+});
+test("application chrome is charcoal while the primary background stays soft white",()=>{
+ const manifest=JSON.parse(readFileSync("app/manifest.webmanifest","utf8"));
+ assert.equal(manifest.theme_color,"#36454F");assert.equal(manifest.background_color,"#FAF9F6");
+ assert.match(readFileSync("app/layout.tsx","utf8"),/themeColor: "#36454F"/);
+ assert.match(readFileSync("next.config.ts","utf8"),/source:"\/manifest.webmanifest".*no-cache/);
+ assert.match(readFileSync("public/jobfray-sw.js","utf8"),/name="theme-color" content="#36454F"/);
 });
 for (const entry of businessEntries) test(`${entry.title} retains historical registration context compatibility`, () => {
   assert.equal(registrationHref(entry.context), `/register?entry=${entry.context}`);
@@ -67,10 +81,10 @@ test("public header is only home, sign in and existing canonical installation co
 
 test("Discover label polish preserves query names, options and existing payment disclosures", () => {
   const source=readFileSync("app/find/page.tsx","utf8");
-  for(const label of ["What service do you need?","ZIP code or location","How would you like to receive it?","Find Local Workers"]) assert.ok(source.includes(label));
+  for(const label of ["What service do you need?","ZIP code","Find Local Workers"]) assert.ok(source.includes(label));
   for(const placeholder of ["Haircuts, lawn care, home cleaning...","Enter ZIP code"]) assert.ok(source.includes(`placeholder="${placeholder}"`));
-  for(const name of ["q","zip","fulfillment"]) assert.ok(source.includes(`name="${name}"`));
-  for(const value of ["MOBILE","STOREFRONT"]) assert.ok(source.includes(`"${value}"`));
+  for(const name of ["q","zip"]) assert.ok(source.includes(`name="${name}"`));
+  assert.doesNotMatch(source,/<LocateButton|Filter results|details className="discovery-filters"/);
   assert.doesNotMatch(source,/All modes|<option value="RENTAL"|<option value="RESERVATION"/);
   assert.match(source,/<PaymentDisclosures/);
 });

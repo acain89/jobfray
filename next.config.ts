@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
     poweredByHeader: false,
     async headers() {
         return [
+            {source:"/manifest.webmanifest",headers:[{key:"Cache-Control",value:"no-cache, max-age=0, must-revalidate"}]},
             {
                 source: "/jobfray-sw.js",
                 headers: [

@@ -7,7 +7,7 @@ export interface Point {
 }
 export interface Geocoder {
     zip(zip: string): Promise<Point>;
-    address(address: string): Promise<Point>;
+    address(address: string, context?: {city:string;zip:string}): Promise<Point>;
 }
 export class MockGeocoder implements Geocoder {
     constructor(private fixtures: Readonly<Record<string, Point>> = { "100 Test Lane, Austin, TX 78701": { latitude: 30.271, longitude: -97.743 }, "200 Customer Lane, Austin, TX 78701": { latitude: 30.272, longitude: -97.742 }, "78701": { latitude: 30.271, longitude: -97.743 }, "60601": { latitude: 41.886, longitude: -87.622 }, "10001": { latitude: 40.75, longitude: -73.997 }, "94103": { latitude: 37.773, longitude: -122.411 } }) { }

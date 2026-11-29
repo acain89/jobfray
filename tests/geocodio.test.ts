@@ -77,9 +77,13 @@ test("invalid inputs are rejected without transport", async () => {
     for (const key of ["", "PLACEHOLDER", "key\nvalue"]) assert.throws(() => new GeocodioAdapter(key));
 });
 
-test("empty and multiple results fail closed, including multiple high-quality candidates", async () => {
-    for (const value of [{ results: [] }, { results: [result(), result()] }, { results: null }, {}])
-        await assert.rejects(adapterFor(value).zip("78701"), /ambiguous/);
+test("postal aliases select the provider's ordered exact district while empty and malformed responses fail",async()=>{
+ const first=result(),second=result();second.location={lat:first.location.lat+0.01,lng:first.location.lng};
+ assert.deepEqual(await adapterFor({results:[first,second]}).zip("78701"),point);
+ await assert.rejects(adapterFor({results:[]}).zip("78701"),/could not be found/);
+ for(const value of [{results:null},{}])await assert.rejects(adapterFor(value).zip("78701"),/invalid provider response/);
+ const conflicting=result();conflicting.address_components.state_province="CA";
+ await assert.rejects(adapterFor({results:[first,conflicting]}).zip("78701"),/conflicting regions/);
 });
 
 test("provider-rejected locations have actionable sanitized validation errors without hiding outages", async () => {
@@ -122,7 +126,9 @@ test("street centroids and nearest matches cannot authorize a service address", 
     for (const change of [{ accuracy: 0.89 }, { address_components: { ...exactPoint.address_components, number: "" } },
         { address_components: { ...exactPoint.address_components, country: "CA" } }])
         await assert.rejects(adapterFor({ results: [{ ...exactPoint, ...change }] }).address(address));
-    await assert.rejects(adapterFor({ results: [exactPoint, exactPoint] }).address(address), /ambiguous/);
+    assert.deepEqual(await adapterFor({results:[exactPoint,exactPoint]}).address(address),point);
+    const sameAddress={...exactPoint,location:{lat:point.latitude+0.0001,lng:point.longitude}};assert.deepEqual(await adapterFor({results:[exactPoint,sameAddress]}).address(address),point);
+    const other={...exactPoint,address_components:{...exactPoint.address_components,number:"200"},location:{lat:point.latitude+0.01,lng:point.longitude}};await assert.rejects(adapterFor({results:[exactPoint,other]}).address(address),/More than one/);
     const interpolated = result("address"); interpolated.accuracy_type = "range_interpolation"; interpolated.accuracy = 0.9;
     assert.deepEqual(await adapterFor({ results: [interpolated] }).address(address), point);
 });
@@ -134,8 +140,8 @@ test("failures do not leak credentials, input addresses or provider response bod
             !error.message.includes(address) && !error.message.includes("synthetic-private-key"));
     }
     const bad: Transport = async () => { throw new Error(address + " synthetic-private-key"); };
-    await assert.rejects(new GeocodioAdapter("synthetic-private-key", bad).address(address), /Provider transport failed/);
-    await assert.rejects(new GeocodioAdapter("synthetic", async () => new Response("not JSON")).zip("78701"), /Invalid provider response/);
+    await assert.rejects(new GeocodioAdapter("synthetic-private-key", bad).address(address), /temporarily unavailable/);
+    await assert.rejects(new GeocodioAdapter("synthetic", async () => new Response("not JSON")).zip("78701"), /invalid provider response/i);
     // Exercise the default transport gate without enabling or contacting a provider.
     const old = process.env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED;
     try {
@@ -190,4 +196,11 @@ test("production configuration requires Geocodio and cannot fall back to legacy 
     assert.ok(!("mapbox" in providerConfiguration(env)));
     assert.throws(() => providerConfiguration({ ...env, GEOCODIO_API_KEY: "", MAPBOX_ACCESS_TOKEN: "legacy", MAPBOX_PERMANENT_GEOCODING: "1" }), /GEOCODIO_API_KEY/);
     for (const key of ["PLACEHOLDER", "secret\nvalue"]) assert.throws(() => providerConfiguration({ ...env, GEOCODIO_API_KEY: key }), /GEOCODIO_API_KEY/);
+});
+
+test("street-only onboarding requests include city and ZIP without exposing contacts",async()=>{
+ let requested="";const adapter=new GeocodioAdapter("synthetic",async raw=>{requested=new URL(raw).searchParams.get("q")!;return json({results:[result("address")]});});
+ await adapter.address("100 Synthetic Lane",{city:"Austin",zip:"78701"});assert.equal(requested,"100 Synthetic Lane, Austin, 78701");
+ await adapter.address(address,{city:"Austin",zip:"78701"});assert.equal(requested,address);
+ await assert.rejects(adapter.address("100 Synthetic Lane",{city:"Liberty",zip:"77575"}),/does not match/);
 });

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     description: "Find independent local workers or create your free service business website. Free for workers. Free to search. Just $3 to book.",
     robots: { index: false, follow: false },
 };
-export const viewport: Viewport = { themeColor: "#ACE1AF" };
+export const viewport: Viewport = { themeColor: "#36454F" };
 export default async function RootLayout({ children }: {
     children: ReactNode;
 }) {

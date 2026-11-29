@@ -1,3 +1,4 @@
+import {validateOnboardingLocation,locationRateOperation} from "@/lib/core/onboarding-location";
 import { customerResult } from "@/lib/core/customer-snapshot";
 import { manageReceipt, receiptAccess, revokeReceiptVersion } from "@/lib/core/receipt-capability";
 import { confirmPublicGeography } from "@/lib/core/geography-management";
@@ -107,7 +108,7 @@ export async function POST(request: Request) {
         const now = new Date(), token = cookieValue(request, COOKIE);
         const principal = app.sandbox ? "local-sandbox" : trustedPrincipal(request);
         if (!app.sandbox)
-            await rateLimit(app.repo, "edge:" + principal + ":" + op, 60, now, 1);
+            await rateLimit(app.repo, "edge:" + principal + ":" + locationRateOperation(op), 60, now, 1);
         if (op === "push-subscribe")
             return response(await subscribePush(app.repo, token, string(v.businessId, 80), v.subscription, now));
         if (op === "push-unsubscribe")
@@ -142,11 +143,12 @@ export async function POST(request: Request) {
         if (op === "onboarding-upgrade") return response(await upgradeOnboarding(app.repo,token,whole(v.revision,0,2147483647),now));
         if (op === "save-worker-details") { const {businessId,...details}=v; return response(await saveWorkerDetails(app.repo,token,string(businessId,80),details,now)); }
         if (op === "onboarding-save") return response(await saveOnboarding(app.repo, token, data, now));
+        if (op === "onboarding-location") return response(await validateOnboardingLocation(app.repo,token,whole(v.revision,0,2147483647),app.geocoder,now));
         if (op === "onboarding-prepare") return response(await prepareOnboarding(app.repo, token, whole(v.revision, 0, 2147483647), app.geocoder, now));
         if (op === "onboarding-complete") return response(await finishOnboarding(app.repo, token, now));
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));
-            const point = await app.geocoder.address(string(v.address, 250));
+            const point = await app.geocoder.address(string(v.address, 250),{city:string(v.city,100),zip:string(v.zip,5)});
             const discoveryPoint = await app.geocoder.zip(string(v.zip, 5));
             return response(await saveProfile(app.repo, token, { ...v, ...point }, now, discoveryPoint));
         }

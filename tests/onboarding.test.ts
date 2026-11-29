@@ -2,7 +2,7 @@ import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryRepository } from "../lib/core/repository";
-import { register, consumeAccountToken, login } from "../lib/core/security";
+import { register, consumeAccountToken, login, rateLimit } from "../lib/core/security";
 import { readOnboarding, upgradeOnboarding, saveOnboarding, prepareOnboarding, finishOnboarding, slugAvailability } from "../lib/core/onboarding";
 import { emptyOnboarding, onboardingDraft, onboardingRecord, setupConfiguration, setupHours, serveOptions, legacyEmptyOnboarding, chooseServicePricing } from "../lib/domain/onboarding";
 import type { OnboardingDraft } from "../lib/domain/onboarding";
@@ -11,6 +11,8 @@ import type { BusinessMode } from "../lib/core/model";
 import { MockGeocoder } from "../lib/core/providers";
 import { autosave, publish, workspace, saveWorkerDetails, publishedSite } from "../lib/core/business";
 import { storedDocument } from "../lib/core/documents";
+import {validateOnboardingLocation,locationRateOperation} from "../lib/core/onboarding-location";
+import {LocationError} from "../lib/domain/location";
 
 const now = new Date("2026-11-27T12:00:00Z"), password = "Synthetic onboarding password 42!";
 async function owner(repo = new MemoryRepository(), email = "setup@example.test", entry: "start" | "online" | "grow" = "start") {
@@ -28,6 +30,43 @@ function details(mode: BusinessMode = "SERVICE", slug = "setup-business"): Onboa
   d.schedule.storefrontHours={weekly:{"1":[{start:540,end:1020}]},exceptions:{},blocked:[]};
   return d;
 }
+test("location is validated on its step and reused for unrelated availability edits",async()=>{
+ const f=await owner(),d=details(),mock=new MockGeocoder();d.step=2;let addresses=0,zips=0;
+ const geocoder={address:async(address:string,context?:{city:string;zip:string})=>{addresses++;assert.deepEqual(context,{city:"Austin",zip:"78701"});return mock.address(address);},zip:async(zip:string)=>{zips++;return mock.zip(zip);}};
+ const saved=await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now),validated=await validateOnboardingLocation(f.repo,f.token,saved.revision,geocoder,now);
+ assert.equal(validated.draft.step,3);assert.ok(validated.locationValidation);assert.equal(addresses,1);assert.equal(zips,1);
+ const next=await saveOnboarding(f.repo,f.token,{revision:validated.revision,draft:{...validated.draft,step:4}},now);
+ const first=await prepareOnboarding(f.repo,f.token,next.revision,geocoder,now);
+ const edit=await saveOnboarding(f.repo,f.token,{revision:first.progress.revision,draft:{...first.progress.draft,step:4,schedule:{...first.progress.draft.schedule,capacity:"2"}}},now);
+ await prepareOnboarding(f.repo,f.token,edit.revision,geocoder,now);assert.equal(addresses,1);assert.equal(zips,1);
+ const current=await readOnboarding(f.repo,f.token,now);assert.equal(current.progress.locationValidation?.fingerprint,validated.locationValidation?.fingerprint);
+});
+test("failed location validation preserves the saved draft and identifies Step 3",async()=>{
+ const f=await owner(),d=details();d.step=4;const saved=await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);
+ const geocoder={address:async()=>{throw new LocationError("LOCATION_AMBIGUOUS","More than one service address matched.");},zip:async()=>{throw Error("must not reach ZIP after an address failure");}};
+ await assert.rejects(prepareOnboarding(f.repo,f.token,saved.revision,geocoder,now),/Step 3: More than one/);
+ const resumed=await readOnboarding(f.repo,f.token,now);assert.deepEqual(resumed.progress.draft,d);assert.equal(resumed.progress.revision,saved.revision);assert.equal(resumed.business,null);
+ await assert.rejects(saveOnboarding(f.repo,f.token,{revision:saved.revision,draft:d,locationValidation:{}},now));
+});
+test("changed location inputs invalidate only that owner's saved location facts",async()=>{
+ const f=await owner(),d=details();d.step=2;let calls=0;const mock=new MockGeocoder(),geocoder={address:async(address:string)=>{calls++;return mock.address(address);},zip:(zip:string)=>mock.zip(zip)};
+ await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);const first=await validateOnboardingLocation(f.repo,f.token,1,geocoder,now);
+ const changed=await saveOnboarding(f.repo,f.token,{revision:first.revision,draft:{...first.draft,profile:{...first.draft.profile,city:"Austin suburbs"},step:2}},now);
+ const second=await validateOnboardingLocation(f.repo,f.token,changed.revision,geocoder,now);assert.equal(calls,2);assert.notEqual(first.locationValidation?.fingerprint,second.locationValidation?.fingerprint);
+ const other=await owner(f.repo,"other-location@example.test");await saveOnboarding(f.repo,other.token,{revision:0,draft:d},now);await validateOnboardingLocation(f.repo,other.token,1,geocoder,now);assert.equal(calls,3);
+});
+test("historical prepared businesses need one contextual validation before reuse",async()=>{
+ const f=await prepared();await f.repo.transaction([],async tx=>{const a=(await tx.find("accounts",{email:f.email}))[0]!;delete a.onboarding!.locationValidation;await tx.put("accounts",a);});
+ const current=await readOnboarding(f.repo,f.token,now),saved=await saveOnboarding(f.repo,f.token,{revision:current.progress.revision,draft:{...current.progress.draft,step:4}},now);
+ let calls=0;const mock=new MockGeocoder(),geo={address:async(address:string)=>{calls++;return mock.address(address);},zip:(zip:string)=>mock.zip(zip)};
+ await prepareOnboarding(f.repo,f.token,saved.revision,geo,now);assert.equal(calls,1);
+});
+test("invalid provider coordinates cannot poison a resumable private draft",async()=>{
+ const f=await owner(),d=details();d.step=2;const saved=await saveOnboarding(f.repo,f.token,{revision:0,draft:d},now);
+ const geo={address:async()=>({latitude:NaN,longitude:0}),zip:async()=>({latitude:30,longitude:-97})};
+ await assert.rejects(validateOnboardingLocation(f.repo,f.token,saved.revision,geo,now),/Step 3:.*invalid coordinates/);
+ const resumed=await readOnboarding(f.repo,f.token,now);assert.deepEqual(resumed.progress.draft,d);assert.equal(resumed.progress.locationValidation,undefined);assert.equal(resumed.progress.revision,saved.revision);
+});
 async function prepared(mode: BusinessMode = "SERVICE") {
   const f = await owner();
   const saved = await saveOnboarding(f.repo, f.token, { revision: 0, draft: details(mode) }, now);
@@ -195,4 +234,11 @@ test("large multi-service autosaves do not inherit the browser keepalive body ce
  const {api}=await import("../components/core/api");const original=global.fetch;let last:boolean|undefined;
  global.fetch=async(input,init)=>{if(String(input).includes("op=session"))return Response.json({available:true,sandbox:true,csrf:"synthetic-csrf"});last=init?.keepalive;return Response.json({revision:1});};
  try{await api("onboarding-save",{draft:"synthetic"});assert.equal(last,true);await api("onboarding-save",{draft:"x".repeat(70000)});assert.equal(last,false);}finally{global.fetch=original;}
+});
+
+test("location verification and preparation share the existing abuse allowance",async()=>{
+ const repo=new MemoryRepository();for(let i=0;i<60;i++)await rateLimit(repo,"edge:synthetic:"+locationRateOperation(i%2?"onboarding-location":"onboarding-prepare"),60,now,1);
+ await assert.rejects(rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-location"),60,now,1));
+ await assert.rejects(rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-prepare"),60,now,1));
+ await rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-save"),60,now,1);
 });

@@ -677,3 +677,18 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .site-footer .footer-inner p,.site-footer .footer-inner nav a {color:#FAF9F6}
 
 .site-footer a:focus-visible {outline:3px solid var(--celadon);outline-offset:4px}
+
+/* Third live review: two purposes and one clear worker entry. */
+.purpose-statements {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-top:1.5rem}
+.purpose-statements p {margin:0;padding:1rem 1.25rem;border-radius:12px;font-size:clamp(1.05rem,2vw,1.3rem);font-weight:600;line-height:1.5;background:var(--celadon);color:var(--charcoal)}
+.purpose-statements p+p {background:var(--charcoal);color:var(--paper)}
+.creation-entry .starting-section {background:var(--charcoal);color:#FAF9F6;border-radius:16px;padding:clamp(1.5rem,4vw,2.5rem)}
+.creation-entry .starting-section p {color:#FAF9F6}
+.starting-section h2 {color:var(--celadon);font-size:1.15rem;letter-spacing:0}
+.starting-section .starting-question {font-size:clamp(1.7rem,4vw,2.5rem);font-weight:600;line-height:1.25;margin:.8rem 0}
+.starting-section .starting-promise {font-size:1.2rem;margin:.8rem 0}
+.starting-section a.button {background:var(--celadon);color:var(--charcoal);border-color:var(--celadon)}
+.starting-section a.button:hover {background:#bdeac0;color:var(--charcoal)}
+.starting-section a:focus-visible {outline:3px solid #FAF9F6;outline-offset:4px}
+.worker-pricing ul {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem}
+@media(max-width:600px){.purpose-statements,.worker-pricing ul {grid-template-columns:1fr}}
