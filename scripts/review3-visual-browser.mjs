@@ -33,6 +33,9 @@ try{
    }
    if(name==="worker"){
     assert.equal(await page.locator('a[href="/register"]').count(),1);
+    assert.equal(await page.locator(".personalized-address").evaluate(e=>getComputedStyle(e).color),"rgb(250, 249, 246)");
+    assert.equal(await page.locator(".personalized-address").evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(54, 69, 79)");
+    assert.deepEqual(await page.locator(".worker-introduction li").allTextContents(),["You don't need expensive software or a big advertising budget.","Create your own professional website in about 15 minutes.","Advertise your link wherever you already advertise.","Get your own personalized web address.","No registration or renewal fees."]);
     assert.equal(await page.locator(".worker-pricing h2").textContent(),"Websites are free. Seriously.");
     assert.deepEqual(await page.locator(".worker-pricing li").allTextContents(),["No setup fees.","No subscriptions.","No commissions.","No paid upgrades.","No card required."]);
     assert.equal(await page.locator(".starting-section").evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(54, 69, 79)");

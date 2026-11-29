@@ -53,12 +53,13 @@ export async function enqueue(tx: Transaction, mail: Omit<Outbox, "id" | "state"
         return;
     await tx.put("outbox", { ...mail, id: randomUUID(), state: "PENDING", attempts: 0, availableAt: now.toISOString(), leaseUntil: null });
 }
-export async function rateLimit(repo: Repository, key: string, limit: number, now: Date, minutes = 15) {
+export async function rateLimit(repo: Repository, key: string, limit: number, now: Date, minutes = 15, cost = 1) {
+    if(!Number.isSafeInteger(cost)||cost<1||cost>limit)throw new AppError("Invalid request budget");
     await repo.transaction(["rate:" + hash(key)], async (tx) => {
         const id = hash(key), stored = await tx.get("rates", id), row = stored && Date.parse(stored.expiresAt) > now.getTime() ? stored : { id, count: 0, expiresAt: new Date(now.getTime() + minutes * 60000).toISOString() };
-        if (row.count >= limit)
+        if (row.count + cost > limit)
             throw new AppError("Too many attempts. Please try later.", 429);
-        row.count++;
+        row.count += cost;
         await tx.put("rates", row);
     });
 }

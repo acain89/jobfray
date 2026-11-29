@@ -21,7 +21,8 @@ interface Slot {
     endAmbiguity: "EARLIER" | "LATER";
     label: string;
 }
-export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = false, today, lastDate, websiteHref }: {
+export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = false, today, lastDate, websiteHref,initialDate,initialStart,initialAmbiguity,initialFulfillment }: {
+    initialDate?:string;initialStart?:string;initialAmbiguity?:string;initialFulfillment?:"MOBILE"|"STOREFRONT";
     websiteHref: string;
     site: SiteData;
     offeringId: string;
@@ -33,7 +34,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
 }) {
     const [botToken,setBotToken]=useState(""),[botReset,setBotReset]=useState(0);
     const router = useRouter();
-    const offering = site.offerings.find(o => o.id === offeringId)!, [mode, setMode] = useState(initialMode), config = offering.configurations.find(c => c.mode === mode) ?? offering.configurations[0]!, [fulfillment, setFulfillment] = useState(config.fulfillments[0]!), [phone, setPhone] = useState(""), [photos, setPhotos] = useState<string[]>([]), [error, setError] = useState(""), [message, setMessage] = useState(""), [date, setDate] = useState(today), [slots, setSlots] = useState<Slot[]>([]), [slot, setSlot] = useState(""), [result, setResult] = useState<{
+    const offering = site.offerings.find(o => o.id === offeringId)!, [mode, setMode] = useState(initialMode), config = offering.configurations.find(c => c.mode === mode) ?? offering.configurations[0]!, [fulfillment, setFulfillment] = useState(initialFulfillment&&config.fulfillments.includes(initialFulfillment)?initialFulfillment:config.fulfillments[0]!), [phone, setPhone] = useState(""), [photos, setPhotos] = useState<string[]>([]), [error, setError] = useState(""), [message, setMessage] = useState(""), [date, setDate] = useState(initialDate??today), [slots, setSlots] = useState<Slot[]>([]), [slot, setSlot] = useState(""), [result, setResult] = useState<{
         snapshot: Awaited<ReturnType<import("@/lib/core/booking").BookingService["preview"]>>;
     } | null>(null), [busy, setBusy] = useState(false), [key] = useState(() => crypto.randomUUID());
     const [phoneModal, setPhoneModal] = useState(false), [capability, setCapability] = useState("");
@@ -97,7 +98,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                     if (!r.ok)
                         throw new Error(v.error);
                     setSlots(v.slots);
-                    setSlot("");
+                    const index=(v.slots as Slot[]).findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity);setSlot(index<0?"":String(index));
                     setMessage(v.slots.length ? "Choose an available appointment." : "No available appointments on this date.");
                 })}>Find available times</button></div><label>Available appointment<select value={slot} onChange={e => setSlot(e.target.value)} required><option value="">Choose a time</option>{slots.map((v, i) => <option value={i} key={v.startLocal + v.ambiguity}>{v.label}</option>)}</select></label></>}
       </fieldset>}

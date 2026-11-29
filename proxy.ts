@@ -13,7 +13,7 @@ export function proxy(request:NextRequest) {
  // Raw APIs/webhooks are never redirected or reconstructed.
  if(path.startsWith("/api/")||path.startsWith("/_next/")||path.startsWith("/media/"))return NextResponse.next();
  const nonce=randomBytes(24).toString("base64"),policy=contentSecurityPolicy(nonce,process.env.NODE_ENV==="development");
- const next=()=>{const headers=new Headers(request.headers);headers.set("x-nonce",nonce);headers.set("Content-Security-Policy",policy);const response=NextResponse.next({request:{headers}});response.headers.set("Content-Security-Policy",policy);response.headers.set("Cache-Control","private, no-store");return response;};
+ const next=()=>{const headers=new Headers(request.headers);headers.set("x-nonce",nonce);headers.set("Content-Security-Policy",policy);const localSite=/^\/sites\/([^/]+)$/.exec(path);headers.set("x-jf-worker-site",hostSlug(host,base)||(localSandboxAllowed()&&localSite&&slugFormat(localSite[1]!))?"1":"0");const response=NextResponse.next({request:{headers}});response.headers.set("Content-Security-Policy",policy);response.headers.set("Cache-Control","private, no-store");return response;};
  const platform=new URL(process.env.JOBFRAY_PUBLIC_ORIGIN??"https://jobfray.com");
  const redirect=(url:URL)=>{const response=NextResponse.redirect(url,308);response.headers.set("Cache-Control","private, no-store");return response;};
  if(host==="www."+base){platform.pathname=path;platform.search=request.nextUrl.search;return redirect(platform);}

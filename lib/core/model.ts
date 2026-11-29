@@ -45,7 +45,11 @@ export interface WebsiteContent {
     }[];
     theme: Theme;
 }
+export interface LegacyScheduling {adoptedAt:string;services:{offeringId:string;resourceId:string|null;durationMinutes:number;bufferBefore:number;bufferAfter:number;noticeMinutes:number}[]}
 export interface Business {
+    schedulingLegacy?:LegacyScheduling;
+    maximumTravelMiles?:number;
+    schedulingResourceId?:string;
     storefrontHours?:Hours;
     publicGeography?:import("./public-geography").PublicGeography;
     workerOnboardingVersion?:2;
@@ -83,7 +87,10 @@ export interface Window {
     start: number;
     end: number;
 }
+export interface AppointmentDay {first:number;count:number;spacing:number}
+export interface AppointmentStarts {version:1;weekly:Record<string,AppointmentDay>;noticeMinutes:number}
 export interface Hours {
+    appointments?:AppointmentStarts;
     weekly: Record<string, Window[]>;
     exceptions: Record<string, Window[]>;
     blocked: {

@@ -16,16 +16,18 @@ export default async function RequestPage({ params, searchParams }: {
         offeringId: string;
     }>;
     searchParams: Promise<{
-        mode?: string;
+        mode?: string;date?:string;start?:string;ambiguity?:string;fulfillment?:string;
     }>;
 }) {
     if (!applicationEnabled())
         notFound();
-    const app = await runtime(), p = await params, site = await publishedSite(app.repo, p.slug), mode = (await searchParams).mode ?? "";
+    const app = await runtime(), p = await params, site = await publishedSite(app.repo, p.slug), criteria=await searchParams, mode = criteria.mode ?? "";
     if (!site || !site.offerings.some(o => o.id === p.offeringId && (!mode || o.configurations.some(c => c.mode === mode))))
         notFound();
     const offered=site.offerings.find(o=>o.id===p.offeringId)!,config=offered.configurations.find(c=>c.mode===(mode||"SERVICE"));
     if(config?.price.kind==="QUOTE_REQUIRED")return <QuoteRequestForm site={site} offeringId={p.offeringId} websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} sandbox={app.sandbox} enabled={app.sandbox||freeQuotesEnabled()}/>;
     const window = rollingWindow(new Date(), site.timeZone,config?.mode==="SERVICE"?14:30);
-    return <RequestForm websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} site={site} offeringId={p.offeringId} initialMode={mode} sandbox={app.sandbox} enabled={checkoutEnabled()} today={window.today} lastDate={window.lastDate}/>;
+    const date=typeof criteria.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(criteria.date)&&criteria.date>=window.today&&criteria.date<=window.lastDate&&Number.isFinite(Date.parse(criteria.date))&&new Date(criteria.date).toISOString().slice(0,10)===criteria.date?criteria.date:window.today;
+    const start=typeof criteria.start==="string"&&criteria.start.startsWith(date+"T")&&criteria.start.length===16?criteria.start:"";
+    return <RequestForm initialDate={date} initialStart={start} initialAmbiguity={criteria.ambiguity==="LATER"?"LATER":"EARLIER"} {...(criteria.fulfillment==="MOBILE"||criteria.fulfillment==="STOREFRONT"?{initialFulfillment:criteria.fulfillment}:{})} websiteHref={websiteUrl(site.slug,app.sandbox?siteOrigin:undefined)} site={site} offeringId={p.offeringId} initialMode={mode} sandbox={app.sandbox} enabled={checkoutEnabled()} today={window.today} lastDate={window.lastDate}/>;
 }

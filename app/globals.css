@@ -373,7 +373,7 @@ input[type="checkbox"] { width: 20px; min-height: 20px; height: 20px; flex-shrin
 .editor-panel { padding: 1.2rem; background: white; border: 1px solid var(--line); border-radius: .75rem; }
 .preview-panel { min-width: 0; border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; }
 .preview-label { background: #203b31; color: white; padding: .6rem 1rem; font-size: .8rem; }
-.preview-panel .business-site h1 { font-size: clamp(1.8rem, 3vw, 3.3rem); }
+
 .color-reel { display: flex; overflow-x: auto; gap: .4rem; padding: .25rem; }
 .color-reel button { flex: 0 0 40px; height: 44px; padding: 0; border: 1px solid #89958d; }
 .color-reel button[aria-pressed="true"] { outline: 3px solid #263c32; outline-offset: 1px; }
@@ -692,3 +692,38 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .starting-section a:focus-visible {outline:3px solid #FAF9F6;outline-offset:4px}
 .worker-pricing ul {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem}
 @media(max-width:600px){.purpose-statements,.worker-pricing ul {grid-template-columns:1fr}}
+
+/* Visual builder: the same website canvas above its live controls, on every screen. */
+.creation-entry .personalized-address {display:flex;align-items:center;gap:.75rem;padding:1.25rem;border-radius:12px;background:#36454F;color:#FAF9F6;font-size:clamp(1.1rem,3vw,1.5rem);font-weight:600}
+.personalized-address strong {color:#ACE1AF}.personalized-address svg {width:28px;flex-shrink:0}
+.duration-input,.compact-time {border:0;padding:0;min-width:0;margin:0}.duration-input legend,.compact-time legend {font-weight:600;margin-bottom:.4rem}
+.clock-controls {display:flex;align-items:center;gap:.35rem}.clock-controls select {min-width:0;flex:1;padding:.6rem .35rem}
+.day-selector {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.5rem}.day-selector .check {margin:0;padding:.5rem;border:1px solid #879196;border-radius:8px}
+.generated-times {display:flex;flex-wrap:wrap;gap:.5rem;list-style:none;padding:0}.generated-times li {padding:.4rem .7rem;background:#FAF9F6;border:1px solid #879196;border-radius:8px}
+.builder-layout {display:flex;flex-direction:column;gap:1rem}.builder-toolbar {width:100%}.builder-layout>.preview-panel {display:block!important;position:static;max-height:none;overflow:hidden;width:100%;border:2px solid #36454F;border-radius:12px}
+.preview-url {background:#36454F;color:#FAF9F6;padding:.65rem 1rem;font-weight:600;text-align:center;overflow-wrap:anywhere}
+.builder-layout .preview-scroll {height:55vh;min-height:300px;max-height:650px;overflow:auto;overscroll-behavior:contain;isolation:isolate}
+.builder-layout>.editor-panel {display:block!important;width:100%;padding:1rem;border:1px solid #879196;border-radius:12px;background:#FAF9F6}
+.builder-layout .editor-panel fieldset {min-width:0}.color-reel {display:flex;flex-wrap:wrap;gap:.45rem}.color-reel button {border:2px solid #879196;min-width:44px;min-height:44px}.color-reel button[aria-pressed="true"] {outline:3px solid #36454F;outline-offset:2px}
+.business-site {font-family:var(--site-font);background:var(--site-page);color:#20332a;min-width:0}.business-site :is(h1,h2,h3,p,strong,span,label,select,button,a,small,li,cite) {font-family:inherit}
+.business-site .business-mast {background:var(--site-component);color:#20332a;border-bottom:3px solid var(--site-trim)}.business-mast strong {font-size:clamp(1.6rem,4vw,2.5rem);font-weight:800;line-height:1.2}.business-mast p {margin:.6rem 0;max-width:65ch}
+.business-site .business-card {border-radius:var(--site-radius);background:var(--site-component)}.business-site :is(.site-button,.site-button:hover) {background:var(--site-trim);color:#fff;border:1px solid var(--site-trim);border-radius:var(--site-radius);font-family:var(--site-font)}
+.business-site button:focus-visible,.business-site a:focus-visible {outline:3px solid var(--site-trim);outline-offset:3px}
+.business-site .appointment-calendar select {background:var(--site-component);color:#20332a;border:1px solid #879196}.calendar-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.5rem;margin:1rem 0}
+.business-site .site-calendar-day {display:flex;flex-direction:column;align-items:center;gap:.3rem;background:var(--site-component);color:#20332a;border:1px solid #879196;border-radius:var(--site-radius);padding:.6rem .25rem;min-width:0}.site-calendar-day small {font-size:.65rem}.business-site .site-calendar-day[data-available="false"] {background:var(--site-page);color:#505b55}.business-site .site-calendar-day[aria-pressed="true"] {border:3px solid var(--site-trim)}
+.calendar-times {display:flex;gap:.5rem;flex-wrap:wrap}.business-site .business-section {min-width:0}.business-site .pills span {background:var(--site-component);color:#20332a;border:1px solid #879196}
+@media(max-width:600px){.calendar-days {grid-template-columns:repeat(3,minmax(0,1fr))}.builder-layout .preview-scroll {height:48vh}}
+
+.setup-workspace:has(.builder-layout) .setup-fields {padding:0;border:0;background:transparent}
+.builder-layout .editor-panel fieldset {border:0;padding:0;margin:.75rem 0}
+.builder-layout .color-reel {flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:5px 5px 10px;scrollbar-width:thin}
+.builder-layout .color-reel button {flex:0 0 44px}
+
+.business-site .business-hero {padding:clamp(1.25rem,4vw,3rem) 6%}
+.business-site :is(.notice,blockquote) {background:var(--site-component);border-radius:var(--site-radius)}
+
+.business-site {letter-spacing:var(--site-tracking);line-height:var(--site-leading)}
+.business-site :is(h1,h2,h3) {letter-spacing:var(--site-tracking);font-weight:var(--site-heading-weight)}
+.duration-input>.form-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:699px){.weekly-schedule .schedule-header {display:none}.weekly-schedule .schedule-day {grid-template-columns:minmax(0,1fr);gap:.6rem;padding:.8rem 0}.weekly-schedule .schedule-day .form-grid {grid-template-columns:minmax(0,1fr);gap:.8rem}.weekly-schedule .clock-controls select {min-height:44px}.dashboard .duration-input>.form-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+ .worker-website-main { width: 100%; min-height: 100dvh; }

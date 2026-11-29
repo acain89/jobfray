@@ -23,7 +23,7 @@ async function owner(repo = new MemoryRepository(), email = "setup@example.test"
   return { repo, token: auth.token, email };
 }
 function details(mode: BusinessMode = "SERVICE", slug = "setup-business"): OnboardingDraft {
-  const d = emptyOnboarding("start").draft; d.workerName="Synthetic worker";d.declarations={licensed:"NO",insured:"NOT_APPLICABLE"};
+  const d = emptyOnboarding("start").draft;delete d.schedule.hours;delete d.schedule.travelRadius; d.workerName="Synthetic worker";d.declarations={licensed:"NO",insured:"NOT_APPLICABLE"};
   d.profile = { name: "Synthetic workshop", slug, category: "Local work", description: "A synthetic business for isolated acceptance", email: "public@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", city: "Austin", zip: "78701", timeZone: "America/Chicago", addressPublic: false, directory: true };
   d.item = { ...d.item, mode, name: "First offering", description: "Synthetic offering description", amount: "12.34", priceKind: mode === "RENTAL" ? "HOURLY" : mode === "QUOTE" ? "VARIABLE" : "FIXED" };
   d.serving = mode === "RENTAL" ? ["DELIVERY", "PICKUP"] : ["VISIT", "TRAVEL"];
@@ -241,4 +241,88 @@ test("location verification and preparation share the existing abuse allowance",
  await assert.rejects(rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-location"),60,now,1));
  await assert.rejects(rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-prepare"),60,now,1));
  await rateLimit(repo,"edge:synthetic:"+locationRateOperation("onboarding-save"),60,now,1);
+});
+
+// New configurations opt in; historical fixture schedules above remain unchanged.
+async function generatedPrepared(repo=new MemoryRepository(),storefrontOnly=false){
+ const f=await owner(repo),d=details();if(storefrontOnly)d.serving=["VISIT"];d.schedule={...emptyOnboarding().draft.schedule,storefrontHours:{weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,[{start:480,end:1200}]])),exceptions:{},blocked:[]}};
+ let progress=await saveOnboarding(repo,f.token,{revision:0,draft:d},now);
+ progress=await validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now);
+ assert.equal(progress.draft.step,2);const area=(await readOnboarding(repo,f.token,now)).publicArea!;
+ await assert.rejects(validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now,true,"stale"),/public area changed/);
+ progress=await validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now,true,area.fingerprint);
+ const result=await prepareOnboarding(repo,f.token,progress.revision,new MockGeocoder(),now);return {...f,...result,area};
+}
+test("generated setup confirms safe geography once, zeroes new buffers, and persists a shared start schedule",async()=>{
+ const f=await generatedPrepared(),w=await workspace(f.repo,f.token,now),c=w.offerings[0]!.configurations[0]!;
+ assert.equal(c.mode,"SERVICE");if(c.mode!=="SERVICE")throw Error();assert.equal(c.bufferBefore,0);assert.equal(c.bufferAfter,0);assert.equal(c.durationMinutes,60);assert.equal(c.noticeMinutes,60);
+ assert.equal(w.resources[0]!.hours.appointments!.weekly[1]!.spacing,75);assert.equal(f.business.publicGeography!.anchor.latitude,30.271);assert.ok(f.business.publicGeography!.coverage[f.progress.offeringId!]!<10);
+ const before=JSON.stringify(f.business.publicGeography),old=await readOnboarding(f.repo,f.token,now);await saveOnboarding(f.repo,f.token,{revision:old.progress.revision,draft:{...old.progress.draft,profile:{...old.progress.draft.profile,address:"200 Customer Lane, Austin, TX 78701"},step:4}},now);
+ await assert.rejects(prepareOnboarding(f.repo,f.token,old.progress.revision+1,new MockGeocoder(),now),/Step 3: Review and confirm/);assert.equal(JSON.stringify((await workspace(f.repo,f.token,now)).business!.publicGeography),before);
+});
+test("generated schedule validates counts, spacing, same-day boundaries, and legacy multi-interval preservation",async()=>{
+ const {appointmentStarts,hours}=await import("../lib/core/validation"),base={version:1,weekly:{"1":{first:540,count:8,spacing:75}},noticeMinutes:60};
+ assert.equal(appointmentStarts(base).weekly[1]!.first,540);
+ for(const day of [{first:0,count:0,spacing:60},{first:0,count:97,spacing:1},{first:0,count:2,spacing:0},{first:NaN,count:2,spacing:60},{first:1439,count:2,spacing:1},{first:0,count:2,spacing:1.5}])assert.throws(()=>appointmentStarts({...base,weekly:{"1":day}}));
+ assert.equal(appointmentStarts({...base,weekly:{"0":{first:0,count:2,spacing:720}}}).weekly[0]!.spacing,720);
+ const legacy={weekly:{"1":[{start:0,end:720},{start:780,end:1440}]},exceptions:{},blocked:[]};assert.deepEqual(hours(legacy),legacy);assert.equal(hours(legacy).appointments,undefined);
+});
+test("new start eligibility enforces full duration, storefront hours, notice, blocked time, noon, midnight, and DST",async()=>{
+ const {checkSchedule,localInstant}=await import("../lib/core/time"),{eligibleSlots}=await import("../lib/core/availability"),d=details(),h=emptyOnboarding().draft.schedule.hours!,cfg=setupConfiguration(d);if(cfg.mode!=="SERVICE")throw Error();
+ const c={...cfg,bufferBefore:0,bufferAfter:0,noticeMinutes:0,durationMinutes:180},schedule={...h,weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,[{start:0,end:1440}]])),appointments:{version:1 as const,noticeMinutes:0,weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,{first:540,count:8,spacing:75}]))}},b={id:"b",timeZone:"America/Chicago",storefrontHours:{weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,[{start:540,end:720}]])),exceptions:{},blocked:[]}},r={id:"r",businessId:"b",name:"Capacity",capacity:2,hours:schedule};
+ const day="2026-11-28",allocations=[{id:"a",businessId:"b",requestId:"a",resourceId:"r",start:new Date(localInstant(day+"T09:00",b.timeZone)).toISOString(),end:new Date(localInstant(day+"T12:00",b.timeZone)).toISOString(),units:1,status:"CONFIRMED" as const,expiresAt:null},{id:"b",businessId:"b",requestId:"b",resourceId:"r",start:new Date(localInstant(day+"T10:15",b.timeZone)).toISOString(),end:new Date(localInstant(day+"T12:15",b.timeZone)).toISOString(),units:1,status:"CONFIRMED" as const,expiresAt:null}];
+ assert.ok(!eligibleSlots(b,"o",c,r,"MOBILE",day,now,allocations).some(s=>s.startLocal.endsWith("10:15")));
+ assert.deepEqual(eligibleSlots(b,"o",c,r,"STOREFRONT",day,now,[]).map(s=>s.startLocal),[day+"T09:00"]);
+ const s={businessId:"b",offeringId:"o",mode:"SERVICE" as const,fulfillment:"MOBILE" as const,quantity:1,partySize:1,startLocal:day+"T09:15",endLocal:day+"T12:15",ambiguity:"REJECT" as const,contact:{name:"",phone:"",address:"",notes:""},photos:[]};
+ assert.throws(()=>checkSchedule(s,c,schedule,b.timeZone,now),/generated/);
+ assert.throws(()=>checkSchedule({...s,startLocal:day+"T23:00",endLocal:"2026-11-29T02:00"},c,{...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:1380,count:1,spacing:60}}}},b.timeZone,now),/starting day/);
+ const noon={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:720,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T12:00",endLocal:day+"T15:00"},c,noon,b.timeZone,now));
+ const zero={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:0,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T00:00",endLocal:day+"T03:00"},c,zero,b.timeZone,now));
+ const spring=new Date("2027-03-13T00:00Z"),dst={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:150,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:dst},"MOBILE","2027-03-14",spring,[]).length,0);
+ const fall=new Date("2027-11-06T00:00Z"),repeat={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:90,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",{...c,durationMinutes:60},{...r,hours:repeat},"MOBILE","2027-11-07",fall,[]).length,1);
+ const blocked={...schedule,blocked:[{start:allocations[0]!.start,end:allocations[0]!.end}]};assert.ok(!eligibleSlots(b,"o",c,{...r,hours:blocked},"MOBILE",day,now,[]).some(s=>s.startLocal.endsWith("09:00")));
+ const notice={...schedule,appointments:{...schedule.appointments,noticeMinutes:43200}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:notice},"MOBILE",day,now,[]).length,0);
+});
+test("read-only preview calendar is owner scoped, uses real availability, and cannot publish or reserve capacity",async()=>{
+ const {siteCalendar}=await import("../lib/core/site-calendar"),f=await generatedPrepared(),id=f.progress.offeringId!;
+ await assert.rejects(siteCalendar(f.repo,undefined,f.business.id,id,"MOBILE",false,now),/unavailable/);
+ await assert.rejects(siteCalendar(f.repo,undefined,f.business.id,id,"MOBILE",true,now));
+ const calendar=await siteCalendar(f.repo,f.token,f.business.id,id,"MOBILE",true,now);assert.equal(calendar.days.length,14);assert.ok(calendar.days.some(d=>d.slots.length));
+ const snapshot=JSON.stringify(calendar);for(const secret of ["latitude","longitude","100 Test Lane","ownerId","contact"])assert.ok(!snapshot.includes(secret));
+ assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,0);assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{}))).length,0);
+ const w=await workspace(f.repo,f.token,now);await autosave(f.repo,f.token,f.business.id,w.business!.revision,w.business!.draft,now);await publish(f.repo,f.token,f.business.id,now);const publicCalendar=await siteCalendar(f.repo,undefined,f.business.id,id,"MOBILE",false,now);assert.deepEqual(publicCalendar.days,calendar.days);
+});
+
+test("fourteen-day calendar consumes the existing slot budget atomically",async()=>{
+ const repo=new MemoryRepository();for(let i=0;i<8;i++)await rateLimit(repo,"slots-edge:test",120,now,1,14);
+ for(let i=0;i<8;i++)await rateLimit(repo,"slots-edge:test",120,now,1);
+ await assert.rejects(rateLimit(repo,"slots-edge:test",120,now,1,14),/Too many/);await assert.rejects(rateLimit(repo,"slots-edge:test",120,now,1),/Too many/);
+});
+test("shared schedule dashboard edits and automatic coverage retain the confirmed anchor and service durations",async()=>{
+ const {saveSimplifiedSchedule}=await import("../lib/core/business"),{automaticPublicArea}=await import("../lib/core/geography-management"),f=await generatedPrepared(),before=await workspace(f.repo,f.token,now),resource=before.resources[0]!,c=before.offerings[0]!.configurations[0]!;
+ const edited={...resource.hours,appointments:{...resource.hours.appointments!,noticeMinutes:120}};
+ await saveSimplifiedSchedule(f.repo,f.token,f.business.id,resource.id,{capacity:2,hours:edited,storefrontHours:before.business!.storefrontHours},now);
+ const after=await workspace(f.repo,f.token,now);assert.equal(after.resources[0]!.hours.appointments!.noticeMinutes,120);assert.deepEqual(after.offerings[0]!.configurations[0],{...c,noticeMinutes:120});
+ const proposal=await automaticPublicArea(f.repo,f.token,f.business.id,now);await assert.rejects(automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:"invalid"}),/changed/);
+ await automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:proposal.fingerprint});const latest=(await workspace(f.repo,f.token,now)).business!;assert.deepEqual(latest.publicGeography!.anchor,f.business.publicGeography!.anchor);
+ await assert.rejects(automaticPublicArea(f.repo,undefined,f.business.id,now));
+});
+
+test("storefront-only businesses acquire no implicit travel limit when adding mobile fulfillment later",async()=>{
+ const {saveOffering}=await import("../lib/core/business"),{automaticPublicArea}=await import("../lib/core/geography-management"),f=await generatedPrepared(new MemoryRepository(),true),w=await workspace(f.repo,f.token,now),o=w.offerings[0]!,c=o.configurations[0]!;assert.equal(w.business!.maximumTravelMiles,undefined);if(c.mode!=="SERVICE")throw Error();
+ await saveOffering(f.repo,f.token,f.business.id,o.id,{name:o.name,description:o.description,photos:o.photos,active:true,resourceId:o.resourceId,configurations:[{...c,fulfillments:["STOREFRONT","MOBILE"],radiusMiles:12}]},now);
+ const changed=await workspace(f.repo,f.token,now);assert.equal(changed.business!.maximumTravelMiles,12);assert.deepEqual(changed.business!.publicGeography!.anchor,f.business.publicGeography!.anchor);assert.equal(changed.business!.publicGeography!.coverage[o.id],undefined);
+ const proposal=await automaticPublicArea(f.repo,f.token,f.business.id,now);await automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:proposal.fingerprint});assert.ok((await workspace(f.repo,f.token,now)).business!.publicGeography!.coverage[o.id]);
+ await assert.rejects(saveOffering(f.repo,f.token,f.business.id,null,{name:"Another service",description:"Professional work",photos:[],active:true,resourceId:o.resourceId,configurations:[{...c,fulfillments:["MOBILE"],radiusMiles:15}]},now),/confirmed business travel radius/);
+});
+
+test("draft and published websites share their safe public projection, including genuine reviews and optional content",async()=>{
+ const {previewSite}=await import("../lib/core/business"),f=await generatedPrepared();await assert.rejects(previewSite(f.repo,undefined,f.business.id,now));
+ const preview=await previewSite(f.repo,f.token,f.business.id,now);await publish(f.repo,f.token,f.business.id,now);const live=await publishedSite(f.repo,f.business.slug);assert.deepEqual(preview,live);
+ const {safeWebsiteContent}=await import("../lib/domain/website");const unsafe={...preview.content,description:"Call private@example.test",headline:"100 Test Lane",testimonials:[{name:"Client",text:"Call private@example.test",genuine:true}]};const projected=safeWebsiteContent(unsafe,"100 Test Lane");assert.equal(projected.description,"Discover our services.");assert.equal(projected.headline,"Welcome");assert.equal(projected.testimonials.length,0);
+});
+
+test("legacy capacity projection preserves reserved units and tenant boundaries without rewriting rows",async()=>{
+ const {projectSchedulingCapacity}=await import("../lib/core/appointment-capacity"),row={id:"allocation",businessId:"business",requestId:"request",resourceId:"legacy",start:"2026-11-24T09:00:00Z",end:"2026-11-24T12:00:00Z",units:2,status:"CONFIRMED" as const,expiresAt:null},b={id:"business",schedulingResourceId:"shared"};
+ const projected=projectSchedulingCapacity(b,"shared",[row,{...row,id:"foreign",businessId:"other"},{...row,id:"rental",requestId:"rental"}],new Set(["request"]));assert.equal(projected.length,1);assert.equal(projected[0]!.resourceId,"shared");assert.equal(projected[0]!.units,2);assert.equal(row.resourceId,"legacy");assert.equal(row.units,2);assert.equal(projectSchedulingCapacity({id:b.id},"shared",[row],new Set(["request"])).length,0);
 });

@@ -1,4 +1,7 @@
 "use client";
+import {GeneratedSchedule} from "./GeneratedSchedule";
+import {DurationInput} from "./ScheduleInputs";
+import {emptyOnboarding,type OnboardingDraft} from "@/lib/domain/onboarding";
 import { WeeklySchedule } from "./SetupFields";
 import { NumericInput } from "@/components/core/NumericInput";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
@@ -50,7 +53,7 @@ export function ProfileForm({ business, onSaved }: {
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const clock = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 const minute = (v: FormDataEntryValue | null) => { const [h, m] = String(v).split(":").map(Number); return h! * 60 + m!; };
-export function ResourceForm({ business, resource, onSaved }: {
+function LegacyResourceForm({ business, resource, onSaved }: {
     business: Business;
     resource: Resource | null;
     onSaved: () => void;
@@ -91,18 +94,19 @@ export function ResourceForm({ business, resource, onSaved }: {
     <p>Today through the next 29 local dates. Checkout holds last 15 minutes. Existing confirmed obligations remain intact when these settings change.</p><button className="button">Save availability and capacity</button>{error && <p role="alert" className="error-text">{error}</p>}
   </form>;
 }
-function ServiceFields({ config }: { config: ModeConfig | undefined }) {
+function ServiceFields({ config,business }: { config: ModeConfig | undefined;business:Business }) {
+    const [duration,setDuration]=useState(config?.mode==="SERVICE"?config.durationMinutes+(business.schedulingResourceId?config.bufferBefore+config.bufferAfter:0):60);
     const [mobile, setMobile] = useState(config?.fulfillments.includes("MOBILE") ?? false);
     const [kind, setKind] = useState(config ? ["FIXED", "ESTIMATED", "QUOTE_REQUIRED"].includes(config.price.kind) ? config.price.kind : "" : "FIXED");
     return <fieldset><legend>Service settings</legend><div className="check-row"><label className="check"><input name="SERVICE-MOBILE" type="checkbox" checked={mobile} onChange={e => setMobile(e.target.checked)}/>I am mobile.</label><label className="check"><input name="SERVICE-STOREFRONT" type="checkbox" defaultChecked={config?.fulfillments.includes("STOREFRONT") ?? true}/>I have a storefront.</label></div>
-    <div className="form-grid">{mobile ? <label>Service radius (miles)<NumericInput  name="SERVICE-radius" min="0.01" step="any" max={500} required defaultValue={config?.radiusMiles ?? 10}/></label> : <input type="hidden" name="SERVICE-radius" value="0"/>}
+    <div className="form-grid">{business.maximumTravelMiles!==undefined?<input type="hidden" name="SERVICE-radius" value={mobile?business.maximumTravelMiles:0}/>:mobile ? <label>{business.schedulingResourceId?"Maximum travel radius (miles)":"Service radius (miles)"}<NumericInput  name="SERVICE-radius" min="0.01" step="any" max={500} required defaultValue={config?.radiusMiles ?? 10}/></label> : <input type="hidden" name="SERVICE-radius" value="0"/>}
     <label>Pricing<select name="SERVICE-price" required value={kind} onChange={e => setKind(e.target.value)}>{kind === "" && <option value="">Choose a service pricing type</option>}<option value="FIXED">Fixed price</option><option value="ESTIMATED">Estimated price range</option><option value="QUOTE_REQUIRED">Custom quote required</option></select></label>
     {kind === "FIXED" && <label>Fixed service price (USD)<NumericInput name="SERVICE-cents"  min={0} step="0.01" required defaultValue={config && "cents" in config.price ? (config.price.cents / 100).toFixed(2) : "0.00"}/></label>}
     {kind === "ESTIMATED" && <><label>Estimated minimum (USD)<NumericInput name="SERVICE-minimum-price"  min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.minimumCents / 100).toFixed(2) : ""}/></label><label>Estimated maximum (USD)<NumericInput name="SERVICE-maximum-price"  min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.maximumCents / 100).toFixed(2) : ""}/></label><p>An estimate is not a guaranteed fixed price. Agree the final service price directly with your customer.</p></>}
-    <label>Estimated appointment duration (minutes)<NumericInput name="SERVICE-duration"  min={15} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.durationMinutes : 60}/></label>
+    <DurationInput label="Estimated service duration" value={duration} onChange={setDuration}/><input type="hidden" name="SERVICE-duration" value={duration}/>{business.schedulingResourceId?<><input type="hidden" name="SERVICE-before" value="0"/><input type="hidden" name="SERVICE-after" value="0"/><input type="hidden" name="SERVICE-notice" value={config?.mode==="SERVICE"?config.noticeMinutes:60}/></>:<>
     <label>Buffer before (minutes)<NumericInput name="SERVICE-before"  min={0} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.bufferBefore : 0}/></label>
     <label>Buffer after (minutes)<NumericInput name="SERVICE-after"  min={0} max={1440} required defaultValue={config?.mode === "SERVICE" ? config.bufferAfter : 0}/></label>
-    <label>Minimum notice (minutes)<NumericInput name="SERVICE-notice"  min={0} max={43200} required defaultValue={config?.mode === "SERVICE" ? config.noticeMinutes : 60}/></label></div>
+    <label>Minimum notice (minutes)<NumericInput name="SERVICE-notice"  min={0} max={43200} required defaultValue={config?.mode === "SERVICE" ? config.noticeMinutes : 60}/></label></>}</div>
     {kind === "" && <p>Historical pricing is retained until you explicitly choose a service pricing type. No price is converted automatically.</p>}
     {kind === "QUOTE_REQUIRED" && <p>Quote requests are free. Customers request a free structured quote before choosing an appointment. This option never starts a payment.</p>}
     </fieldset>;
@@ -131,7 +135,7 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
             }
         }}>
     <h2>{offering ? "Edit service" : "Add a service"}</h2><label>Name<input name="name" defaultValue={offering?.name} maxLength={120} required/></label><label>Description<textarea name="description" defaultValue={offering?.description} maxLength={2000} required/></label>
-    {retired ? <p>Historical offering. Its retired configurations and capacity pool are preserved; they cannot be changed or reactivated. Create a service for new work.</p> : <><label>Shared capacity pool<select name="resourceId" required defaultValue={offering?.resourceId ?? ""}><option value="">Choose availability and capacity</option>{resources.map(r => <option value={r.id} key={r.id}>{r.name} / {r.capacity} units</option>)}</select></label><ServiceFields config={offering?.configurations.find(c => c.mode === "SERVICE")}/></>}
+    {retired ? <p>Historical offering. Its retired configurations and capacity pool are preserved; they cannot be changed or reactivated. Create a service for new work.</p> : <>{business.schedulingResourceId?<input type="hidden" name="resourceId" value={business.schedulingResourceId}/>:<label>Shared capacity pool<select name="resourceId" required defaultValue={offering?.resourceId ?? ""}><option value="">Choose availability and capacity</option>{resources.map(r => <option value={r.id} key={r.id}>{r.name} / {r.capacity} units</option>)}</select></label>}<ServiceFields business={business} config={offering?.configurations.find(c => c.mode === "SERVICE")}/></>}
     <label>Offering photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={async (e) => {
             try {
                 const ids: string[] = [];
@@ -145,4 +149,16 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
         }}/></label><div className="photo-grid">{photos.map(id => <div key={id}><img src={"/media/" + id} alt="Offering preview" width={160} height={110}/><button type="button" onClick={() => setPhotos(a => a.filter(v => v !== id))}>Remove photo</button></div>)}</div>
     <label className="check"><input type="checkbox" name="active" defaultChecked={offering?.active ?? true} disabled={retired && !offering?.active}/>Active for new requests</label><button className="button">Save service</button>{error && <p className="error-text" role="alert">{error}</p>}
   </form>;
+}
+
+
+export function ResourceForm(props:{business:Business;resource:Resource|null;onSaved:()=>void;hasStorefront?:boolean;offerings?:Offering[]}){
+ const [adopting,setAdopting]=useState(false);
+ if(props.resource?.hours.appointments)return <GeneratedResourceForm {...props} resource={props.resource}/>;
+ if(adopting&&props.resource)return <GeneratedResourceForm {...props} resource={props.resource} adopting onCancel={()=>setAdopting(false)}/>;
+ return <div className="stack">{props.resource&&!props.business.schedulingResourceId&&<section className="notice"><h2>Keep your current schedule, or review appointment starts</h2><p>Your current settings and existing appointments stay unchanged until you explicitly confirm a replacement.</p><button type="button" onClick={()=>setAdopting(true)}>Review appointment start times</button></section>}<LegacyResourceForm {...props}/></div>;
+}
+function GeneratedResourceForm({business,resource,onSaved,hasStorefront,adopting=false,offerings=[],onCancel}:{business:Business;resource:Resource;onSaved:()=>void;hasStorefront?:boolean;adopting?:boolean;offerings?:Offering[];onCancel?:()=>void}){
+ const [draft,setDraft]=useState<OnboardingDraft>(()=>{const d=emptyOnboarding().draft,storefront=hasStorefront??!!business.storefrontHours,selected=Object.keys(resource.hours.weekly).filter(k=>resource.hours.weekly[k]?.length),weekly=Object.fromEntries((selected.length?selected:["1","2","3","4","5"]).map(k=>[k,{first:540,count:8,spacing:75}]));return {...d,profile:{...d.profile,timeZone:business.timeZone},serving:storefront?["VISIT"]:["TRAVEL"],schedule:{...d.schedule,capacity:String(resource.capacity),hours:adopting?{...resource.hours,weekly:Object.fromEntries(Object.keys(weekly).map(k=>[k,[{start:0,end:1440}]])),appointments:{version:1,noticeMinutes:60,weekly}}:resource.hours,...(business.storefrontHours?{storefrontHours:business.storefrontHours}:storefront?{storefrontHours:resource.hours}:{})}};}),[error,setError]=useState(""),[confirmed,setConfirmed]=useState(false);
+ return <form className="card stack" onSubmit={async e=>{e.preventDefault();try{await api(adopting?"adopt-simplified-schedule":"save-simplified-schedule",{businessId:business.id,resourceId:resource.id,schedule:{capacity:Number(draft.schedule.capacity),hours:draft.schedule.hours,...(adopting?{revision:business.revision,confirmed}:{}),...(draft.schedule.storefrontHours?{storefrontHours:draft.schedule.storefrontHours}:{})}});onSaved();}catch(e){setError((e as Error).message);}}}><h2>{adopting?"Review your proposed appointment schedule":"Appointment schedule"}</h2>{adopting&&<section><p>This replaces future appointment scheduling across your services. Total durations include your saved buffers. Existing appointments keep their original commitments.</p><ul>{offerings.filter(o=>o.active).flatMap(o=>o.configurations.flatMap(c=>c.mode==="SERVICE"?<li key={o.id}>{o.name}: {c.durationMinutes+c.bufferBefore+c.bufferAfter} minutes total.</li>:[]))}</ul></section>}<GeneratedSchedule draft={draft} onChange={next=>{setConfirmed(false);setDraft(next);}}/>{adopting&&<label className="check"><input type="checkbox" required checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I confirm these future scheduling settings and total service durations.</label>}<button className="button">{adopting?"Confirm new appointment schedule":"Save appointment schedule"}</button>{onCancel&&<button type="button" onClick={onCancel}>Keep existing schedule</button>}{error&&<p role="alert">{error}</p>}</form>;
 }

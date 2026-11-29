@@ -1,3 +1,6 @@
+import {automaticPublicArea} from "@/lib/core/geography-management";
+import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule} from "@/lib/core/business";
+import {siteCalendar} from "@/lib/core/site-calendar";
 import {validateOnboardingLocation,locationRateOperation} from "@/lib/core/onboarding-location";
 import { customerResult } from "@/lib/core/customer-snapshot";
 import { manageReceipt, receiptAccess, revokeReceiptVersion } from "@/lib/core/receipt-capability";
@@ -53,6 +56,13 @@ export async function GET(request: Request) {
         const app = await runtime();
         if (app.sandbox)
             requireSandbox(request);
+        if(op==="preview-site")return response(await previewSite(app.repo,token,string(new URL(request.url).searchParams.get("businessId"),80),new Date()));
+        if(op==="automatic-public-area"){const id=string(new URL(request.url).searchParams.get("businessId"),80);return response(await automaticPublicArea(app.repo,token,id,new Date()));}
+        if(op==="site-calendar"){
+            const now=new Date(),p=new URL(request.url).searchParams;
+            if(!app.sandbox)await rateLimit(app.repo,"slots-edge:"+trustedPrincipal(request),120,now,1,14);
+            return response(await siteCalendar(app.repo,token,string(p.get("businessId"),80),string(p.get("offeringId"),80),string(p.get("fulfillment"),20),p.get("preview")==="1",now));
+        }
         if (op === "slots") {
             if (!app.sandbox)
                 await rateLimit(app.repo, "slots-edge:" + trustedPrincipal(request), 120, new Date(), 1);
@@ -143,9 +153,12 @@ export async function POST(request: Request) {
         if (op === "onboarding-upgrade") return response(await upgradeOnboarding(app.repo,token,whole(v.revision,0,2147483647),now));
         if (op === "save-worker-details") { const {businessId,...details}=v; return response(await saveWorkerDetails(app.repo,token,string(businessId,80),details,now)); }
         if (op === "onboarding-save") return response(await saveOnboarding(app.repo, token, data, now));
-        if (op === "onboarding-location") return response(await validateOnboardingLocation(app.repo,token,whole(v.revision,0,2147483647),app.geocoder,now));
+        if (op === "onboarding-location") return response(await validateOnboardingLocation(app.repo,token,whole(v.revision,0,2147483647),app.geocoder,now,v.confirmed===true,typeof v.publicFingerprint==="string"?v.publicFingerprint:undefined));
         if (op === "onboarding-prepare") return response(await prepareOnboarding(app.repo, token, whole(v.revision, 0, 2147483647), app.geocoder, now));
         if (op === "onboarding-complete") return response(await finishOnboarding(app.repo, token, now));
+        if(op==="automatic-public-area"){if(v.confirmed!==true)throw new AppError("Confirm your public area");return response(await automaticPublicArea(app.repo,token,string(v.businessId,80),now,{revision:whole(v.revision,0,2147483647),fingerprint:string(v.fingerprint,64)}));}
+        if(op==="adopt-simplified-schedule")return response(await adoptSimplifiedSchedule(app.repo,token,string(v.businessId,80),v.schedule,now));
+        if(op==="save-simplified-schedule")return response(await saveSimplifiedSchedule(app.repo,token,string(v.businessId,80),string(v.resourceId,80),v.schedule,now));
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));
             const point = await app.geocoder.address(string(v.address, 250),{city:string(v.city,100),zip:string(v.zip,5)});

@@ -1,4 +1,5 @@
-import {resolveOnboardingLocation} from "./onboarding-location";
+import {randomUUID} from "node:crypto";
+import {locationFingerprint,onboardingPublicArea,resolveOnboardingLocation} from "./onboarding-location";
 import { availableSlug, normalizeSlug } from "../domain/website";
 import { confirmDeclarations, declarationChoice } from "../domain/declarations";
 import type { Repository } from "./repository";
@@ -10,7 +11,7 @@ import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours, prepa
 import type { OnboardingRecord } from "../domain/onboarding";
 import type { Geocoder } from "./providers";
 export async function readOnboarding(repo:Repository, token:string|undefined, now:Date) {
- return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;return {accountEmail:account.email,progress:account.onboarding??emptyOnboarding(),business,offerings:business?await businessOfferings(tx,business.id):[]};});
+ return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);const business=(await tx.find("businesses",{ownerId:account.id}))[0]??null;let publicArea:null|ReturnType<typeof onboardingPublicArea>=null;let publicAreaError="";if(account.onboarding?.locationValidation&&account.onboarding.locationValidation.fingerprint===locationFingerprint(account.onboarding.draft.profile))try{publicArea=onboardingPublicArea(account.onboarding.draft,account.onboarding.locationValidation);}catch(e){publicAreaError=(e as Error).message;}return {publicArea,publicAreaError,accountEmail:account.email,progress:account.onboarding??emptyOnboarding(),business,offerings:business?await businessOfferings(tx,business.id):[]};});
 }
 export async function saveOnboarding(repo:Repository,token:string|undefined,input:unknown,now:Date) {
  const v=record(input);keys(v,["revision","draft"]);const revision=whole(v.revision,0,2147483647),draft=onboardingDraft(v.draft);
@@ -23,7 +24,7 @@ export async function saveOnboarding(repo:Repository,token:string|undefined,inpu
   if(draft.step>=5&&!current.businessId)throw new AppError("Finish your business details before designing your website");
   if(current.businessId){const business=await tx.get("businesses",current.businessId);if(!business||business.ownerId!==account.id)throw new AppError("Business not found",404);}
   const declarationConfirmations=draft.flowVersion===2&&draft.step>=4?confirmDeclarations(declarationChoice(draft.declarations?.licensed),declarationChoice(draft.declarations?.insured),now,current.declarationConfirmations):current.declarationConfirmations;
-  const next:OnboardingRecord={...current,draft,revision:current.revision+1,...(declarationConfirmations?{declarationConfirmations}:{})};account.onboarding=next;await tx.put("accounts",account);return next;
+  const next:OnboardingRecord={...current,...(!current.draft.schedule.hours?.appointments&&draft.schedule.hours?.appointments?{legacyDraft:current.legacyDraft??structuredClone(current.draft)}:{}),draft,revision:current.revision+1,...(declarationConfirmations?{declarationConfirmations}:{})};account.onboarding=next;await tx.put("accounts",account);return next;
  });
 }
 export async function upgradeOnboarding(repo:Repository,token:string|undefined,revision:number,now:Date) {
@@ -52,13 +53,16 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
  if(!Object.values(schedule.weekly).some(w=>w.length))throw new AppError("Choose working hours for at least one day");
  if(initial.business&&initial.progress.businessId!==initial.business.id)throw new AppError("This business already has a dashboard. Manage its services there.",409);
  const validated=await resolveOnboardingLocation(d,initial.progress,geocoder,now),point=validated.operatingPoint,discoveryPoint=validated.zipPoint;
+ const projection=onboardingPublicArea(d,validated);if(d.schedule.travelRadius!==undefined&&initial.progress.locationConfirmation?.fingerprint!==projection.fingerprint)throw new AppError("Step 3: Review and confirm your public service area before continuing.");
  const locks=["account:"+initial.accountId,"business-slug:"+data.slug,"owner-session:"+token?.slice(0,8),...(initial.business?["tenant:"+initial.business.id]:[])];
  return repo.transaction(locks,async tx=>{
   const {account}=await session(tx,token,now),current=account.onboarding??emptyOnboarding();
   if(current.revision!==expectedRevision||current.completedAt)throw new AppError("Setup changed. Reload before continuing.",409);
   const existing=(await tx.find("businesses",{ownerId:account.id}))[0]??null;if(existing?.id!==initial.business?.id)throw new AppError("Your business changed. Reload before continuing.",409);
   const within:Repository={transaction:async(_locks,fn)=>fn(tx)};
+  if(d.schedule.travelRadius!==undefined&&existing?.publicGeography){const replacing={...existing};delete replacing.publicGeography;delete replacing.maximumTravelMiles;delete replacing.schedulingResourceId;await tx.put("businesses",replacing);}
   let business=await saveProfile(within,token,{...data,...point},now,discoveryPoint);
+
   if(current.offeringId)await tenantRecord(tx,"offerings",current.offeringId,business.id);
   for(const id of Object.values(current.serviceIds??{}))await tenantRecord(tx,"offerings",id,business.id);
   const oldResource=current.resourceId?await tenantRecord(tx,"resources",current.resourceId,business.id):null;
@@ -68,7 +72,10 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
    const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
   }
   for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
-  business=(await tx.get("businesses",business.id))!;if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
+  business=(await tx.get("businesses",business.id))!;
+  if(d.schedule.hours?.appointments)business.schedulingResourceId=resource.id;
+  if(d.schedule.travelRadius!==undefined){if(services.some(s=>s.serving.includes("TRAVEL")))business.maximumTravelMiles=Number(d.schedule.travelRadius);business.publicGeography={version:2,revision:randomUUID(),zip:projection.zip,label:projection.label,anchor:{...validated.zipPoint},confirmedAt:current.locationConfirmation!.confirmedAt,coverage:Object.fromEntries(Object.entries(projection.coverage).map(([key,r])=>[serviceIds[key]!,r]))};}
+  if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
   business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);
   if(!business.draft.headline||!business.draft.description){await autosave(within,token,business.id,business.revision,{...business.draft,headline:business.draft.headline||business.name,description:business.draft.description||business.description},now);business=(await tx.get("businesses",business.id))!;}
   const next:OnboardingRecord={...current,locationValidation:validated,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};

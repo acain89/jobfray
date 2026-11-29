@@ -1,16 +1,18 @@
+import {projectSchedulingCapacity} from "./appointment-capacity";
 import { AppError } from "./validation";
 import type { Allocation, Business, Offering, Resource } from "./model";
 import type { DirectoryQuery,DirectoryRow } from "./discovery-contract";
 import { eligibleSlots,type AvailabilityBudget } from "./availability";
 import { addDays,localParts,startOfDay } from "./time";
 /** Bounded 14-day evaluation of the same slot generator used by booking. No capacity is reserved. */
-export function nextAvailability(b:Business,offerings:Offering[],resources:Resource[],allocations:Allocation[],row:DirectoryRow,q:DirectoryQuery,budget:AvailabilityBudget={remaining:6000}):string|undefined{
+export function nextAvailability(b:Business,offerings:Offering[],resources:Resource[],allocations:Allocation[],row:DirectoryRow,q:DirectoryQuery,budget:AvailabilityBudget={remaining:6000},serviceIds:ReadonlySet<string>=new Set()):string|undefined{
  const now=q.now??new Date(),today=localParts(now.getTime(),b.timeZone).date;
  for(let day=0;day<14;day++){const date=addDays(today,day);
- for(const o of offerings){const match=row.offerings.find(m=>m.name===o.name);const c=o.configurations.find(c=>c.mode==="SERVICE"),r=resources.find(r=>r.id===o.resourceId&&r.businessId===b.id);if(!match||!c||!r)continue;
+ for(const o of offerings){const match=row.offerings.find(m=>m.name===o.name);const c=o.configurations.find(c=>c.mode==="SERVICE"),r=resources.find(r=>r.id===(b.schedulingResourceId??o.resourceId)&&r.businessId===b.id);if(!match||!c||!r)continue;
+ const availableCapacity=projectSchedulingCapacity(b,r.id,allocations,serviceIds);
  const dayStart=startOfDay(date,b.timeZone),dayEnd=startOfDay(addDays(date,1),b.timeZone);
- if(dayEnd<=now.getTime()+c.noticeMinutes*60000)continue;
- const busy=allocations.filter(a=>a.resourceId===r.id&&a.businessId===b.id&&a.status!=="RELEASED"&&(a.status==="CONFIRMED"||a.expiresAt&&Date.parse(a.expiresAt)>now.getTime())&&Date.parse(a.start)<=dayStart&&Date.parse(a.end)>=dayEnd).reduce((n,a)=>n+a.units,0);if(busy>=r.capacity)continue;
- try{if(eligibleSlots(b,o.id,c,r,match.fulfillments[0]!,date,now,allocations.filter(a=>a.resourceId===r.id&&a.businessId===b.id),undefined,true,budget).length)return day===0?"Available today":day===1?"Available tomorrow":"Next available: "+new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short",month:"short",day:"numeric"});}catch(error){if(!(error instanceof AppError)||error.status!==503)throw error;if(q.available)throw error;return undefined;}}}
+ if(dayEnd<=now.getTime()+(r.hours.appointments?.noticeMinutes??c.noticeMinutes)*60000)continue;
+ const busy=availableCapacity.filter(a=>a.resourceId===r.id&&a.businessId===b.id&&a.status!=="RELEASED"&&(a.status==="CONFIRMED"||a.expiresAt&&Date.parse(a.expiresAt)>now.getTime())&&Date.parse(a.start)<=dayStart&&Date.parse(a.end)>=dayEnd).reduce((n,a)=>n+a.units,0);if(busy>=r.capacity)continue;
+ try{if(eligibleSlots(b,o.id,c,r,match.fulfillments[0]!,date,now,availableCapacity,undefined,true,budget).length)return day===0?"Available today":day===1?"Available tomorrow":"Next available: "+new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short",month:"short",day:"numeric"});}catch(error){if(!(error instanceof AppError)||error.status!==503)throw error;if(q.available)throw error;return undefined;}}}
  return undefined;
 }

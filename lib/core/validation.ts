@@ -60,7 +60,7 @@ export function content(input: unknown): WebsiteContent {
 }
 export function hours(input: unknown): Hours {
     const v = record(input);
-    keys(v, ["weekly", "exceptions", "blocked"]);
+    keys(v, ["weekly", "exceptions", "blocked", "appointments"]);
     const parse = (input: unknown, dates: boolean) => {
         const obj = record(input);
         if (Object.keys(obj).length > (dates ? 60 : 7))
@@ -81,11 +81,12 @@ export function hours(input: unknown): Hours {
             return [key, windows];
         }));
     };
-    return { weekly: parse(v.weekly, false), exceptions: parse(v.exceptions, true), blocked: list(v.blocked, 100).map(item => {
+    return { ...(v.appointments===undefined?{}:{appointments:appointmentStarts(v.appointments)}), weekly: parse(v.weekly, false), exceptions: parse(v.exceptions, true), blocked: list(v.blocked, 100).map(item => {
             const b = record(item);
             keys(b, ["start", "end"]);
             const start = string(b.start, 30), end = string(b.end, 30);
-            if (!start.endsWith("Z") || !end.endsWith("Z") || !Number.isFinite(Date.parse(start)) || !(Date.parse(start) < Date.parse(end)))
+            const valid=(value:string)=>/^\d{4}-\d{2}-\d{2}T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?|24:00(?::00(?:\.0{1,3})?)?)Z$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value.slice(0,10)+"T00:00:00Z").toISOString().slice(0,10)===value.slice(0,10);
+            if (!valid(start) || !valid(end) || !(Date.parse(start) < Date.parse(end)))
                 throw new AppError("Blocked periods require increasing UTC dates");
             return { start, end };
         }) };
@@ -172,4 +173,21 @@ export function selection(input: unknown): Selection {
     const mode = businessMode(v.mode);
     return { businessId: string(v.businessId, 80), offeringId: string(v.offeringId, 80), mode, fulfillment: fulfillment(v.fulfillment), quantity: whole(v.quantity, 1, 10000), partySize: whole(v.partySize, 1, 10000), startLocal: string(v.startLocal, 16, false), endLocal: string(v.endLocal, 16, false), ambiguity: v.ambiguity, endAmbiguity:(v.endAmbiguity??v.ambiguity) as Selection["ambiguity"],
         contact: { ...(c.email===undefined?{}:{email:email(c.email)}), name: string(c.name, 100), phone: phone(c.phone), address: string(c.address, 250, false), notes: string(c.notes, mode === "QUOTE" ? 200 : 1000, false) }, photos: ids(v.photos, mode === "QUOTE" ? 3 : 0) };
+}
+
+export function appointmentStarts(input:unknown):import("./model").AppointmentStarts {
+ const v=record(input);keys(v,["version","weekly","noticeMinutes"]);if(v.version!==1)throw new AppError("Unsupported appointment schedule");
+ const weekly=record(v.weekly);if(Object.keys(weekly).length>7)throw new AppError("Choose valid appointment days");
+ return {version:1,noticeMinutes:whole(v.noticeMinutes,0,43200),weekly:Object.fromEntries(Object.entries(weekly).map(([key,value])=>{
+  if(!/^[0-6]$/.test(key))throw new AppError("Choose valid appointment days");const d=record(value);keys(d,["first","count","spacing"]);
+  if(typeof d.spacing!=="number"||!Number.isInteger(d.spacing)||d.spacing<1||d.spacing>1440)throw new AppError("Choose appointment spacing between 1 minute and 24 hours.");
+  const first=whole(d.first,0,1439),count=whole(d.count,1,96),spacing=whole(d.spacing,1,1440);
+  if(first+(count-1)*spacing>=1440)throw new AppError("Appointment starts must fit within the same day. Use fewer times or shorter spacing.");
+  return [key,{first,count,spacing}];
+ }))};
+}
+
+export function legacyScheduling(input:unknown):import("./model").LegacyScheduling {
+ const v=record(input);keys(v,["adoptedAt","services"]);const at=string(v.adoptedAt,40);if(!Number.isFinite(Date.parse(at)))throw new AppError("Invalid scheduling history");
+ return {adoptedAt:at,services:list(v.services,1000).map(input=>{const s=record(input);keys(s,["offeringId","resourceId","durationMinutes","bufferBefore","bufferAfter","noticeMinutes"]);return {offeringId:string(s.offeringId,80),resourceId:s.resourceId===null?null:string(s.resourceId,80),durationMinutes:whole(s.durationMinutes,15,1440),bufferBefore:whole(s.bufferBefore,0,1440),bufferAfter:whole(s.bufferAfter,0,1440),noticeMinutes:whole(s.noticeMinutes,0,43200)};})};
 }

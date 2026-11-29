@@ -23,3 +23,8 @@ export function unsafePublicText(value:string,privateAddress?:string):boolean {
 }
 export function publicText(value:string,privateAddress?:string):string {if(unsafePublicText(value,privateAddress))throw new InputError("Keep contact details, addresses, links and HTML out of public text. Contact is shared after a confirmed booking.");return value;}
 export function safePublicText(value:string,fallback:string,privateAddress?:string):string {return unsafePublicText(value,privateAddress)?fallback:value;}
+
+/** Shared safe content projection for draft previews and published websites. */
+export function safeWebsiteContent(source:import("../core/model").WebsiteContent,privateAddress?:string):import("../core/model").WebsiteContent {
+ return {...source,headline:safePublicText(source.headline,"Welcome",privateAddress),description:safePublicText(source.description,"Discover our services.",privateAddress),testimonials:source.testimonials.filter(t=>t.text!=="Add the genuine testimonial"&&![t.name,t.text].some(v=>safePublicText(v,"",privateAddress)===""))};
+}

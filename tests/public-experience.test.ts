@@ -15,8 +15,8 @@ test("owner-approved worker copy is concise and free, with one registration acti
  assert.equal(WORKER_COPY.heading,"Your skills. Your business. Your website. Free.");
  assert.deepEqual(WORKER_COPY.paragraphs,["You don't need expensive software or a big advertising budget. Create your own professional website in about 15 minutes, and share your link wherever you already advertise."]);
  assert.deepEqual(WORKER_COPY.benefits,["List your services and prices.","Set your schedule and availability.","Show customers where you work.","Receive free quote requests.","Accept appointment bookings.","Keep your personal phone number private.","Collect payments however you prefer."]);
- const source=html(WorkerPage);for(const text of ["yourbusiness",".jobfray.com","No domain registration or renewal fees","Setup time is an estimate","Get Started","No subscriptions.","No commissions.","No card required."])assert.ok(source.includes(text),text);
- assert.equal((source.match(/href="\/register"/g)??[]).length,1);
+ const source=html(WorkerPage);for(const text of ["yourbusiness",".jobfray.com","No registration or renewal fees.","Advertise your link wherever you already advertise.","Get your own personalized web address.","Get Started","No subscriptions.","No commissions.","No card required."])assert.ok(source.includes(text),text);
+ assert.equal((source.match(/href="\/register"/g)??[]).length,1);assert.doesNotMatch(source,/Setup time is an estimate/);
 });
 test("customer guide is concise, free to browse and quote, and separates the booking fee",()=>{
  const source=html(CustomerMarketing);for(const text of ["Need a job done? Find someone on JobFray.","free to browse.","Compare services and prices.","free to request a quote.","No appointment necessary.","Ready to book?","Just a $3 booking fee.","it."])assert.ok(source.includes(text),text);

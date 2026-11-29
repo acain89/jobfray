@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { headers } from "next/headers";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { SiteFooter, SiteHeader } from "@/components/SiteShell";
@@ -21,16 +22,17 @@ export default async function RootLayout({ children }: {
     children: ReactNode;
 }) {
     await connection();
+    const workerSite=(await headers()).get("x-jf-worker-site")==="1";
     return (<html lang="en">
       <body>
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        <SiteHeader />
-        <main id="main" className="container main-content">
+        {!workerSite&&<SiteHeader />}
+        <main id="main" className={workerSite?"worker-website-main":"container main-content"}>
           {children}
         </main>
-        <SiteFooter />
+        {!workerSite&&<SiteFooter />}
       </body>
     </html>);
 }
