@@ -1,28 +1,38 @@
+import {normalizeSlug,publicText} from "./website";
 import { declarationChoice, declarations, type DeclarationChoice, type Declarations } from "./declarations";
 import { record, keys } from "./validation";
-import { string, whole, bool, configuration, hours, AppError } from "../core/validation";
+import { string, whole, bool, configuration, hours, phone, email, number, AppError } from "../core/validation";
 import type { BusinessMode, ModeConfig, Hours } from "../core/model";
 import { validEntryContext, type BusinessEntryContext } from "../marketing";
 export type ServeMethod = "VISIT" | "TRAVEL" | "DELIVERY" | "PICKUP";
 export type FutureServeMethod = "REMOTE" | "SHIPPING";
 export const SERVE_OPTIONS = [
-  { value: "VISIT", label: "Customers visit my business location" },
-  { value: "TRAVEL", label: "I travel to my customers" },
+  { value: "VISIT", label: "I have a storefront." },
+  { value: "TRAVEL", label: "I am mobile." },
   { value: "DELIVERY", label: "I offer local delivery" },
   { value: "PICKUP", label: "I offer customer pickup" },
 ] as const;
 export const FUTURE_SERVE_OPTIONS: readonly {value: FutureServeMethod;label:string}[] = [{value:"REMOTE",label:"I provide services remotely or online"},{value:"SHIPPING",label:"I ship products"}];
 export function serveOptions(mode: BusinessMode) { return SERVE_OPTIONS.filter(o => mode === "RENTAL" ? o.value === "DELIVERY" || o.value === "PICKUP" : o.value === "VISIT" || o.value === "TRAVEL"); }
 export const STEPS = ["Business information", "Services", "Service location", "Licensing and insurance", "Availability", "Website preparation"] as const;
+export function setupTimeZoneLabel(zone:string):string {
+ try{return new Intl.DateTimeFormat("en-US",{timeZone:zone,timeZoneName:"long"}).formatToParts(new Date()).find(p=>p.type==="timeZoneName")?.value??zone;}
+ catch{return "Choose a valid time zone";}
+}
 export interface OnboardingDraft {
  flowVersion?:2; workerName?:string; declarations?:{licensed:DeclarationChoice|null;insured:DeclarationChoice|null}; additionalServices?:SetupService[];
  step: number; entry: BusinessEntryContext | null;
  profile: {name:string;slug:string;category:string;description:string;email:string;phone:string;address:string;city:string;zip:string;timeZone:string;addressPublic:boolean;directory:boolean};
  item: {mode:BusinessMode;name:string;description:string;priceKind:ModeConfig["price"]["kind"];amount:string;maximumAmount?:string;radius:string;duration:string;before:string;after:string;notice:string;minimum:string;turnaround:string;capacityUnit:"SPACE"|"PERSON";interval:"SLOT"|"MULTIDAY";slot:string;minParty:string;maxParty:string;instructions:string};
  serving: ServeMethod[];
- schedule: {name:string;capacity:string;days:number[];open:string;close:string;hours?:Hours};
+ schedule: {name:string;capacity:string;days:number[];open:string;close:string;hours?:Hours;storefrontHours?:Hours;sharedSettings?:boolean};
 }
 export interface SetupService {key:string;item:OnboardingDraft["item"];serving:ServeMethod[]}
+/** A newly added service inherits the worker's explicit shared settings only. */
+export function newSetupService(d:OnboardingDraft,key:string):SetupService {
+ const item=emptyOnboarding().draft.item;
+ return {key,serving:[],item:d.schedule.sharedSettings?{...item,before:d.item.before,after:d.item.after,notice:d.item.notice}:item};
+}
 export interface OnboardingRecord {preparedInputHash?:string;legacyOfferingId?:string;legacyDraft?:OnboardingDraft;declarationConfirmations?:Declarations;serviceIds?:Record<string,string>;version:1;revision:number;draft:OnboardingDraft;businessId:string|null;resourceId:string|null;offeringId:string|null;completedAt:string|null}
 export function legacyEmptyOnboarding(entry: BusinessEntryContext | null = null): OnboardingRecord {
  return {version:1,revision:0,businessId:null,resourceId:null,offeringId:null,completedAt:null,draft:{step:0,entry,profile:{name:"",slug:"",category:"",description:"",email:"",phone:"",address:"",city:"",zip:"",timeZone:"America/Chicago",addressPublic:false,directory:true},item:{mode:"SERVICE",name:"",description:"",priceKind:"FIXED",amount:"",maximumAmount:"",radius:"10",duration:"60",before:"0",after:"0",notice:"60",minimum:"1",turnaround:"0",capacityUnit:"SPACE",interval:"SLOT",slot:"60",minParty:"1",maxParty:"10",instructions:""},serving:[],schedule:{name:"Main availability",capacity:"1",days:[1,2,3,4,5],open:"09:00",close:"17:00"}}};
@@ -37,7 +47,7 @@ export function onboardingDraft(input: unknown): OnboardingDraft {
  const p=record(v.profile),i=record(v.item),h=record(v.schedule);
  keys(p,["name","slug","category","description","email","phone","address","city","zip","timeZone","addressPublic","directory"]);
  keys(i,["mode","name","description","priceKind","amount","maximumAmount","radius","duration","before","after","notice","minimum","turnaround","capacityUnit","interval","slot","minParty","maxParty","instructions"]);
- keys(h,["name","capacity","days","open","close","hours"]);
+ keys(h,["name","capacity","days","open","close","hours","storefrontHours","sharedSettings"]);
  if(v.flowVersion!==undefined&&v.flowVersion!==2)throw new AppError("Unsupported setup flow");
  const answers=v.declarations===undefined?undefined:record(v.declarations);if(answers)keys(answers,["licensed","insured"]);
  const choice=(value:unknown)=>value===null?null:declarationChoice(value);
@@ -50,7 +60,7 @@ export function onboardingDraft(input: unknown): OnboardingDraft {
  if(!["SPACE","PERSON"].includes(String(i.capacityUnit))||!["SLOT","MULTIDAY"].includes(String(i.interval)))throw new AppError("Choose valid reservation settings");
  if(!Array.isArray(v.serving)||v.serving.length>4||v.serving.some(x=>!SERVE_OPTIONS.some(o=>o.value===x))||new Set(v.serving).size!==v.serving.length)throw new AppError("Choose supported ways to serve customers");
  if(!Array.isArray(h.days)||h.days.length>7||new Set(h.days).size!==h.days.length)throw new AppError("Choose valid opening days");
- return {...(v.flowVersion===2?{flowVersion:2 as const}:{}),...(v.workerName===undefined?{}:{workerName:text(v.workerName,120)}),...(answers?{declarations:{licensed:choice(answers.licensed),insured:choice(answers.insured)}}:{}),...(extras?{additionalServices:extras}:{}),step:whole(v.step,0,v.flowVersion===2?5:6),entry,profile:{name:text(p.name,120),slug:text(p.slug,40),category:text(p.category,100),description:text(p.description,2000),email:text(p.email,254),phone:text(p.phone,32),address:text(p.address,250),city:text(p.city,100),zip:text(p.zip,5),timeZone:text(p.timeZone,80),addressPublic:bool(p.addressPublic),directory:bool(p.directory)},item:{mode:i.mode as BusinessMode,name:text(i.name,120),description:text(i.description,2000),priceKind:i.priceKind as ModeConfig["price"]["kind"],amount:text(i.amount,20),...(i.maximumAmount===undefined?{}:{maximumAmount:text(i.maximumAmount,20)}),radius:text(i.radius,10),duration:text(i.duration,10),before:text(i.before,10),after:text(i.after,10),notice:text(i.notice,10),minimum:text(i.minimum,10),turnaround:text(i.turnaround,10),capacityUnit:i.capacityUnit as "SPACE"|"PERSON",interval:i.interval as "SLOT"|"MULTIDAY",slot:text(i.slot,10),minParty:text(i.minParty,10),maxParty:text(i.maxParty,10),instructions:text(i.instructions,500)},serving:v.serving as ServeMethod[],schedule:{name:text(h.name,100),capacity:text(h.capacity,10),days:h.days.map(day=>whole(day,0,6)),open:text(h.open,5),close:text(h.close,5),...(h.hours===undefined?{}:{hours:hours(h.hours)})}};
+ return {...(v.flowVersion===2?{flowVersion:2 as const}:{}),...(v.workerName===undefined?{}:{workerName:text(v.workerName,120)}),...(answers?{declarations:{licensed:choice(answers.licensed),insured:choice(answers.insured)}}:{}),...(extras?{additionalServices:extras}:{}),step:whole(v.step,0,v.flowVersion===2?5:6),entry,profile:{name:text(p.name,120),slug:text(p.slug,40),category:text(p.category,100),description:text(p.description,2000),email:text(p.email,254),phone:text(p.phone,32),address:text(p.address,250),city:text(p.city,100),zip:text(p.zip,5),timeZone:text(p.timeZone,80),addressPublic:bool(p.addressPublic),directory:bool(p.directory)},item:{mode:i.mode as BusinessMode,name:text(i.name,120),description:text(i.description,2000),priceKind:i.priceKind as ModeConfig["price"]["kind"],amount:text(i.amount,20),...(i.maximumAmount===undefined?{}:{maximumAmount:text(i.maximumAmount,20)}),radius:text(i.radius,10),duration:text(i.duration,10),before:text(i.before,10),after:text(i.after,10),notice:text(i.notice,10),minimum:text(i.minimum,10),turnaround:text(i.turnaround,10),capacityUnit:i.capacityUnit as "SPACE"|"PERSON",interval:i.interval as "SLOT"|"MULTIDAY",slot:text(i.slot,10),minParty:text(i.minParty,10),maxParty:text(i.maxParty,10),instructions:text(i.instructions,500)},serving:v.serving as ServeMethod[],schedule:{name:text(h.name,100),capacity:text(h.capacity,10),days:h.days.map(day=>whole(day,0,6)),open:text(h.open,5),close:text(h.close,5),...(h.hours===undefined?{}:{hours:hours(h.hours)}),...(h.storefrontHours===undefined?{}:{storefrontHours:hours(h.storefrontHours)}),...(h.sharedSettings===undefined?{}:{sharedSettings:bool(h.sharedSettings)})}};
 }
 export function onboardingRecord(input:unknown):OnboardingRecord {
  const v=record(input);keys(v,["version","revision","draft","businessId","resourceId","offeringId","completedAt","legacyDraft","declarationConfirmations","serviceIds","preparedInputHash","legacyOfferingId"]);
@@ -85,4 +95,16 @@ export function preparationInput(d:OnboardingDraft):string { return JSON.stringi
 /** Only invoked after an explicit owner pricing choice; the original draft remains archived. */
 export function chooseServicePricing(s:SetupService,kind:import("./service-catalog").ServicePrice["kind"]):SetupService {
  return {...s,item:{...s.item,mode:"SERVICE",priceKind:kind},serving:s.serving.filter(v=>v==="VISIT"||v==="TRAVEL")};
+}
+
+/** Validate completed answers without making partial autosaves require future steps. */
+export function validateSetupStep(d:OnboardingDraft,step:number):void {
+ if(step===0){normalizeSlug(d.profile.slug);publicText(d.profile.name,d.profile.address);publicText(d.profile.description,d.profile.address);string(d.workerName,120);string(d.profile.name,120);string(d.profile.description,2000);email(d.profile.email);phone(d.profile.phone);}
+ if(step===1)for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])]){string(s.item.name,120);string(s.item.description,2000);publicText(s.item.name,d.profile.address);publicText(s.item.description,d.profile.address);setupConfiguration({...d,...s,item:{...s.item,radius:"10",before:"0",after:"0",notice:"60"}});}
+ if(step===2){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])if(s.serving.includes("TRAVEL"))number(Number(s.item.radius),0.01,500);publicText(d.profile.city,d.profile.address);string(d.profile.address,250);string(d.profile.city,100);if(!/^\d{5}$/.test(d.profile.zip))throw new AppError("Enter a five-digit ZIP code");new Intl.DateTimeFormat("en-US",{timeZone:d.profile.timeZone}).format(0);}
+ if(step===3){declarationChoice(d.declarations?.licensed);declarationChoice(d.declarations?.insured);}
+ if(step===4){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])setupConfiguration({...d,...s});if(d.schedule.sharedSettings&&(d.additionalServices??[]).some(s=>s.item.before!==d.item.before||s.item.after!==d.item.after||s.item.notice!==d.item.notice))throw new AppError("Shared appointment settings must match across services");const h=setupHours(d);if(!Object.values(h.weekly).some(w=>w.length))throw new AppError("Choose appointment availability for at least one day");whole(Number(d.schedule.capacity),1,10000);if([d.serving,...(d.additionalServices??[]).map(s=>s.serving)].some(s=>s.includes("VISIT"))){if(!d.schedule.storefrontHours)throw new AppError("Set public storefront business hours");hours(d.schedule.storefrontHours);}}
+}
+export function setupIssue(d:OnboardingDraft,through=4):{step:number;message:string}|null {
+ for(let step=0;step<=through;step++)try{validateSetupStep(d,step);}catch(e){return {step,message:(e as Error).message};}return null;
 }

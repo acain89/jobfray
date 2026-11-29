@@ -5,7 +5,7 @@ import { hash, session } from "./security";
 import { saveProfile, saveResource, saveOffering, autosave, readiness, businessOfferings, tenantRecord } from "./business";
 import { AppError, profile, string, whole } from "./validation";
 import { record, keys } from "../domain/validation";
-import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours, preparationInput } from "../domain/onboarding";
+import { emptyOnboarding, onboardingDraft, setupConfiguration, setupHours, preparationInput, setupIssue } from "../domain/onboarding";
 import type { OnboardingRecord } from "../domain/onboarding";
 import type { Geocoder } from "./providers";
 export async function readOnboarding(repo:Repository, token:string|undefined, now:Date) {
@@ -42,6 +42,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
  const initial=await repo.transaction([],async tx=>{const {account}=await session(tx,token,now);return {accountId:account.id,progress:account.onboarding??emptyOnboarding(),business:(await tx.find("businesses",{ownerId:account.id}))[0]??null};});
  if(initial.progress.revision!==expectedRevision||initial.progress.completedAt)throw new AppError("Setup changed. Reload before continuing.",409);
  const d=initial.progress.draft;if(d.flowVersion!==2)throw new AppError("Review your saved answers in the simplified setup before continuing");
+ const issue=setupIssue(d);if(issue)throw new AppError(`Step ${issue.step+1}: ${issue.message}`);
  const workerName=string(d.workerName,120),licensed=declarationChoice(d.declarations?.licensed),insured=declarationChoice(d.declarations?.insured);
  const services=[{key:"primary",item:d.item,serving:d.serving},...(d.additionalServices??[])].map(s=>({...s,configuration:setupConfiguration({...d,item:s.item,serving:s.serving})}));
  for(const s of services)if(!s.item.name.trim()||!s.item.description.trim())throw new AppError("Add a service name and description");
@@ -66,7 +67,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
    const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
   }
   for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
-  business=(await tx.get("businesses",business.id))!;business.workerOnboardingVersion=2;business.workerName=workerName;
+  business=(await tx.get("businesses",business.id))!;if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
   business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);
   if(!business.draft.headline||!business.draft.description){await autosave(within,token,business.id,business.revision,{...business.draft,headline:business.draft.headline||business.name,description:business.draft.description||business.description},now);business=(await tx.get("businesses",business.id))!;}
   const next:OnboardingRecord={...current,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};

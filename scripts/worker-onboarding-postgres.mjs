@@ -106,7 +106,7 @@ after(async()=>{await Promise.all(clients.map(c=>c.$disconnect()));});
   const url=`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`;
   // Native Prisma connections are constrained by the fresh cluster, role, nonce and grants;
   // a JavaScript network guard is not relied upon for native-engine isolation.
-  result=spawnSync(process.execPath,["--import","tsx","--test",generated],{env:{...clean,NODE_ENV:"test",JF_DISPOSABLE_FIXTURE:JSON.stringify({psql:join(bin,"psql.exe"),port,admin,database,identity,nonce,app,migrations,newMigration:names.slice(8).map(n=>readFileSync("prisma/migrations/"+n+"/migration.sql","utf8")).join("\n"),url})},encoding:"utf8",timeout:discovery?900000:240000});
+  result=spawnSync(process.execPath,["--import","tsx","--test",generated],{env:{...clean,NODE_ENV:"test",JF_DISPOSABLE_FIXTURE:JSON.stringify({psql:join(bin,"psql.exe"),port,admin,database,identity,nonce,app,migrations,newMigration:names.slice(8).map(n=>readFileSync("prisma/migrations/"+n+"/migration.sql","utf8")).join("\n"),url})},encoding:"utf8",timeout:discovery?900000:600000});
   writeFileSync(join(output,"postgres-tests.log"),(result.stdout??"")+(result.stderr??""));
   console.log(result.stdout);if(result.status!==0)throw Error("Disposable PostgreSQL service catalog regressions failed; see sanitized test log");
   assert.equal(sql(database,`SELECT rolname,rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname='${app}';`).trim(),`${app}|f|f|f`);

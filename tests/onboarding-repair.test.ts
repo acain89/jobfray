@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {phone,hours} from "../lib/core/validation";
+import {emptyOnboarding,setupTimeZoneLabel,newSetupService,onboardingDraft,setupHours,setupIssue,validateSetupStep} from "../lib/domain/onboarding";
+for(const input of ["(936) 555-0123","936-555-0123","9365550123","19365550123","+19365550123"])test(`US normalization: ${input}`,()=>assert.equal(phone(input),"+19365550123"));
+for(const input of ["+442079460123","+61412345678","+819012345678"])test(`preserve international: ${input}`,()=>assert.equal(phone(input),input));
+for(const input of ["442079460123","00442079460123","+1","abc","+10005550123","936555012"])test(`reject ambiguous phone: ${input}`,()=>assert.throws(()=>phone(input)));
+test("profile error is attributed to step one while partial drafts remain saveable",()=>{const d=emptyOnboarding().draft;d.step=4;assert.equal(onboardingDraft(d).step,4);assert.equal(setupIssue(d)?.step,0);assert.throws(()=>validateSetupStep(d,0));});
+test("midnight, noon, end of day, exact legacy precision and multiple intervals survive",()=>{const d=emptyOnboarding().draft;d.schedule.hours={weekly:{"1":[{start:0,end:720},{start:721,end:1440}]},exceptions:{"2026-12-01":[]},blocked:[]};assert.deepEqual(setupHours(onboardingDraft(d)),d.schedule.hours);});
+for(const weekly of [{"1":[{start:NaN,end:100}]},{"1":[{start:0,end:NaN}]},{"1":[{start:720,end:720}]},{"1":[{start:900,end:500}]},{"1":[{start:0,end:721},{start:720,end:900}]}])test("malformed or overlapping windows never persist",()=>assert.throws(()=>hours({weekly,exceptions:{},blocked:[]})));
+test("storefront hours are separate and mobile only needs appointment availability",()=>{const d=emptyOnboarding().draft;d.item={...d.item,name:"Test",description:"Service",amount:"10"};d.serving=["TRAVEL"];validateSetupStep(d,4);d.serving=["VISIT"];assert.throws(()=>validateSetupStep(d,4),/storefront/);d.schedule.storefrontHours={weekly:{},exceptions:{},blocked:[]};validateSetupStep(d,4);assert.ok(Object.values(setupHours(d).weekly).some(w=>w.length));});
+test("shared settings require consistent values while individual durations survive",()=>{
+ const d=emptyOnboarding().draft;d.serving=["TRAVEL"];d.item={...d.item,name:"First",description:"Service",amount:"10",before:"5"};
+ d.additionalServices=[{key:"second",serving:["TRAVEL"],item:{...d.item,duration:"75",before:"10"}}];
+ validateSetupStep(d,4);d.schedule.sharedSettings=true;assert.throws(()=>validateSetupStep(d,4),/Shared appointment/);
+ d.additionalServices[0]!.item.before="5";validateSetupStep(d,4);assert.equal(d.item.duration,"60");assert.equal(d.additionalServices[0]!.item.duration,"75");
+});
+test("new services inherit explicit shared buffers without changing individual durations",()=>{
+ const d=emptyOnboarding().draft;d.schedule.sharedSettings=true;d.item.before="7";d.item.after="11";d.item.notice="37";d.item.duration="90";
+ const next=newSetupService(d,"new-service");assert.equal(next.item.before,"7");assert.equal(next.item.after,"11");assert.equal(next.item.notice,"37");assert.equal(next.item.duration,"60");assert.equal(d.item.duration,"90");
+ d.schedule.sharedSettings=false;assert.equal(newSetupService(d,"individual").item.before,"0");
+});
+
+test("invalid saved timezone can render for correction without crashing",()=>{assert.equal(setupTimeZoneLabel("Invalid/Zone"),"Choose a valid time zone");assert.match(setupTimeZoneLabel("America/Chicago"),/Central/);});

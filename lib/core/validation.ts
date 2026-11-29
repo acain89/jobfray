@@ -23,9 +23,11 @@ export function email(value: unknown): string {
     return result;
 }
 export function phone(value: unknown): string {
-    const result = string(value, 32).replace(/[ ()-]/g, "");
-    if (!/^\+[1-9]\d{7,14}$/.test(result))
-        throw new AppError("Use international phone format, for example +15125550123");
+    let result = string(value, 32).replace(/[ ().-]/g, "");
+    if (/^[2-9]\d{2}[2-9]\d{6}$/.test(result)) result = "+1" + result;
+    else if (/^1[2-9]\d{2}[2-9]\d{6}$/.test(result)) result = "+" + result;
+    if (!/^\+[1-9]\d{7,14}$/.test(result) || result.startsWith("+1") && !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(result))
+        throw new AppError("Enter a valid phone number, such as (936) 555-0123. For numbers outside the US, include the country code.");
     return result;
 }
 export function list(value: unknown, max: number): unknown[] {

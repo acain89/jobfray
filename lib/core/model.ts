@@ -46,6 +46,7 @@ export interface WebsiteContent {
     theme: Theme;
 }
 export interface Business {
+    storefrontHours?:Hours;
     publicGeography?:import("./public-geography").PublicGeography;
     workerOnboardingVersion?:2;
     workerName?:string;

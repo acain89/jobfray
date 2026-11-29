@@ -58,7 +58,7 @@ test("Discover discloses flat booking fees, free quotes and historical preservat
 
 test("public header is only home, sign in and existing canonical installation control", () => {
   const source=readFileSync("components/SiteShell.tsx","utf8"),header=source.slice(source.indexOf("export function SiteHeader"),source.indexOf("export function SiteFooter"));
-  assert.equal((header.match(/<Link/g)??[]).length,2);assert.match(header,/href="\/login"/);assert.match(header,/canonicalHost=\{new URL\(siteOrigin\).hostname\}/);
+  assert.equal((header.match(/<Link/g)??[]).length,1);assert.match(header,/<AccountNavigation/);assert.match(header,/canonicalHost=\{new URL\(siteOrigin\).hostname\}/);
   assert.doesNotMatch(header,/MobileNavigation|For businesses|How it works|Start for free/);
   assert.match(source,/mailto:helpdesk@rentfray.com/);
   assert.match(source,/Different company. Same people./);
