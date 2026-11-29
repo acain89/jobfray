@@ -19,23 +19,21 @@ test("landing has exactly two balanced audience cards and only their two destina
   const html = renderToStaticMarkup(createElement(HomePage));
   assert.equal((html.match(/class="audience-card"/g) ?? []).length, 2);
   assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ["/find", "/for-businesses"]);
-  for (const text of ["What you do", "Get Your Free Website", "Find Local Workers", "Free for workers. Free to search. Just $3 to book."]) assert.ok(html.includes(text));
+  for (const text of ["Local talent.", "Local customers.", "One place.", "Get Your Free Website", "Find Local Workers", "Free websites for independent workers."]) assert.ok(html.includes(text));
   assert.doesNotMatch(html, /jobfray-builder|website-pricing|journey-steps|brand-cta|customer-benefits/);
 });
-test("website creation offers the exact free pricing block before the three starting points", () => {
+test("worker acquisition puts concise pricing first and exposes one registration entry", () => {
   const html = renderToStaticMarkup(createElement(BusinessPage));
-  assert.match(html, /Your skills. Your business. Your website. Free./);
-  assert.ok(html.indexOf('id="website-pricing-heading"') < html.indexOf('id="starting-heading"'));
-  assert.equal((html.match(/<strong>\$0<\/strong>/g) ?? []).length, 4);
-  for (const text of ["Website creation","Monthly subscription","Setup fees","Marketplace listing","No card required.","Customers pay $3 to book; quote requests are free"]) assert.ok(html.includes(text));
-  assert.doesNotMatch(html, /jobfray-builder|journey-steps|brand-cta/);
+  for (const text of ["Your skills.","Your business.","Your website.","Free.","No subscriptions.","No commissions.","No card required.","Get your service online.","yourbusiness"]) assert.ok(html.includes(text), text);
+  assert.ok(html.indexOf('id="website-pricing-heading"') < html.indexOf('class="worker-introduction"'));
+  assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match=>match[1]),["/register"]);
+  assert.doesNotMatch(html,/Where are you starting|entry-card|jobfray-builder/);
 });
-for (const entry of businessEntries) test(`${entry.title} selects registration context without account variants`, () => {
-  const html = renderToStaticMarkup(createElement(BusinessPage));
-  assert.ok(html.includes(`href="/register?entry=${entry.context}"`));
+for (const entry of businessEntries) test(`${entry.title} retains historical registration context compatibility`, () => {
   assert.equal(registrationHref(entry.context), `/register?entry=${entry.context}`);
   assert.equal(validEntryContext(entry.context), entry.context);
 });
+
 test("entry context is a bounded advisory allowlist and fails closed for malformed values", () => {
   for (const invalid of [undefined,null,"",[],["start"],{},"admin","START","../start","start&role=admin","x".repeat(10000)]) assert.equal(validEntryContext(invalid),undefined);
   assert.equal(onboardingContextKey,"jf:onboarding-entry:v1");

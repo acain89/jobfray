@@ -5,11 +5,10 @@ export function PaymentDisclosures() {
     <section className="fee-content" aria-labelledby="fees-heading">
       <h2 id="fees-heading">A flat $3 customer booking fee</h2>
       <p>Customers pay JobFray exactly $3 when booking an appointment. The total payable to JobFray is shown before Checkout. The worker&apos;s service price does not change this fee.</p>
-      <p>All worker functionality is free. Quote requests are free, and accepting a quote does not itself incur a charge. Workers respond through structured quotes. No quote-only payment can be started.</p>
-      <p>Customers pay businesses directly for all service payments. JobFray collects only its own booking fee and absorbs its processing expenses. No worker subscriptions or commissions. No worker payment information is required.</p>
-      <p>The accepted service-price information, booking fee and pricing-policy version are saved at checkout. Later pricing changes do not recalculate historical transactions. Earlier transactions retain their original recorded fees and refund eligibility.</p>
+      <p>Quote requests are free. Accepting a quote does not itself incur a charge. No quote-only payment can be started. Customers pay businesses directly for services. JobFray collects only its booking fee and absorbs processing expenses. Workers pay no subscriptions or commissions.</p>
+      <p>The accepted service-price information, booking fee, and pricing-policy version are saved at checkout. Later pricing changes do not recalculate historical transactions. Earlier transactions retain their original recorded fees and refund eligibility.</p>
       <p><Link href="/booking-fee">A small fee. A meaningful difference.</Link></p>
-      <p>Licensing and insurance declarations are self-reported, not independently verified. Verified-booking reviews come from eligible paid, completed appointments; worker-provided testimonials are separate. JobFray does not guarantee workmanship or insure service performance. Quote requests do not guarantee a response.</p>
+      <p>Licensing and insurance are self-reported, not independently verified. Verified-booking reviews come from eligible paid, completed appointments; testimonials are separate. JobFray does not guarantee workmanship, insure services, or guarantee a quote response.</p>
       <p>Customer cancellations are nonrefundable by default, subject to applicable law. Worker cancellations and administratively verified worker no-shows qualify for a refund of the recorded booking fee. Refunds remain pending until provider confirmation. <Link href="/terms">Terms, privacy and refund information</Link>.</p>
     </section>
   </div></details>;

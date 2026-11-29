@@ -4,8 +4,8 @@
   "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#173c35",
+  "background_color": "#FAF9F6",
+  "theme_color": "#ACE1AF",
   "icons": [
     {
       "src": "/jf-icon-192.png",

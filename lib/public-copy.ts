@@ -2,8 +2,8 @@
 export const MARKETPLACE_MESSAGE = "Free for workers. Free to search. Just $3 to book.";
 export const WORKER_COPY = {
   heading: "Your skills. Your business. Your website. Free.",
-  paragraphs: ["You don't need an expensive website or a big advertising budget to find local work.", "JobFray gives you everything you need to establish a professional online presence, advertise your services and receive bookings."],
-  benefits: ["Your own professional website.", "Exposure to local customers.", "Advertise your services, prices and service area.", "Set your own schedule and availability.", "Receive bookings and quote requests.", "Keep your personal phone number private.", "Collect payments however you prefer."],
+  paragraphs: ["You don't need expensive software or a big advertising budget. Create your own professional website in about 15 minutes, and share your link wherever you already advertise."],
+  benefits: ["List your services and prices.", "Set your schedule and availability.", "Show customers where you work.", "Receive free quote requests.", "Accept appointment bookings.", "Keep your personal phone number private.", "Collect payments however you prefer."],
   promise: "No subscriptions. No commissions. No card required.",
   closing: "You do the work. You keep what you earn."
 } as const;
@@ -15,5 +15,5 @@ export const CUSTOMER_COPY = {
 } as const;
 export const BOOKING_FEE_COPY = {
   heading: "A small fee. A meaningful difference.",
-  paragraphs: ["Your booking fee helps cover the cost of operating, maintaining and improving JobFray, allowing us to provide a completely free platform for independent workers looking to earn a living doing what they do best.", "You get a simpler way to find and book local services. They get a professional online presence without the expense.", "It's that simple."]
+  paragraphs: ["Your booking fee helps cover the cost of operating, maintaining, and improving JobFray, allowing us to provide a completely free platform for independent workers looking to earn a living doing what they do best.", "You get a simpler way to find and book local services. They get a professional online presence without the expense.", "It's that simple."]
 } as const;

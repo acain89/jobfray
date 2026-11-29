@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
     manifest: "/manifest.webmanifest",
     appleWebApp: { capable: true, title: "JobFray", statusBarStyle: "default" },
-    icons: { icon: "/jf-icon-192.png", apple: [{ url: "/jf-icon-192.png", sizes: "192x192", type: "image/png" }] },
+    icons: { icon: [{url:"/favicon.ico",sizes:"32x32",type:"image/x-icon"},{url:"/jf-icon-192.png",sizes:"192x192",type:"image/png"}], apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }] },
     metadataBase: new URL(siteOrigin),
     title: {
         default: "JobFray | Local services. Free worker websites.",
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     description: "Find independent local workers or create your free service business website. Free for workers. Free to search. Just $3 to book.",
     robots: { index: false, follow: false },
 };
-export const viewport: Viewport = { themeColor: "#173c35" };
+export const viewport: Viewport = { themeColor: "#ACE1AF" };
 export default async function RootLayout({ children }: {
     children: ReactNode;
 }) {

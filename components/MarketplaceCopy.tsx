@@ -1,6 +1,7 @@
-import { BOOKING_FEE_COPY, CUSTOMER_COPY } from "@/lib/public-copy";
+import { MarketingIcon } from "@/components/MarketingIcon";
+import { BOOKING_FEE_COPY } from "@/lib/public-copy";
 export function CustomerMarketing() {
-  return <div className="stack">{CUSTOMER_COPY.paragraphs.map(p=><p key={p}>{p}</p>)}<ul className="public-benefits">{CUSTOMER_COPY.benefits.map(p=><li key={p}>{p}</li>)}</ul><p><strong>{CUSTOMER_COPY.closing}</strong></p><p>No customer account or mandatory email or SMS verification. Searching and quote requests are free. Customers pay $3 to book an appointment and pay the worker directly for services.</p><p>A quote request does not guarantee a response. Appointments are confirmed only after verified booking-fee payment.</p></div>;
+  return <section className="customer-guide" aria-labelledby="customer-guide-heading"><h2 id="customer-guide-heading">Need a job done? Find someone on JobFray.</h2><div className="customer-guide-grid"><div><MarketingIcon name="pin"/><h3>It&apos;s free to browse.</h3><p>Compare services and prices.</p></div><div><MarketingIcon name="tag"/><h3>It&apos;s free to request a quote.</h3><p>No appointment necessary.</p></div><div><MarketingIcon name="clock"/><h3>Ready to book?</h3><p>Choose an available time directly from their calendar. Just a $3 booking fee.</p></div></div><p className="guide-closing">That&apos;s it.</p></section>;
 }
 export function BookingFeeExplanation() {
   return <div className="stack">{BOOKING_FEE_COPY.paragraphs.map(p=><p key={p}>{p}</p>)}</div>;
