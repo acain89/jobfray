@@ -12,7 +12,6 @@ import type { PublicConfiguration } from "@/lib/core/public-geography";
 import type { Selection } from "@/lib/core/model";
 import type { CustomerSnapshot } from "@/lib/core/customer-snapshot";
 import type { CheckoutResult } from "@/lib/core/booking";
-import { DISCLOSURE } from "@/lib/core/model";
 import { api, imageUpload, money } from "./api";
 interface Slot {
     startLocal: string;
@@ -72,7 +71,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
         }
     };
     return <section className="request-form"><Link href={websiteHref}>Back to {site.name}</Link><p className="eyebrow">{site.name} / {site.city}</p><h1>{offering.name}</h1><p>{offering.description}</p>
-    {!sandbox && !enabled && <aside className="notice"><h2>Online requests are not open yet</h2><p>Financial checkout remains disabled until the real payment adapter is separately authorized and verified. You can inspect offering information and availability.</p></aside>}
+    {!sandbox && !enabled && <aside className="notice"><h2>Appointment payments are not open yet</h2><p>You can view services and availability or request a free quote. Booking payment is temporarily unavailable.</p></aside>}
     {sandbox && <div className="sandbox-banner">Local mock workflow. No money is collected. Use synthetic contact details only.</div>}
     <form className="card stack" onChange={() => setResult(null)} onSubmit={e => {
             e.preventDefault();
@@ -111,7 +110,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
                     added.push(await imageUpload(file, site.id, "QUOTE", await ensureCapability()));
                 setPhotos(v => [...v, ...added]);
             })}/><small>Up to 5 MB per image; private, validated and metadata-stripped.</small></label><div className="pills">{photos.map((id, i) => <button type="button" key={id} onClick={() => setPhotos(v => v.filter(x => x !== id))}>Photo {i + 1} / remove</button>)}</div></>}
-      <aside className="notice"><h2>Before you continue</h2><p>{DISCLOSURE}</p><Link href="/terms">Read the draft Terms and privacy information</Link></aside>
+      <aside className="notice"><h2>Before you continue</h2><p>Quote requests and responses are free. Booking an appointment costs $3, paid to JobFray separately from the worker&apos;s service price. Your total is shown before Checkout. Customer cancellations are nonrefundable by default, subject to applicable law. Worker cancellations and administratively verified worker no-shows qualify for a booking-fee refund; refunds remain pending until provider confirmation.</p><Link href="/terms">Read the Terms and privacy information</Link></aside>
       {(sandbox||enabled)&&config.mode!=="QUOTE"&&config.price.kind!=="QUOTE_REQUIRED"&&<BotCheck onToken={setBotToken} reset={botReset}/>}
       {!result && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>

@@ -45,3 +45,8 @@ test("both booking paths disclose the JobFray total before checkout without char
  assert.match(quote,/Total payable to JobFray when booking: <strong>\$3.00<\/strong>/);
  assert.ok(direct.includes("service price is paid separately"));assert.ok(quote.includes("No service payment is included"));
 });
+
+test("active booking and quote notices omit draft links and redundant tax clauses while historical policy readers remain intact",()=>{
+ for(const file of ["components/core/RequestForm.tsx","components/core/QuoteTerms.tsx","components/PaymentDisclosures.tsx"]){const source=readFileSync(file,"utf8");assert.doesNotMatch(source,/draft Terms|legally required tax|tax exemption|\{DISCLOSURE\}/);assert.match(source,/before Checkout/);}
+ const policy=readFileSync("lib/core/model.ts","utf8");assert.ok(policy.includes("exclusive of any legally required tax"));assert.ok(policy.includes("LEGACY_DISCLOSURE"));
+});
