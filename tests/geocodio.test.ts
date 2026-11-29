@@ -82,6 +82,18 @@ test("empty and multiple results fail closed, including multiple high-quality ca
         await assert.rejects(adapterFor(value).zip("78701"), /ambiguous/);
 });
 
+test("provider-rejected locations have actionable sanitized validation errors without hiding outages", async () => {
+    for (const status of [400, 422]) {
+        const adapter = new GeocodioAdapter("synthetic-private-key", async () => json({ error: "private provider details" }, status));
+        await assert.rejects(adapter.zip("00000"), error => error instanceof Error && "status" in error && error.status === 422 && /Check the ZIP code/.test(error.message) && !error.message.includes("private"));
+        await assert.rejects(adapter.address(address), error => error instanceof Error && "status" in error && error.status === 422 && /Check the address/.test(error.message) && !error.message.includes(address));
+    }
+    for (const status of [401, 403, 429, 500]) {
+        const adapter = new GeocodioAdapter("synthetic-private-key", async () => json({}, status));
+        await assert.rejects(adapter.zip("20500"), error => error instanceof Error && "status" in error && error.status === (status >= 429 ? 503 : 502));
+    }
+});
+
 test("foreign, malformed, non-finite, reversed/out-of-range and mismatching ZIP results are rejected", async () => {
     const variants = [
         { ...result(), address_components: { ...result().address_components, country: "CA" } },

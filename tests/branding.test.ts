@@ -53,8 +53,9 @@ test("Discover discloses flat booking fees, free quotes and historical preservat
   assert.doesNotMatch(html,/\$2|\$4|\$5/);
   assert.match(html,/Customers pay businesses directly/);
   assert.match(html,/Later pricing changes do not recalculate historical transactions/);
-  assert.match(html,/Public customer Checkout remains disabled/);
-  assert.match(html,/tax-exempt/);
+  assert.doesNotMatch(html,/Private preview|Public customer Checkout remains disabled/);
+  assert.match(html,/total payable to JobFray is shown before Checkout/);
+  assert.doesNotMatch(html,/tax exemption|tax obligations|marketplace-provider obligations/);
 });
 
 test("public header is only home, sign in and existing canonical installation control", () => {

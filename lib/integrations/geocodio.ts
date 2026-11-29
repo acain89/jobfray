@@ -1,6 +1,7 @@
 import type { Geocoder, Point } from "../core/providers";
 import { AppError } from "../core/validation";
 import { request, object, networkTransport, type Transport } from "./http";
+import { ProviderFailure } from "./provider-failure";
 
 /** US-only forward geocoding. Never cache private addresses or retain provider payloads. */
 export class GeocodioAdapter implements Geocoder {
@@ -20,9 +21,17 @@ export class GeocodioAdapter implements Geocoder {
         if (hit && hit.expires > this.clock()) return { ...hit.point };
         const params = new URLSearchParams({ country: "USA", limit: "2" });
         params.set(kind === "zip" ? "postal_code" : "q", query);
-        const data = object(await request(this.transport,
-            "https://api.geocod.io/v2.1/geocode?" + params,
-            { method: "GET", headers: { Authorization: "Bearer " + this.apiKey, Accept: "application/json" } }));
+        let response: unknown;
+        try {
+            response = await request(this.transport,
+                "https://api.geocod.io/v2.1/geocode?" + params,
+                { method: "GET", headers: { Authorization: "Bearer " + this.apiKey, Accept: "application/json" } });
+        } catch (error) {
+            if (error instanceof ProviderFailure && error.code === "PROVIDER_INVALID_REQUEST")
+                throw new AppError(kind === "zip" ? "ZIP location could not be verified. Check the ZIP code and retry." : "Service address could not be verified. Check the address and retry.", 422);
+            throw error;
+        }
+        const data = object(response);
         if (!Array.isArray(data.results) || data.results.length !== 1)
             throw new AppError("Location is ambiguous or unavailable", 422);
         const result = object(data.results[0]), components = object(result.address_components);
