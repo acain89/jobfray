@@ -48,13 +48,13 @@ export async function query<T>(op: string, parameters: Record<string, string> = 
         throw new Error(v.error ?? "Unable to load");
     return v as T;
 }
-export async function imageUpload(file: File, businessId: string, kind: "BUSINESS" | "QUOTE", capability = ""): Promise<string> {
+export async function imageUpload(file: File, businessId: string, kind: "BUSINESS" | "QUOTE", capability = "", purpose?:"LOGO"): Promise<string> {
     if (file.size > 5 * 1024 * 1024)
         throw new Error("Images must be 5 MB or smaller");
     if (!currentCsrf)
         await appSession();
     const bytes = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(new Error("Could not read this image")); reader.readAsDataURL(file); });
-    const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability }) }), v = await r.json();
+    const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability, ...(purpose?{purpose}:{}) }) }), v = await r.json();
     if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
     if (!r.ok)
         throw new Error(v.error ?? "Upload failed");

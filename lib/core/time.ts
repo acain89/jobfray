@@ -57,7 +57,7 @@ export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
          if(!day||p.minute<day.first||(p.minute-day.first)%day.spacing!==0||(p.minute-day.first)/day.spacing>=day.count)throw new AppError("Choose a generated appointment start time");
          if(localParts(end-1,zone).date!==p.date)throw new AppError("Appointment must finish within its starting day");
         }
-        if(s.fulfillment==="STOREFRONT"&&storefrontHours){for(let t=start;t<end;t+=60000)if(!openAt(t,storefrontHours,zone))throw new AppError("Appointment must fit entirely within storefront business hours");}
+        if(s.fulfillment==="STOREFRONT"&&storefrontHours){if(storefrontHours.blocked.some(b=>Date.parse(b.start)<end&&Date.parse(b.end)>start))throw new AppError("Appointment must fit entirely within storefront business hours");for(let t=start;t<end;t+=60000)if(!openAt(t,storefrontHours,zone))throw new AppError("Appointment must fit entirely within storefront business hours");}
 
         if (end - start !== config.durationMinutes * 60000)
             throw new AppError("Appointment must match the configured service duration");

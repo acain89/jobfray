@@ -749,3 +749,16 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 @container (max-width:320px) {.business-site .calendar-days button.site-calendar-day strong {font-size:.75rem}}
 
 .business-site .appointment-calendar {padding-inline:3%}
+
+.business-site .business-mast {display:flex;flex-wrap:nowrap;align-items:flex-start;justify-content:space-between;gap:1rem}
+.business-mast>strong {flex:1;min-width:0;overflow-wrap:anywhere}
+.business-mark {display:block;flex:0 0 auto;width:clamp(64px,20vw,112px);height:96px;object-fit:contain;object-position:center;max-width:32%}
+.business-initials,.logo-placeholder {display:flex;align-items:center;justify-content:center;text-align:center;font-weight:700}
+.business-initials {background:var(--site-trim,#36454f);color:#fff;font-size:clamp(1.5rem,6vw,2.5rem);border-radius:.5rem}
+.logo-placeholder {border:1px dashed #6b756f;color:#36454f;font-size:.875rem;padding:.5rem}
+.business-description {padding:1rem 5%;background:var(--site-page)}.business-description p {margin:0 0 .75rem}
+.discovery-card>.business-mark {width:96px;height:80px;max-width:100%;margin-bottom:1rem}
+.calendar-times .site-button {display:flex;flex-direction:column;align-items:center;gap:.15rem}.calendar-times .site-button small {font-size:.875rem}
+.business-site .calendar-times button:disabled {background:#e1e3e4;color:#51585b;border-color:#879196;opacity:1;cursor:default}
+
+.business-site .calendar-times .site-button small {color:inherit}

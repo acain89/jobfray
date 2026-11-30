@@ -1,3 +1,4 @@
+import {screenLogo} from "./logo-screening";
 import { receiptAccess } from "./receipt-capability";
 import { quoteCapability,getFreeQuote } from "./quotes";
 import { requestCapability } from "./request-capability";
@@ -9,6 +10,7 @@ import { AppError } from "./validation";
 import { hash, ownerScope, rateLimit } from "./security";
 let decoding = 0;
 export async function uploadImage(repo: Repository, input: {
+    purpose?:"LOGO";
     businessId: string;
     kind: "BUSINESS" | "QUOTE";
     bytes: Buffer;
@@ -48,6 +50,7 @@ export async function uploadImage(repo: Repository, input: {
     finally {
         decoding--;
     }
+    const screened=input.kind==="BUSINESS"&&input.purpose==="LOGO"?await screenLogo(bytes):null;
     const result = await repo.transaction(["tenant:" + input.businessId], async (tx) => {
         let ownerId: string | null = null;
         if (input.kind === "BUSINESS")
@@ -62,7 +65,7 @@ export async function uploadImage(repo: Repository, input: {
         if (current >= (input.kind === "BUSINESS" ? 40 : 6))
             throw new AppError("Upload limit reached", 429);
         const id = randomUUID();
-        await tx.put("media", { id, businessId: input.businessId, ownerId, capabilityHash: input.kind === "QUOTE" ? hash(input.capability ?? "") : null, kind: input.kind, bytes: bytes.toString("base64"), contentType: "image/webp", createdAt: now.toISOString(), expiresAt: input.kind === "QUOTE" ? new Date(now.getTime() + 86400000).toISOString() : null });
+        await tx.put("media", { ...(screened?{logoScreening:{version:1 as const,screenedAt:now.toISOString()}}:{}), id, businessId: input.businessId, ownerId, capabilityHash: input.kind === "QUOTE" ? hash(input.capability ?? "") : null, kind: input.kind, bytes: bytes.toString("base64"), contentType: "image/webp", createdAt: now.toISOString(), expiresAt: input.kind === "QUOTE" ? new Date(now.getTime() + 86400000).toISOString() : null });
         if (storage)
             await tx.put("operations", { id: "media-orphan:" + id, businessId: input.businessId, kind: "MEDIA_DELETE", state: "PENDING", availableAt: new Date(now.getTime() + 3600000).toISOString(), attempts: 0, leaseUntil: null, payload: { mediaId: id, asset: { provider: "CLOUDINARY", publicId: "jobfray/" + input.businessId + "/" + id, version: 0 } } });
         return { id };
@@ -90,7 +93,7 @@ export async function readImage(repo: Repository, id: string, sessionToken: stri
             throw new AppError("Image not found", 404);
         if (image.kind === "BUSINESS" && business.status === "PUBLISHED" && business.published) {
             const offerings = await tx.find("offerings", { businessId: business.id });
-            if (business.published.logo === id || business.published.gallery.includes(id) || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))
+            if (business.published.logo === id && business.published.logoScreening===1 && image.logoScreening?.version===1 || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))
                 return image;
         }
         if(quoteToken&&image.quoteId){try{const q=await quoteCapability(tx,quoteToken,now);if(q.id===image.quoteId&&q.photos.includes(id)&&q.state!=="DECLINED"&&q.state!=="EXPIRED"&&Date.parse(q.expiresAt)>now.getTime())return image;}catch{}}

@@ -1,3 +1,5 @@
+> Historical report for commit `9f5520d`. The current implementation and screening results are documented in [Final website refinements](FINAL_WEBSITE_REFINEMENTS.md).
+
 # Website and daily scheduling refinement
 
 ## Implementation

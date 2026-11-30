@@ -1,3 +1,4 @@
+import {BusinessMark} from "../BusinessMark";
 import {durationLabel,fulfillmentLabel,groupedHours} from "@/lib/domain/website-presentation";
 import {SiteCalendar} from "./SiteCalendar";
 import { DiscoveryReturn } from "./DiscoveryReturn";
@@ -43,7 +44,8 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     const friendlyZone=new Intl.DateTimeFormat("en-US",{timeZone:site.timeZone,timeZoneName:"longGeneric"}).formatToParts(new Date()).find(p=>p.type==="timeZoneName")?.value??"Local time";
     const t = site.content.theme, style = { "--site-page": PAGE_COLORS[t.page], "--site-component": t.componentColor??COMPONENT_COLORS[t.components], "--site-trim": TRIM_COLORS[t.trim], "--site-font": FONTS[t.letters],"--site-tracking":["0em",".005em",".025em",".015em",".02em"][t.letters],"--site-leading":[1.6,1.75,1.6,1.7,1.65][t.letters],"--site-heading-weight":[700,600,700,600,700][t.letters], "--site-radius": t.button === "ROUND" ? "2rem" : t.button === "SQUARE" ? "0" : "0.6rem" } as CSSProperties;
     return <article className="business-site" style={style} aria-label={preview ? "Live website preview" : site.name}>
-    <header className="business-mast"><div>{site.content.logo&&<img className="business-logo" src={"/media/"+site.content.logo} alt={site.name+" logo"} width={160} height={160}/>}<strong>{site.name}</strong><p>{site.content.description}</p></div><span>{site.locationLabel??site.city}</span></header>
+    <header className="business-mast"><strong>{site.name}</strong><BusinessMark name={site.name} image={site.content.logo?"/media/"+site.content.logo:null} preview={preview}/></header>
+    <div className="business-description"><p>{site.content.description}</p><span>{site.locationLabel??site.city}</span></div>
 
     <section className="business-hero"><p className="eyebrow">{site.category}</p><h1>{site.content.headline || "Your business headline"}</h1><a className="site-button" href={preview ? undefined : "#offerings"}>Explore offerings</a></section>
     <section id={preview ? undefined : "offerings"} className="business-section"><h2>Services</h2><div className="grid two">

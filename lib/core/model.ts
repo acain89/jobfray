@@ -36,6 +36,7 @@ export interface Theme {
     letters: number;
 }
 export interface WebsiteContent {
+    logoScreening?:1;
     logo?: string | null;
     headline: string;
     description: string;
@@ -256,6 +257,7 @@ export interface Outbox {
     leaseToken?: string;
 }
 export interface Media {
+    logoScreening?:{version:1;screenedAt:string};
     id: string;
     businessId: string;
     ownerId: string | null;

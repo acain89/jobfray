@@ -29,7 +29,7 @@ test("publication rechecks legacy draft text and cannot publish a bypassed conta
 test("explicit logos stay tenant-scoped, publish, replace, remove, and preserve historical media",async()=>{
  const {uploadImage,readImage}=await import("../lib/core/media"),sharp=(await import("sharp")).default;
  const f=await ready(),image=await sharp({create:{width:40,height:40,channels:3,background:"#ACE1AF"}}).png().toBuffer();
- const upload=()=>uploadImage(f.repo,{businessId:f.b.id,kind:"BUSINESS",session:f.token,bytes:image,contentType:"image/png"},now);
+ const upload=()=>uploadImage(f.repo,{businessId:f.b.id,kind:"BUSINESS",purpose:"LOGO",session:f.token,bytes:image,contentType:"image/png"},now);
  const historical=await upload(),logo=await upload(),replacement=await upload();
  await f.repo.transaction([],async tx=>{const b=(await tx.get("businesses",f.b.id))!;b.draft.gallery=[historical.id];b.draft.testimonials=[{name:"Historical",text:"Preserved internally",genuine:true}];await tx.put("businesses",b);});
  const save=async(id:string|null)=>{const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)))!;await autosave(f.repo,f.token,b.id,b.revision,{...b.draft,logo:id},now);};
@@ -38,4 +38,15 @@ test("explicit logos stay tenant-scoped, publish, replace, remove, and preserve 
  await assert.rejects(save(foreign.id));await save(replacement.id);await publish(f.repo,f.token,f.b.id,now);assert.equal((await publishedSite(f.repo,profile.slug))!.content.logo,replacement.id);
  await save(null);await publish(f.repo,f.token,f.b.id,now);const projected=(await publishedSite(f.repo,profile.slug))!.content;assert.equal(projected.logo,null);assert.deepEqual(projected.gallery,[]);assert.deepEqual(projected.testimonials,[]);
  const stored=(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)))!;assert.deepEqual(stored.draft.gallery,[historical.id]);assert.equal(stored.draft.testimonials[0]!.text,"Preserved internally");for(const id of [historical.id,logo.id,replacement.id])assert.ok(await f.repo.transaction([],tx=>tx.get("media",id)));
+});
+
+
+test("rejected contact logos never persist or replace a screened logo, and unscanned media cannot bypass screening",async()=>{
+ const {uploadImage,readImage}=await import("../lib/core/media"),sharp=(await import("sharp")).default,f=await ready();
+ const good=await sharp({create:{width:80,height:80,channels:3,background:"#204e40"}}).png().toBuffer();
+ const upload=(bytes:Buffer,purpose?:"LOGO")=>uploadImage(f.repo,{businessId:f.b.id,kind:"BUSINESS",session:f.token,bytes,contentType:"image/png",...(purpose?{purpose}:{})},now);
+ const original=await upload(good,"LOGO"),b=(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)))!;await autosave(f.repo,f.token,b.id,b.revision,{...b.draft,logo:original.id},now);await publish(f.repo,f.token,b.id,now);
+ const bad=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="300"><rect width="1000" height="300" fill="white"/><text x="40" y="170" font-family="Arial" font-size="70">512-555-0123</text></svg>')).png().toBuffer(),before=await f.repo.transaction([],tx=>tx.count("media",{businessId:b.id}));
+ await assert.rejects(upload(bad,"LOGO"),/Your logo contains contact information/);assert.equal(await f.repo.transaction([],tx=>tx.count("media",{businessId:b.id})),before);assert.equal((await publishedSite(f.repo,profile.slug))!.content.logo,original.id);
+ const unchecked=await upload(bad),current=(await f.repo.transaction([],tx=>tx.get("businesses",b.id)))!;await assert.rejects(autosave(f.repo,f.token,b.id,current.revision,{...current.draft,logo:unchecked.id,logoScreening:1},now),/Upload your logo again/);await assert.rejects(readImage(f.repo,unchecked.id,undefined,undefined,now),/not found/);
 });

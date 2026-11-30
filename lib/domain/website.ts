@@ -26,5 +26,5 @@ export function safePublicText(value:string,fallback:string,privateAddress?:stri
 
 /** Shared safe content projection for draft previews and published websites. */
 export function safeWebsiteContent(source:import("../core/model").WebsiteContent,privateAddress?:string):import("../core/model").WebsiteContent {
- return {...source,headline:safePublicText(source.headline,"Welcome",privateAddress),description:safePublicText(source.description,"Discover our services.",privateAddress),gallery:[],testimonials:[]};
+ return {...source,logo:source.logoScreening===1?source.logo??null:null,headline:safePublicText(source.headline,"Welcome",privateAddress),description:safePublicText(source.description,"Discover our services.",privateAddress),gallery:[],testimonials:[]};
 }

@@ -17,6 +17,7 @@ export async function POST(request: Request) {
         const v = await body(request, 7100000);
         if (v.kind !== "BUSINESS" && v.kind !== "QUOTE")
             throw new AppError("Invalid upload purpose");
+        if(v.purpose!==undefined&&(v.purpose!=="LOGO"||v.kind!=="BUSINESS"))throw new AppError("Invalid upload purpose");
         const businessId = string(v.businessId, 80), encoded = string(v.bytes, 7000000);
         if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))
             throw new AppError("Invalid image encoding");
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
         });
         await rateLimit(app.repo, "upload-principal:" + hash(v.kind === "BUSINESS" ? cookieValue(request, COOKIE) ?? "" : string(v.capability, 100)), 50, new Date());
         await rateLimit(app.repo, "upload:" + businessId + ":" + hash(v.kind === "BUSINESS" ? cookieValue(request, COOKIE) ?? "" : string(v.capability, 100)), 50, new Date());
-        return response(await uploadImage(app.repo, { businessId, kind: v.kind, bytes: Buffer.from(encoded, "base64"), contentType: string(v.contentType, 40), session: cookieValue(request, COOKIE), capability: typeof v.capability === "string" ? v.capability : undefined, browser }, new Date(), app.storage));
+        return response(await uploadImage(app.repo, { ...(v.purpose==="LOGO"?{purpose:"LOGO" as const}:{}), businessId, kind: v.kind, bytes: Buffer.from(encoded, "base64"), contentType: string(v.contentType, 40), session: cookieValue(request, COOKIE), capability: typeof v.capability === "string" ? v.capability : undefined, browser }, new Date(), app.storage));
     }
     catch (error) {
         return failure(error);

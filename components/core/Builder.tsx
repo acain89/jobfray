@@ -15,6 +15,8 @@ export function Builder({ business, offerings, design,onDraftChange }: {
     const [value, setValue] = useState<WebsiteContent>(business.draft), [state, setState] = useState("Saved"), [error, setError] = useState(""), [retry, setRetry] = useState(0);
     const [projection,setProjection]=useState<SiteData|null>(null),[previewError,setPreviewError]=useState("");
     useEffect(()=>{let live=true;void query<SiteData>("preview-site",{businessId:business.id}).then(site=>{if(live){setProjection(site);setPreviewError("");}}).catch(e=>{if(live)setPreviewError(e.message);});return()=>{live=false;};},[business.id,offerings,retry]);
+    const logoInput=useRef<HTMLInputElement>(null);
+    const [uploading,setUploading]=useState(false),[logoError,setLogoError]=useState("");
     const generation = useRef(0), dirty = useRef(false), latest = useRef(value);
     const [saver] = useState(() => new DraftSaver(business.draft, business.revision, {
         write: async (next, revision) => {return (await api<{
@@ -84,8 +86,12 @@ export function Builder({ business, offerings, design,onDraftChange }: {
     <details><summary>Website wording</summary><div className="stack">    <label>Headline<input value={value.headline} maxLength={120} onChange={e => change({ headline: e.target.value })}/></label>
     <label>Business story<textarea value={value.description} maxLength={3000} rows={5} onChange={e => change({ description: e.target.value })}/></label>
 </div></details>
-    <section className="stack"><h3>Business logo</h3><label>Upload Logo<input type="file" accept="image/jpeg,image/png,image/webp" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setError("");try{const logo=await imageUpload(file,business.id,"BUSINESS");change({logo});}catch(err){setError((err as Error).message);}finally{e.target.value="";}}}/></label><small>JPEG, PNG, or WebP. Maximum 5 MB.</small><small>Do not include phone numbers, email addresses, street addresses, QR codes, or external booking instructions.</small>
-    {value.logo&&<div><img className="business-logo" src={"/media/"+value.logo} alt="Business logo" width={160} height={160}/><button type="button" onClick={()=>change({logo:null})}>Remove logo</button></div>}
-    {value.gallery.length>0&&<details><summary>Select a logo from historical images</summary><div className="photo-grid">{value.gallery.map(id=><button type="button" key={id} onClick={()=>change({logo:id})} aria-label="Use this image as business logo"><img src={"/media/"+id} alt="Historical business image" width={160} height={110}/></button>)}</div></details>}</section>
+    <section className="stack"><h3>Business logo</h3><input ref={logoInput} hidden type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload Logo" onChange={async e=>{const input=e.currentTarget,file=input.files?.[0];if(!file)return;setLogoError("");setUploading(true);try{const logo=await imageUpload(file,business.id,"BUSINESS","","LOGO");change({logo,logoScreening:1});}catch(err){setLogoError((err as Error).message);}finally{input.value="";setUploading(false);}}}/>
+    {!value.logo&&<button type="button" disabled={uploading} onClick={()=>logoInput.current?.click()}>Upload Logo</button>}
+    {value.logo&&<div className="stack"><img className="business-logo" src={"/media/"+value.logo} alt="Business logo" width={160} height={160}/><div className="actions"><button type="button" disabled={uploading} onClick={()=>logoInput.current?.click()}>Replace Logo</button><button type="button" disabled={uploading} onClick={()=>{setLogoError("");change({logo:null});}}>Remove Logo</button></div></div>}
+    {value.logo&&value.logoScreening!==1&&<p>Replace your logo to check it before it appears publicly.</p>}
+    {logoError&&<p role="alert">{logoError}</p>}
+    {uploading&&<p role="status">Checking your logo...</p>}
+    <small>JPEG, PNG, or WebP. Maximum 5 MB.</small><small>Do not include phone numbers, email addresses, street addresses, QR codes, or external booking instructions.</small></section>
   </section></div>;
 }

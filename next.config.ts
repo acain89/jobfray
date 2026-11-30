@@ -2,6 +2,7 @@ import {STATIC_CONTENT_SECURITY_POLICY} from "./lib/core/csp";
 import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
     poweredByHeader: false,
+    serverExternalPackages:["tesseract.js","@tesseract.js-data/eng","@zxing/library"],
     async headers() {
         return [
             {source:"/manifest.webmanifest",headers:[{key:"Cache-Control",value:"no-cache, max-age=0, must-revalidate"}]},

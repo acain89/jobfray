@@ -54,6 +54,6 @@ test("indexed discovery and the public calendar count legacy jobs after shared s
  const booking=await f.service.checkout(selection,f.capability,crypto.randomUUID(),now,"synthetic-browser-capability-binding");await paid(f,booking);
  const b=(await workspace(f.repo,f.owner.token,now)).business!,weekly=Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,[{start:0,end:1440}]]));
  await adoptSimplifiedSchedule(f.repo,f.owner.token,b.id,{revision:b.revision,confirmed:true,capacity:1,hours:{weekly,exceptions:{},blocked:[],appointments:{version:1,noticeMinutes:0,weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,{first:540,count:1,spacing:75}]))}},storefrontHours:{weekly,exceptions:{},blocked:[]}},now);
- const at=new Date("2026-11-24T14:00:00Z"),calendar=await siteCalendar(f.repo,undefined,b.id,f.offering.id,"STOREFRONT",false,at);assert.equal(calendar.days[0]!.slots.length,0);assert.equal(calendar.days[1]!.slots.length,1);
+ const at=new Date("2026-11-24T14:00:00Z"),calendar=await siteCalendar(f.repo,undefined,b.id,f.offering.id,"STOREFRONT",false,at);assert.equal(calendar.days[0]!.slots.filter(s=>s.remaining>0).length,0);assert.equal(calendar.days[1]!.slots.length,1);
  const rows=await directory(f.repo,{...query,fulfillment:"STOREFRONT",available:true,now:at},f.geo);assert.equal(rows.length,1);assert.equal(rows[0]!.availability,"Available tomorrow");
 });

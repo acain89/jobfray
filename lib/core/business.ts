@@ -163,6 +163,7 @@ export async function autosave(repo: Repository, token: string | undefined, busi
             if (media.kind !== "BUSINESS")
                 throw new AppError("Invalid business image");
         }
+        if(draft.logo){const media=await tenantRecord(tx,"media",draft.logo,businessId);if(media.logoScreening?.version===1)draft.logoScreening=1;else {delete draft.logoScreening;if(draft.logo!==business.draft.logo)throw new AppError("Upload your logo again so it can be checked before publication.");}}else delete draft.logoScreening;
         if (!design)
             draft.theme = business.draft.theme;
         draft.gallery = business.draft.gallery;
