@@ -13,6 +13,6 @@ export function nextAvailability(b:Business,offerings:Offering[],resources:Resou
  const dayStart=startOfDay(date,b.timeZone),dayEnd=startOfDay(addDays(date,1),b.timeZone);
  if(dayEnd<=now.getTime()+(r.hours.appointments?.noticeMinutes??c.noticeMinutes)*60000)continue;
  const busy=availableCapacity.filter(a=>a.resourceId===r.id&&a.businessId===b.id&&a.status!=="RELEASED"&&(a.status==="CONFIRMED"||a.expiresAt&&Date.parse(a.expiresAt)>now.getTime())&&Date.parse(a.start)<=dayStart&&Date.parse(a.end)>=dayEnd).reduce((n,a)=>n+a.units,0);if(busy>=r.capacity)continue;
- try{if(eligibleSlots(b,o.id,c,r,match.fulfillments[0]!,date,now,availableCapacity,undefined,true,budget).length)return day===0?"Available today":day===1?"Available tomorrow":"Next available: "+new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short",month:"short",day:"numeric"});}catch(error){if(!(error instanceof AppError)||error.status!==503)throw error;if(q.available)throw error;return undefined;}}}
+ try{if(eligibleSlots(b,o.id,c,r,match.fulfillments[0]!,date,now,availableCapacity,undefined,true,budget).length)return day===0?"Available today":day===1?"Available tomorrow":"Next available: "+new Date(date+"T12:00:00Z").toLocaleDateString("en-US",{timeZone:"UTC",weekday:"short",month:"short",day:"numeric"});}catch(error){if(error instanceof AppError&&error.status===409)return undefined;if(!(error instanceof AppError)||error.status!==503)throw error;if(q.available)throw error;return undefined;}}}
  return undefined;
 }

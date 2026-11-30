@@ -1,3 +1,4 @@
+import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
 import { requestCapability } from "@/lib/core/request-capability";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { runtime, requireSandbox } from "@/lib/core/runtime";
@@ -7,8 +8,8 @@ import { uploadImage } from "@/lib/core/media";
 import { ownerScope, hash, rateLimit } from "@/lib/core/security";
 export async function POST(request: Request) {
     try {
-        csrf(request);
         const app = await runtime();
+        csrf(request,app.sandbox?undefined:await tenantQuoteOrigin(request,app.repo));
         if (app.sandbox)
             requireSandbox(request);
         if (!app.sandbox)
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
             throw new AppError("Invalid upload purpose");
         if(v.purpose!==undefined&&(v.purpose!=="LOGO"||v.kind!=="BUSINESS"))throw new AppError("Invalid upload purpose");
         const businessId = string(v.businessId, 80), encoded = string(v.bytes, 7000000);
+        csrf(request,v.kind==="QUOTE"&&!app.sandbox?await tenantQuoteOrigin(request,app.repo,businessId):undefined);
         if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded))
             throw new AppError("Invalid image encoding");
         await app.repo.transaction([], async (tx) => {

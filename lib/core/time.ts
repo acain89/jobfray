@@ -43,6 +43,15 @@ export function startOfDay(date: string, zone: string): number {
 export function rollingWindow(now: Date, zone: string, days=30) { const today = localParts(now.getTime(), zone).date; return { start: startOfDay(today, zone), end: startOfDay(addDays(today, days), zone), today, lastDate: addDays(today, days-1) }; }
 export function operatingWindows(date:string,hours:Hours){const weekday=new Date(date+"T12:00Z").getUTCDay();return hours.exceptions[date]??hours.weekly[String(weekday)]??[];}
 function openAt(time:number,hours:Hours,zone:string,end=false):boolean {const p=localParts(time,zone);return operatingWindows(p.date,hours).some(w=>p.minute>=w.start&&(end?p.minute<=w.end:p.minute<w.end));}
+/** One business-hours boundary for every service and fulfillment method. */
+export function assertBusinessHours(start:number,end:number,opening:Hours|undefined,zone:string){
+ if(!opening||!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Configure business hours before accepting new appointments.",409);
+ if(opening.blocked.some(b=>Date.parse(b.start)<end&&Date.parse(b.end)>start))throw new AppError("Appointment must fit entirely within business hours");
+ const day=localParts(start,zone).date;
+ if(localParts(end-1,zone).date!==day)throw new AppError("Appointment must fit entirely within business hours");
+ const windows=operatingWindows(day,opening);
+ if(!windows.some(w=>{for(let t=start;t<end;t+=60000){const p=localParts(t,zone);if(p.date!==day||p.minute<w.start||p.minute>=w.end)return false;}return true;}))throw new AppError("Appointment must fit entirely within business hours");
+}
 export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
     mode: "QUOTE";
 }>, hours: Hours, zone: string, now: Date, storefrontHours?:Hours) {
@@ -51,13 +60,13 @@ export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
         throw new AppError("Choose an interval within the booking calendar window and minimum booking notice");
     let occupiedStart = start, occupiedEnd = end, durationUnits: number | null = null;
     if (config.mode === "SERVICE") {
-        if(hours.appointments&&s.fulfillment==="STOREFRONT"&&!storefrontHours)throw new AppError("Storefront business hours need review");
+        assertBusinessHours(start,end,storefrontHours,zone);
         if(hours.appointments&&start!==localInstant(s.startLocal,zone,"EARLIER"))throw new AppError("Choose the first occurrence of this generated appointment time");
         if(hours.appointments){const p=localParts(start,zone),day=hours.appointments.weekly[String(new Date(p.date+"T12:00Z").getUTCDay())];
          if(!day||p.minute<day.first||(p.minute-day.first)%day.spacing!==0||(p.minute-day.first)/day.spacing>=day.count)throw new AppError("Choose a generated appointment start time");
          if(localParts(end-1,zone).date!==p.date)throw new AppError("Appointment must finish within its starting day");
         }
-        if(s.fulfillment==="STOREFRONT"&&storefrontHours){if(storefrontHours.blocked.some(b=>Date.parse(b.start)<end&&Date.parse(b.end)>start))throw new AppError("Appointment must fit entirely within storefront business hours");for(let t=start;t<end;t+=60000)if(!openAt(t,storefrontHours,zone))throw new AppError("Appointment must fit entirely within storefront business hours");}
+
 
         if (end - start !== config.durationMinutes * 60000)
             throw new AppError("Appointment must match the configured service duration");

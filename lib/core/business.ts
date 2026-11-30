@@ -78,7 +78,7 @@ export async function workspace(repo: Repository, rawSession: string | undefined
 }
 export async function saveResource(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
     const v = record(input);
-    keys(v, ["name", "capacity", "hours"]);
+    keys(v, ["name", "capacity", "hours", "businessHours"]);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const scope = await ownerScope(tx, token, businessId, now);
         if (id){const old=await tenantRecord(tx,"resources",id,businessId);if(old.hours.appointments&&!hours(v.hours).appointments)throw new AppError("Keep the generated appointment schedule when editing availability.",409);}
@@ -96,6 +96,7 @@ export async function saveResource(repo: Repository, token: string | undefined, 
             }
         }
         // Existing confirmed/held allocations are never rewritten or removed by calendar/capacity edits.
+        if(v.businessHours!==undefined){const business=(await tx.get("businesses",businessId))!,opening=hours(v.businessHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Configure business hours before accepting new appointments.");business.storefrontHours=opening;business.revision++;await tx.put("businesses",business);}
         await tx.put("resources", row);
         const shared=(await tx.get("businesses",businessId))!;
         if(shared.schedulingResourceId===row.id&&row.hours.appointments){for(const service of await businessOfferings(tx,businessId))if(service.active&&service.configurations.every(c=>c.mode==="SERVICE")&&service.configurations.some(c=>c.mode==="SERVICE"&&c.noticeMinutes!==row.hours.appointments!.noticeMinutes))await tx.put("offerings",{...service,configurations:service.configurations.map(c=>c.mode==="SERVICE"?{...c,noticeMinutes:row.hours.appointments!.noticeMinutes}:c)});}
@@ -107,11 +108,12 @@ export async function saveResource(repo: Repository, token: string | undefined, 
 function geographicConfiguration(item:Offering|null){return JSON.stringify(item?{active:item.active,configurations:item.configurations.filter(c=>c.mode==="SERVICE").map(c=>({fulfillments:[...c.fulfillments].sort(),radiusMiles:c.fulfillments.includes("MOBILE")?c.radiusMiles:null}))}:null);}
 export async function saveOffering(repo: Repository, token: string | undefined, businessId: string, id: string | null, input: unknown, now: Date) {
     const data = offering(input, businessId, id ?? randomUUID());
-    publicText(data.name);publicText(data.description);
+    publicText(data.name);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const scope = await ownerScope(tx, token, businessId, now), business = (await tx.get("businesses", businessId))!;
-        publicText(data.name,business.address);publicText(data.description,business.address);
+        publicText(data.name,business.address);
         const previous = id ? await tenantRecord(tx, "offerings", id, businessId) : null;
+        if(previous)data.description=previous.description;
         if(business.schedulingResourceId&&data.configurations.some(c=>c.mode==="SERVICE")){
          if(data.resourceId!==business.schedulingResourceId)throw new AppError("Use your business appointment schedule for this service");
          for(const c of data.configurations)if(c.mode==="SERVICE"&&(c.bufferBefore!==0||c.bufferAfter!==0))throw new AppError("Include the full job commitment in the service duration");
@@ -151,11 +153,11 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
 }
 export async function autosave(repo: Repository, token: string | undefined, businessId: string, revision: number, input: unknown, now: Date, design = true) {
     const draft = content(input);
-    for(const text of [draft.headline,draft.description])publicText(text);
+    for(const text of [draft.description])publicText(text);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         await ownerScope(tx, token, businessId, now);
         const business = (await tx.get("businesses", businessId))!;
-        for(const text of [draft.headline,draft.description])publicText(text,business.address);
+        for(const text of [draft.description])publicText(text,business.address);
         if (business.revision !== revision)
             throw new AppError("The website changed in another tab. Reload before saving.", 409);
         for (const image of [...draft.gallery,...(draft.logo?[draft.logo]:[])]) {
@@ -182,7 +184,7 @@ export async function saveWorkerDetails(repo:Repository,token:string|undefined,b
 }
 export async function readiness(tx: Transaction, business: Business): Promise<string[]> {
     const errors: string[] = [];
-    try{for(const text of [business.name,business.category,business.city,business.description,business.draft.headline,business.draft.description])publicText(text,business.address);}catch{errors.push("Remove contact details, addresses, links or HTML from public website text.");}
+    try{for(const text of [business.name,business.category,business.city,business.description,business.draft.description])publicText(text,business.address);}catch{errors.push("Remove contact details, addresses, links or HTML from public website text.");}
     if(business.workerOnboardingVersion===2){
         if(!business.workerName?.trim())errors.push("Add your private worker name.");
         try{declarations(business.declarations);}catch{errors.push("Confirm licensing and insurance separately before publishing.");}
@@ -190,10 +192,10 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
         if(progress?.businessId===business.id&&!progress.completedAt&&progress.preparedInputHash!==hash(preparationInput(progress.draft)))errors.push("Prepare the latest saved services and availability before publishing.");
         if(business.addressPublic)errors.push("Your operating address must remain private.");
     }
-    if (!business.name || !business.category || !business.description || !business.phone || !business.email || !business.address || !business.zip)
+    if (!business.name || !business.category || !business.phone || !business.email || !business.address || !business.zip)
         errors.push("Complete your business information and location.");
-    if (!business.draft.headline || !business.draft.description)
-        errors.push("Add a website headline and description.");
+
+    if(!business.storefrontHours||!Object.values(business.storefrontHours.weekly).some(w=>w.length))errors.push("Configure business hours before accepting new appointments.");
     if (!business.modes.length)
         errors.push("Enable at least one business mode.");
     const offerings = (await businessOfferings(tx, business.id)).filter(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)));
@@ -202,7 +204,7 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
     const geographyError=geographyProblem(business,offerings);if(geographyError)errors.push(geographyError);
     const resources = new Map((await tx.find("resources", { businessId: business.id })).map(resource => [resource.id, resource]));
     for (const item of offerings) {
-        try{publicText(item.name,business.address);publicText(item.description,business.address);}catch{errors.push("Remove contact details or links from service text.");}
+        try{publicText(item.name,business.address);}catch{errors.push("Remove contact details or links from service text.");}
         if (item.configurations.some(c => c.mode !== "QUOTE" && business.modes.includes(c.mode))) {
             const resource = item.resourceId ? resources.get(item.resourceId) : null;
             if (!resource || !Object.values(resource.hours.weekly).some(w => w.length))
@@ -252,12 +254,12 @@ export async function suspend(repo: Repository, token: string | undefined, busin
     });
 }
 /** Dedicated public DTO: no private operational radius field. */
-export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:safePublicText(o.description,"Details available when booking.",b.address),photos:o.photos,configurations};}
+export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:"",photos:o.photos,configurations};}
 
 export function publicBusiness(b: Business, offerings: Offering[]) {
  const safe=(value:string,fallback:string)=>safePublicText(value,fallback,b.address);
  const content=safeWebsiteContent(b.published!,b.address);
- return {...(offerings.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))&&b.storefrontHours?{storefrontHours:b.storefrontHours}:{}),id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.publicGeography?.label??"Local area","Local area"),timeZone:b.timeZone,address:null,locationLabel:b.publicGeography?safe(b.publicGeography.label,"Local area"):"Public service area awaiting review",selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
+ return {...(offerings.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))&&b.storefrontHours?{storefrontHours:b.storefrontHours}:{}),serviceAreaZip:b.publicGeography?.zip??"",id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.publicGeography?.label??"Local area","Local area"),timeZone:b.timeZone,address:null,locationLabel:b.publicGeography?safe(b.publicGeography.label,"Local area"):"Public service area awaiting review",selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
 }
 export async function publishedSite(repo: Repository, slug: string) {
     const site=await repo.transaction([], async (tx) => {
@@ -292,7 +294,7 @@ export async function saveSimplifiedSchedule(repo:Repository,token:string|undefi
  return repo.transaction(["tenant:"+businessId],async tx=>{await ownerScope(tx,token,businessId,now);const b=(await tx.get("businesses",businessId))!,r=await tenantRecord(tx,"resources",resourceId,businessId);
  if(b.schedulingResourceId!==r.id)throw new AppError("Use the business appointment schedule",409);
  const within:Repository={transaction:async(_locks,fn)=>fn(tx)};await saveResource(within,token,businessId,r.id,{name:r.name,capacity:v.capacity,hours:parsed},now);
- const offers=await businessOfferings(tx,b.id);if(offers.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))){if(v.storefrontHours===undefined)throw new AppError("Set storefront business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose storefront opening hours");b.storefrontHours=opening;}
+ {if(v.storefrontHours===undefined)throw new AppError("Configure business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");b.storefrontHours=opening;}
  b.revision++;await tx.put("businesses",b);return {saved:true};});
 }
 
@@ -307,7 +309,7 @@ export async function adoptSimplifiedSchedule(repo:Repository,token:string|undef
  const within:Repository={transaction:async(_locks,fn)=>fn(tx)};
  const resource=await saveResource(within,token,b.id,null,{name:"Business appointment schedule",capacity:v.capacity,hours:parsed},now);
  for(const o of offers)await saveOffering(within,token,b.id,o.id,{name:o.name,description:o.description,photos:o.photos,active:o.active,resourceId:resource.id,configurations:o.configurations.map(c=>c.mode==="SERVICE"?{...c,durationMinutes:c.durationMinutes+c.bufferBefore+c.bufferAfter,bufferBefore:0,bufferAfter:0,noticeMinutes:parsed.appointments!.noticeMinutes}:c)},now);
- b=(await tx.get("businesses",b.id))!;if(offers.some(o=>o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))){if(v.storefrontHours===undefined)throw new AppError("Review storefront business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose storefront business hours");b.storefrontHours=opening;}
+ b=(await tx.get("businesses",b.id))!;{if(v.storefrontHours===undefined)throw new AppError("Configure business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");b.storefrontHours=opening;}
  b.schedulingResourceId=resource.id;b.schedulingLegacy={adoptedAt:now.toISOString(),services:history};b.revision++;await tx.put("businesses",b);await audit(tx,b.id,"GENERATED_SCHEDULE_ADOPTED",b.ownerId,now);return {saved:true};});
 }
 

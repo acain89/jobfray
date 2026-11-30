@@ -151,7 +151,7 @@ export function offering(input: unknown, businessId: string, id: string): Offeri
         if (configurations.length !== 1 || configurations[0]?.mode !== "SERVICE") throw new AppError("New offerings must be services");
         servicePrice(configurations[0].price);
     }
-    return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120), description: string(v.description, 2000), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
+    return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120), description: string(v.description??"", 2000, false), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
 }
 export function profile(input: unknown): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);
@@ -162,7 +162,7 @@ export function profile(input: unknown): Pick<Business, "name" | "slug" | "categ
     const zip = string(v.zip, 5);
     if (!/^\d{5}$/.test(zip))
         throw new AppError("Enter a five-digit ZIP code");
-    return { name: string(v.name, 120), slug, category: string(v.category, 100), description: string(v.description, 2000), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250), addressPublic: bool(v.addressPublic), city: string(v.city, 100), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
+    return { name: string(v.name, 120), slug, category: string(v.category, 100), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250), addressPublic: bool(v.addressPublic), city: string(v.city, 100), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
 }
 export function selection(input: unknown): Selection {
     const v = record(input);

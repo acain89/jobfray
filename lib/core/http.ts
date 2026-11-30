@@ -40,8 +40,8 @@ export async function body(request: Request, max = 256000): Promise<Record<strin
     }
 }
 export function cookieValue(request: Request, name: string) { return request.headers.get("cookie")?.split(";").map(v => v.trim()).find(v => v.startsWith(name + "="))?.slice(name.length + 1); }
-export function csrf(request: Request) {
-    const origin = process.env.JOBFRAY_PUBLIC_ORIGIN ?? "https://jobfray.com";
+export function csrf(request: Request,quoteOrigin?:string) {
+    const origin = quoteOrigin??process.env.JOBFRAY_PUBLIC_ORIGIN ?? "https://jobfray.com";
     if (request.headers.get("origin") !== new URL(origin).origin || request.headers.get("sec-fetch-site") === "cross-site")
         throw new AppError("Cross-origin request rejected", 403);
     const value = cookieValue(request, CSRF);

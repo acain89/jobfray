@@ -274,12 +274,12 @@ test("new start eligibility enforces full duration, storefront hours, notice, bl
  assert.ok(!eligibleSlots(b,"o",c,r,"MOBILE",day,now,allocations).some(s=>s.startLocal.endsWith("10:15")));
  assert.deepEqual(eligibleSlots(b,"o",c,r,"STOREFRONT",day,now,[]).map(s=>s.startLocal),[day+"T09:00"]);
  const s={businessId:"b",offeringId:"o",mode:"SERVICE" as const,fulfillment:"MOBILE" as const,quantity:1,partySize:1,startLocal:day+"T09:15",endLocal:day+"T12:15",ambiguity:"REJECT" as const,contact:{name:"",phone:"",address:"",notes:""},photos:[]};
- assert.throws(()=>checkSchedule(s,c,schedule,b.timeZone,now),/generated/);
- assert.throws(()=>checkSchedule({...s,startLocal:day+"T23:00",endLocal:"2026-11-29T02:00"},c,{...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:1380,count:1,spacing:60}}}},b.timeZone,now),/starting day/);
- const noon={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:720,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T12:00",endLocal:day+"T15:00"},c,noon,b.timeZone,now));
- const zero={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:0,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T00:00",endLocal:day+"T03:00"},c,zero,b.timeZone,now));
+ assert.throws(()=>checkSchedule(s,c,schedule,b.timeZone,now,schedule),/generated/);
+ assert.throws(()=>checkSchedule({...s,startLocal:day+"T23:00",endLocal:"2026-11-29T02:00"},c,{...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:1380,count:1,spacing:60}}}},b.timeZone,now,schedule),/business hours/);
+ const noon={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:720,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T12:00",endLocal:day+"T15:00"},c,noon,b.timeZone,now,schedule));
+ const zero={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:0,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T00:00",endLocal:day+"T03:00"},c,zero,b.timeZone,now,schedule));
  const spring=new Date("2027-03-13T00:00Z"),dst={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:150,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:dst},"MOBILE","2027-03-14",spring,[]).length,0);
- const fall=new Date("2027-11-06T00:00Z"),repeat={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:90,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",{...c,durationMinutes:60},{...r,hours:repeat},"MOBILE","2027-11-07",fall,[]).length,1);
+ const fall=new Date("2027-11-06T00:00Z"),repeat={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:90,count:1,spacing:60}}}};assert.equal(eligibleSlots({...b,storefrontHours:schedule},"o",{...c,durationMinutes:60},{...r,hours:repeat},"MOBILE","2027-11-07",fall,[]).length,1);
  const blocked={...schedule,blocked:[{start:allocations[0]!.start,end:allocations[0]!.end}]};assert.ok(!eligibleSlots(b,"o",c,{...r,hours:blocked},"MOBILE",day,now,[]).some(s=>s.startLocal.endsWith("09:00")));
  const notice={...schedule,appointments:{...schedule.appointments,noticeMinutes:43200}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:notice},"MOBILE",day,now,[]).length,0);
 });

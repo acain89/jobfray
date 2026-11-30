@@ -1,3 +1,4 @@
+import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
 import {automaticPublicArea} from "@/lib/core/geography-management";
 import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule} from "@/lib/core/business";
 import {siteCalendar} from "@/lib/core/site-calendar";
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
                 }
                 catch { }
             const r = csrfResponse({ available: true, signedIn, sandbox: app.sandbox,bot:{required:!app.sandbox,siteKey:process.env.TURNSTILE_SITE_KEY??null} }, currentCsrf);
-            if(app.abuse&&(app.sandbox||(request.headers.get("host")??"")==="jobfray.com")){
+            if(app.abuse&&(app.sandbox||(request.headers.get("host")??"")==="jobfray.com"||await tenantQuoteOrigin(request,app.repo)!==undefined)){
                 const raw=jar.get(REQUEST_BROWSER)?.value,now=new Date();let valid=false;try{app.abuse.identity.read(raw,now);valid=true;}catch{}
                 if(!valid){let legacy:string|undefined;if(raw&&/^[A-Za-z0-9_-]{32,80}$/.test(raw)){const known=await app.repo.transaction([],tx=>tx.find("tokens",{subject:hash(raw),purpose:"REQUEST_CAPABILITY"},{limit:1,ranges:[{field:"expiresAt",operator:"gt",value:now.toISOString()}]}));if(known.length)legacy=raw;}
                 r.cookies.set(REQUEST_BROWSER,app.abuse.identity.issue(now,legacy),customerCookieOptions(secure()));}
@@ -111,8 +112,8 @@ export async function GET(request: Request) {
 }
 export async function POST(request: Request) {
     try {
-        csrf(request);
         const input = await body(request), op = string(input.op, 60), data = input.data ?? {}, v = data as Record<string, unknown>, app = await runtime();
+        csrf(request,["quote-submit","request-capability"].includes(op)&&!app.sandbox?await tenantQuoteOrigin(request,app.repo,string(v.businessId,80)):undefined);
         if (app.sandbox)
             requireSandbox(request);
         const now = new Date(), token = cookieValue(request, COOKIE);
@@ -204,13 +205,13 @@ export async function POST(request: Request) {
         if(op==="appointment-worker"){if(v.action!=="cancel"&&v.action!=="complete"&&v.action!=="reschedule")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).worker(token,string(v.businessId,80),string(v.requestId,80),v.action,v.details,now));}
         if(op==="appointment-review")return response(await new Appointments(app.repo,app.geocoder).review(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.details,now));
         if(op==="quote-open"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const raw=string(v.token,100);await rateLimit(app.repo,"quote-open:"+hash(raw)+":"+principal,10,now,1);await rateLimit(app.repo,"quote-open-ip:"+principal,90,now,1);await app.quotes.view(raw,now);const r=response({opened:true});r.cookies.set(QUOTE_COOKIE,raw,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
-        if(["quote-submit","quote-respond","quote-decline"].includes(op)){if(!app.quotes||!app.abuse||!app.sandbox&&!freeQuotesEnabled())throw new AppError("Free quotes are not open yet",503);if(op==="quote-respond")return response(await app.quotes.respond(token,string(v.businessId,80),string(v.quoteId,100),v.response,now));if(op==="quote-decline")return response(await app.quotes.decline(token,string(v.businessId,80),string(v.quoteId,100),now));if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);const result=await app.quotes.submit(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response({submitted:true});r.cookies.set(QUOTE_COOKIE,result.capability,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
+        if(["quote-submit","quote-respond","quote-decline"].includes(op)){if(!app.quotes||!app.abuse||!app.sandbox&&!freeQuotesEnabled())throw new AppError("Free quotes are not open yet",503);if(op==="quote-respond")return response(await app.quotes.respond(token,string(v.businessId,80),string(v.quoteId,100),v.response,now));if(op==="quote-decline")return response(await app.quotes.decline(token,string(v.businessId,80),string(v.quoteId,100),now));if(!app.sandbox)await tenantQuoteOrigin(request,app.repo,string(v.businessId,80));const result=await app.quotes.submit(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response({submitted:true});r.cookies.set(QUOTE_COOKIE,result.capability,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
         if(op==="quote-booking"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const result=await app.quotes.receipt(cookieValue(request,QUOTE_COOKIE)??"",string(v.quoteId,100),now),r=response({opened:true});r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
         if(op==="quote-convert"){if(!app.quotes||!app.abuse)throw new AppError("Quotes unavailable",503);if(!app.sandbox)requireCheckout();if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to book",403);const result=await app.quotes.convert(cookieValue(request,QUOTE_COOKIE)??"",app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response(customerResult(result));r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
         if(["customer-block","customer-unblock","customer-report"].includes(op)){if(!app.abuse)throw new AppError("Customer protection is not configured",503);return response(await app.abuse.manage(token,string(v.businessId,80),string(v.requestId,80),op==="customer-block"?"block":op==="customer-unblock"?"unblock":"report",v.reason,now));}
         if (op === "request-capability") {
             if(!app.abuse)throw new AppError("Customer protection is not configured",503);
-            if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);
+            if(!app.sandbox)await tenantQuoteOrigin(request,app.repo,string(v.businessId,80));
             const browser=app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now);
             return response(await createRequestCapability(app.repo,string(v.businessId,80),browser,now));
         }

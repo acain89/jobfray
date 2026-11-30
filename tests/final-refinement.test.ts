@@ -24,14 +24,14 @@ test("remaining capacity uses peak overlap throughout duration, not matching sta
  assert.equal(remainingCapacity(existing.map(a=>({...a,status:"RELEASED"})),{businessId:"business",resourceId:"resource",start,end},3,now),3);
  assert.throws(()=>remainingCapacity(existing,{businessId:"other",resourceId:"resource",start,end},3,now),/scope/);
 });
-test("storefront boundaries, gaps, closed dates, and blocked intervals apply to the full service; mobile stays independent",()=>{
+test("storefront boundaries, gaps, closed dates, and blocked intervals apply to the full service; mobile uses the same boundary",()=>{
  assert.doesNotThrow(()=>checkSchedule(selection("15:00"),c,h,"UTC",now,opening));
- assert.throws(()=>checkSchedule(selection("15:15"),c,h,"UTC",now,opening),/storefront/);
- assert.doesNotThrow(()=>checkSchedule(selection("16:00","MOBILE"),c,h,"UTC",now,opening));
- assert.throws(()=>checkSchedule(selection("09:00"),c,h,"UTC",now,{...opening,exceptions:{"2026-11-24":[]}}),/storefront/);
- assert.throws(()=>checkSchedule(selection("11:00"),c,h,"UTC",now,{...opening,weekly:{2:[{start:540,end:720},{start:780,end:1020}]}}),/storefront/);
- const blocked={...opening,blocked:[{start:"2026-11-24T10:30:00Z",end:"2026-11-24T11:00:00Z"}]};assert.throws(()=>checkSchedule(selection("09:00"),c,h,"UTC",now,blocked),/storefront/);assert.doesNotThrow(()=>checkSchedule(selection("09:00","MOBILE"),c,h,"UTC",now,blocked));
- const b={id:"business",timeZone:"UTC",storefrontHours:opening};const storefront=eligibleSlots(b,"service",c,resource,"STOREFRONT","2026-11-24",now,[]),mobile=eligibleSlots(b,"service",c,resource,"MOBILE","2026-11-24",now,[]);assert.equal(storefront.at(-1)!.startLocal,"2026-11-24T15:00");assert.ok(mobile.some(s=>s.startLocal.endsWith("16:45")));
+ assert.throws(()=>checkSchedule(selection("15:15"),c,h,"UTC",now,opening),/business hours/);
+ assert.throws(()=>checkSchedule(selection("16:00","MOBILE"),c,h,"UTC",now,opening),/business hours/);
+ assert.throws(()=>checkSchedule(selection("09:00"),c,h,"UTC",now,{...opening,exceptions:{"2026-11-24":[]}}),/business hours/);
+ assert.throws(()=>checkSchedule(selection("11:00"),c,h,"UTC",now,{...opening,weekly:{2:[{start:540,end:720},{start:780,end:1020}]}}),/business hours/);
+ const blocked={...opening,blocked:[{start:"2026-11-24T10:30:00Z",end:"2026-11-24T11:00:00Z"}]};assert.throws(()=>checkSchedule(selection("09:00"),c,h,"UTC",now,blocked),/business hours/);assert.throws(()=>checkSchedule(selection("09:00","MOBILE"),c,h,"UTC",now,blocked),/business hours/);
+ const b={id:"business",timeZone:"UTC",storefrontHours:opening};const storefront=eligibleSlots(b,"service",c,resource,"STOREFRONT","2026-11-24",now,[]),mobile=eligibleSlots(b,"service",c,resource,"MOBILE","2026-11-24",now,[]);assert.equal(storefront.at(-1)!.startLocal,"2026-11-24T15:00");assert.deepEqual(mobile,storefront);
  const full=eligibleSlots(b,"service",c,{...resource,capacity:1},"STOREFRONT","2026-11-24",now,[allocation("09:30","10:00")],undefined,false,undefined,true);assert.equal(full.find(s=>s.startLocal.endsWith("09:00"))!.remaining,0);
 });
 test("contact patterns reject complete evidence while ordinary business names remain allowed",()=>{
@@ -45,5 +45,5 @@ test("server calendar counts concurrent holds, uses service-specific duration, a
  const s={...selection("09:00"),businessId:f.business.id,offeringId:f.offering.id};const results=await Promise.allSettled(Array.from({length:4},()=>f.service.checkout(s,f.capability,randomUUID(),now,"synthetic-browser-capability-binding")));assert.equal(results.filter(r=>r.status==="fulfilled").length,3);assert.equal(results.filter(r=>r.status==="rejected").length,1);
  const calendar=await siteCalendar(repo,undefined,f.business.id,f.offering.id,"STOREFRONT",false,now),day=calendar.days.find(d=>d.date==="2026-11-24")!;assert.equal(day.slots.find(s=>s.startLocal.endsWith("09:15"))!.remaining,0);assert.equal(day.slots.at(-1)!.startLocal,"2026-11-24T15:00");
  const later=await siteCalendar(repo,undefined,f.business.id,f.offering.id,"STOREFRONT",false,new Date(now.getTime()+16*60000));assert.equal(later.days.find(d=>d.date==="2026-11-24")!.slots.find(s=>s.startLocal.endsWith("09:15"))!.remaining,3);
- const mobile=await siteCalendar(repo,undefined,f.business.id,f.offering.id,"MOBILE",false,now);assert.ok(mobile.days.find(d=>d.date==="2026-11-24")!.slots.some(s=>s.startLocal.endsWith("16:45")));
+ const mobile=await siteCalendar(repo,undefined,f.business.id,f.offering.id,"MOBILE",false,now);assert.equal(mobile.days.find(d=>d.date==="2026-11-24")!.slots.at(-1)!.startLocal,"2026-11-24T15:00");
 });

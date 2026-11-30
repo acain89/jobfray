@@ -762,3 +762,13 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .business-site .calendar-times button:disabled {background:#e1e3e4;color:#51585b;border-color:#879196;opacity:1;cursor:default}
 
 .business-site .calendar-times .site-button small {color:inherit}
+
+.business-site .business-mast>div {flex:1;min-width:0;overflow-wrap:anywhere}
+.service-actions {display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
+.business-site .service-panel {background:var(--site-page);color:#20332a;border:1px solid var(--site-trim);border-radius:var(--site-radius);width:min(680px,calc(100% - 2rem));max-height:90dvh;padding:1rem;overflow:auto}
+.service-panel::backdrop {background:#0008}
+.business-site .service-panel .calendar-times {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.business-site .service-panel .calendar-times .site-button {width:100%;height:88px;padding:.5rem;align-items:center;justify-content:center;text-align:center;margin:0}
+
+.business-site .service-panel {container-type:inline-size}
+.business-site .service-panel .calendar-days button.site-calendar-day strong {font-size:clamp(.625rem,4cqw,.875rem)}

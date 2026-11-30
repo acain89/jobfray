@@ -2,9 +2,11 @@ import {remainingCapacity} from "./remaining-capacity";
 import { AppError } from "./validation";
 import type { Allocation, Business, ModeConfig, Resource, Selection } from "./model";
 import { capacity } from "./booking";
-import { checkSchedule, localInstant, localParts, operatingWindows } from "./time";
+import { assertBusinessHours, checkSchedule, localInstant, localParts, operatingWindows } from "./time";
 export interface AvailabilityBudget {remaining:number;instants?:Map<string,number>}
 export function eligibleSlots(b: Pick<Business,"id"|"timeZone"|"storefrontHours">, offeringId:string, c:Exclude<ModeConfig,{mode:"QUOTE"}|{mode:"RENTAL"}>, r:Resource, fulfillment:string, date:string, now:Date, allocations:Allocation[], partySize?:number, firstOnly=false,budget?:AvailabilityBudget,includeFull=false) {
+ assertBusinessHoursForConfiguration();
+ function assertBusinessHoursForConfiguration(){if(c.mode==="SERVICE"&&(!b.storefrontHours||!Object.values(b.storefrontHours.weekly).some(w=>w.length)))assertBusinessHours(0,60000,undefined,b.timeZone);}
  const instant=(value:string,zone:string,ambiguity:"EARLIER"|"LATER")=>{if(!budget)return localInstant(value,zone,ambiguity);const cache=budget.instants??(budget.instants=new Map<string,number>()),key=zone+"|"+value+"|"+ambiguity,cached=cache.get(key);if(cached!==undefined)return cached;const result=localInstant(value,zone,ambiguity);if(cache.size<24000)cache.set(key,result);return result;};
  const businessId=b.id, slots:{start:string;end:string;startLocal:string;endLocal:string;ambiguity:"EARLIER"|"LATER";endAmbiguity:"EARLIER"|"LATER";remaining:number;capacity:number;label:string}[]=[],seen=new Set<string>();
             if(!operatingWindows(date,r.hours).length)return slots;

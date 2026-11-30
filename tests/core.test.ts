@@ -232,9 +232,9 @@ test("versioned calendars retain legacy 30-day facts and enforce 14-day service 
     const config0 = config("SERVICE");
     assert.ok(config0.mode === "SERVICE");
     const s = { businessId: "b", offeringId: "o", mode: "SERVICE" as const, fulfillment: "STOREFRONT" as const, quantity: 1, partySize: 1, startLocal: "2027-03-14T23:00", endLocal: "2027-03-15T00:00", ambiguity: "REJECT" as const, contact: { name: "", phone: "", address: "", notes: "" }, photos: [] };
-    assert.doesNotThrow(() => checkSchedule(s, config0, openHours, zone, spring));
-    assert.throws(() => checkSchedule({ ...s, endLocal: "2027-03-15T01:00" }, config0, openHours, zone, spring));
-    assert.throws(() => checkSchedule(s, { ...config0, bufferAfter: 1 }, openHours, zone, spring));
+    assert.doesNotThrow(() => checkSchedule(s, config0, openHours, zone, spring, openHours));
+    assert.throws(() => checkSchedule({ ...s, endLocal: "2027-03-15T01:00" }, config0, openHours, zone, spring, openHours));
+    assert.throws(() => checkSchedule(s, { ...config0, bufferAfter: 1 }, openHours, zone, spring, openHours));
 });
 test("DST gaps reject and repeated times require explicit disambiguation", () => {
     assert.throws(() => localInstant("2027-03-14T02:30", "America/Chicago"), /does not exist/);

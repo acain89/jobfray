@@ -34,13 +34,16 @@ export async function screenLogo(bytes:Buffer):Promise<{version:1;elapsedMs:numb
   worker=await createWorker("eng",1,{langPath:english.langPath,gzip:english.gzip,cacheMethod:"none"});
   if(timedOut)return;
   await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT,user_defined_dpi:"150"});
+  let strongestConfidence=0,mostText=0;
   for(const source of images)for(const angle of [0,90,180,270]){
    if(timedOut)return;
    const rotated=await sharp(source).rotate(angle).grayscale().normalize().png().toBuffer();
    const {data}=await worker.recognize(rotated,{}, {text:true});
+   if(data.text.replace(/\s/g,"").length>=12){strongestConfidence=Math.max(strongestConfidence,data.confidence);mostText=Math.max(mostText,data.text.replace(/\s/g,"").length);}
    // A complete contact pattern is stronger evidence than global OCR confidence for stylized lettering.
    if(prohibitedLogoText(data.text))throw new AppError(LOGO_CONTACT_MESSAGE,422);
   }
+  if(mostText>=12&&strongestConfidence<30)throw new AppError("This image could not be checked reliably. Please upload a clearer business logo.",422);
   return {version:1 as const,elapsedMs:Math.round(performance.now()-began),peakRssBytes:Math.max(peak,process.memoryUsage().rss)};
  })();
  try {

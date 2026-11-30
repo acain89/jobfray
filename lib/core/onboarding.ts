@@ -47,7 +47,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
  const issue=setupIssue(d);if(issue)throw new AppError(`Step ${issue.step+1}: ${issue.message}`);
  const workerName=string(d.workerName,120),licensed=declarationChoice(d.declarations?.licensed),insured=declarationChoice(d.declarations?.insured);
  const services=[{key:"primary",item:d.item,serving:d.serving},...(d.additionalServices??[])].map(s=>({...s,configuration:setupConfiguration({...d,item:s.item,serving:s.serving})}));
- for(const s of services)if(!s.item.name.trim()||!s.item.description.trim())throw new AppError("Add a service name and description");
+ for(const s of services)if(!s.item.name.trim())throw new AppError("Add a service name");
  const data=profile({...d.profile,modes:[...new Set([...(initial.business?.modes??[]),"SERVICE"])],latitude:0,longitude:0,addressPublic:false});
  const schedule=setupHours(d),capacity=whole(Number(d.schedule.capacity),1,10000);
  if(!Object.values(schedule.weekly).some(w=>w.length))throw new AppError("Choose working hours for at least one day");
@@ -69,7 +69,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
   const resource=await saveResource(within,token,business.id,current.resourceId,{name:string(d.schedule.name,100),capacity,hours:d.schedule.hours??{...schedule,exceptions:oldResource?.hours.exceptions??{},blocked:oldResource?.hours.blocked??[]}},now);
   const serviceIds:Record<string,string>={...current.serviceIds};
   for(const s of services){const id=s.key==="primary"?current.offeringId:(Object.hasOwn(serviceIds,s.key)?serviceIds[s.key]!:null),old=id?await tenantRecord(tx,"offerings",id,business.id):null;
-   const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
+   const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:old?.description??s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
   }
   for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
   business=(await tx.get("businesses",business.id))!;
@@ -77,7 +77,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
   if(d.schedule.travelRadius!==undefined){if(services.some(s=>s.serving.includes("TRAVEL")))business.maximumTravelMiles=Number(d.schedule.travelRadius);business.publicGeography={version:2,revision:randomUUID(),zip:projection.zip,label:projection.label,anchor:{...validated.zipPoint},confirmedAt:current.locationConfirmation!.confirmedAt,coverage:Object.fromEntries(Object.entries(projection.coverage).map(([key,r])=>[serviceIds[key]!,r]))};}
   if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
   business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);
-  if(!business.draft.headline||!business.draft.description){await autosave(within,token,business.id,business.revision,{...business.draft,headline:business.draft.headline||business.name,description:business.draft.description||business.description},now);business=(await tx.get("businesses",business.id))!;}
+  if((!initial.business||initial.business.description!==business.description)&&business.draft.description!==business.description){await autosave(within,token,business.id,business.revision,{...business.draft,description:business.description},now);business=(await tx.get("businesses",business.id))!;}
   const next:OnboardingRecord={...current,locationValidation:validated,preparedInputHash:hash(preparationInput(d)),revision:current.revision+1,businessId:business.id,resourceId:resource.id,offeringId:serviceIds.primary!,serviceIds,declarationConfirmations:business.declarations!,draft:{...d,step:5},completedAt:null};account.onboarding=next;await tx.put("accounts",account);return {progress:next,business};
  }).catch(error=>{if(error instanceof AppError&&/^(Public coverage|Confirm a public service-area|Mobile service)/.test(error.message))throw new AppError("Step 3: "+error.message,error.status);throw error;});
 }
