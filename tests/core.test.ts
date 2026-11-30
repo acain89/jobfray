@@ -57,7 +57,7 @@ async function paid(f: Awaited<ReturnType<typeof fixture>>, result: {
 test("verified email/password authentication, recovery, session revocation and token replay", async () => {
     const repo = new MemoryRepository();
     await register(repo, { email: profile.email, password }, now);
-    await assert.rejects(login(repo, profile.email, password, now), /Verify/);
+    await assert.rejects(login(repo, profile.email, password, now), /verify/i);
     const verify = await repo.transaction([], async (tx) => (await tx.find("outbox", { kind: "VERIFY_EMAIL" }))[0]!.body);
     await consumeAccountToken(repo, verify, "VERIFY_EMAIL", null, now);
     await assert.rejects(consumeAccountToken(repo, verify, "VERIFY_EMAIL", null, now), /invalid/);
@@ -67,7 +67,7 @@ test("verified email/password authentication, recovery, session revocation and t
     const reset = await repo.transaction([], async (tx) => (await tx.find("outbox", { kind: "RESET_PASSWORD" }))[0]!.body);
     await consumeAccountToken(repo, reset, "RESET_PASSWORD", "Another synthetic password 42", now);
     await assert.rejects(repo.transaction([], tx => session(tx, logged.token, now)), /Sign in/);
-    await assert.rejects(login(repo, profile.email, password, now), /incorrect/);
+    await assert.rejects(login(repo, profile.email, password, now), /incorrect/i);
     assert.ok((await login(repo, profile.email, "Another synthetic password 42", now)).token);
 });
 test("browser capabilities reject another browser and expired tokens, independently of phone", async () => {
@@ -461,7 +461,7 @@ test("reissued verification binds the replacement credentials and never activate
     const after = await repo.transaction([], tx => tx.find("outbox", { kind: "VERIFY_EMAIL" }));
     const token = after.find(r => !before.some(old => old.id === r.id))!.body;
     await consumeAccountToken(repo, token, "VERIFY_EMAIL", null, later);
-    await assert.rejects(login(repo, profile.email, password, later), /incorrect/);
+    await assert.rejects(login(repo, profile.email, password, later), /incorrect/i);
     assert.ok((await login(repo, profile.email, "Unrelated synthetic password 44", later)).token);
     await assert.rejects(consumeAccountToken(repo, before[0]!.body, "VERIFY_EMAIL", null, later));
 });

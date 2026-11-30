@@ -6,9 +6,9 @@ import type { Business, Hours, ModeConfig, Offering, Price, Selection, WebsiteCo
 export class AppError extends Error {
     constructor(message: string, public status = 400) { super(message); }
 }
-export function string(value: unknown, max = 200, required = true): string {
+export function string(value: unknown, max = 200, required = true, label?:string): string {
     if (typeof value !== "string" || value.length > max || (required && !value.trim()) || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(value))
-        throw new AppError("Invalid text field");
+        throw new AppError(label?(typeof value!=="string"||!value.trim()?"Enter "+label+".":"Check "+label+"."):"Invalid text field");
     return value.trim();
 }
 export function number(value: unknown, min: number, max: number): number {
@@ -18,17 +18,17 @@ export function number(value: unknown, min: number, max: number): number {
 }
 export function whole(value: unknown, min = 1, max = 1000000): number { return number(integer(value, min), min, max); }
 export function email(value: unknown): string {
-    const result = string(value, 254).toLowerCase();
+    let result:string;try{result=string(value,254).toLowerCase();}catch{throw new AppError("Enter a valid email address.");}
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result))
-        throw new AppError("Enter a valid email address");
+        throw new AppError("Enter a valid email address.");
     return result;
 }
 export function phone(value: unknown): string {
-    let result = string(value, 32).replace(/[ ().-]/g, "");
+    let result:string;try{result=string(value,32).replace(/[ ().-]/g,"");}catch{throw new AppError("Enter a valid phone number.");}
     if (/^[2-9]\d{2}[2-9]\d{6}$/.test(result)) result = "+1" + result;
     else if (/^1[2-9]\d{2}[2-9]\d{6}$/.test(result)) result = "+" + result;
     if (!/^\+[1-9]\d{7,14}$/.test(result) || result.startsWith("+1") && !/^\+1[2-9]\d{2}[2-9]\d{6}$/.test(result))
-        throw new AppError("Enter a valid phone number, such as (936) 555-0123. For numbers outside the US, include the country code.");
+        throw new AppError("Enter a valid phone number.");
     return result;
 }
 export function list(value: unknown, max: number): unknown[] {
@@ -151,18 +151,18 @@ export function offering(input: unknown, businessId: string, id: string): Offeri
         if (configurations.length !== 1 || configurations[0]?.mode !== "SERVICE") throw new AppError("New offerings must be services");
         servicePrice(configurations[0].price);
     }
-    return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120), description: string(v.description??"", 2000, false), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
+    return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120,true,"a service name"), description: string(v.description??"", 2000, false), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
 }
 export function profile(input: unknown): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);
     keys(v, ["name", "slug", "category", "description", "email", "phone", "address", "addressPublic", "city", "zip", "latitude", "longitude", "timeZone", "modes", "directory"]);
-    const slug = normalizeSlug(string(v.slug, 40));
-    const timeZone = string(v.timeZone, 80);
-    new Intl.DateTimeFormat("en-US", { timeZone }).format(0);
-    const zip = string(v.zip, 5);
+    const slug = normalizeSlug(string(v.slug,40,true,"your website address"));
+    const timeZone = string(v.timeZone,80,true,"your time zone");
+    try{new Intl.DateTimeFormat("en-US",{timeZone}).format(0);}catch{throw new AppError("Choose a valid time zone.");}
+    const zip = string(v.zip,5,true,"a five-digit ZIP code");
     if (!/^\d{5}$/.test(zip))
         throw new AppError("Enter a five-digit ZIP code");
-    return { name: string(v.name, 120), slug, category: string(v.category, 100), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250), addressPublic: bool(v.addressPublic), city: string(v.city, 100), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
+    return { name: string(v.name, 120,true,"your business name"), slug, category: string(v.category, 100,true,"a business category"), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
 }
 export function selection(input: unknown): Selection {
     const v = record(input);
@@ -174,7 +174,7 @@ export function selection(input: unknown): Selection {
     if(v.endAmbiguity!==undefined&&v.endAmbiguity!=="REJECT"&&v.endAmbiguity!=="EARLIER"&&v.endAmbiguity!=="LATER")throw new AppError("Invalid end-time DST selection");
     const mode = businessMode(v.mode);
     return { businessId: string(v.businessId, 80), offeringId: string(v.offeringId, 80), mode, fulfillment: fulfillment(v.fulfillment), quantity: whole(v.quantity, 1, 10000), partySize: whole(v.partySize, 1, 10000), startLocal: string(v.startLocal, 16, false), endLocal: string(v.endLocal, 16, false), ambiguity: v.ambiguity, endAmbiguity:(v.endAmbiguity??v.ambiguity) as Selection["ambiguity"],
-        contact: { ...(c.email===undefined?{}:{email:email(c.email)}), name: string(c.name, 100), phone: phone(c.phone), address: string(c.address, 250, false), notes: string(c.notes, mode === "QUOTE" ? 200 : 1000, false) }, photos: ids(v.photos, mode === "QUOTE" ? 3 : 0) };
+        contact: { ...(c.email===undefined?{}:{email:email(c.email)}), name: string(c.name, 100,true,"your name"), phone: phone(c.phone), address: string(c.address, 250, false), notes: string(c.notes, mode === "QUOTE" ? 200 : 1000, false) }, photos: ids(v.photos, mode === "QUOTE" ? 3 : 0) };
 }
 
 export function appointmentStarts(input:unknown):import("./model").AppointmentStarts {

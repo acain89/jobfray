@@ -1,3 +1,4 @@
+import {publicErrorMessage} from "./public-errors";
 import { randomUUID } from "node:crypto";
 import { InputError } from "../domain/validation";
 import { NextResponse } from "next/server";
@@ -50,9 +51,14 @@ export function csrf(request: Request,quoteOrigin?:string) {
 }
 export function csrfResponse(value: unknown, existing?: string) { const token = existing ?? secret(), r = response({ ...value as object, csrf: token }); r.cookies.set(CSRF, token, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 7 * 86400 }); return r; }
 export function failure(error: unknown) {
-    if (error instanceof AppError || error instanceof InputError)
-        return response({ error: error.message }, error instanceof AppError ? error.status : 400);
+    if (error instanceof AppError || error instanceof InputError){
+        const status=error instanceof AppError?error.status:400,code="code" in error&&typeof error.code==="string"&&/^[A-Z0-9_]{1,60}$/.test(error.code)?error.code:undefined;
+        const message=code?.startsWith("LOCATION_PROVIDER_")?"Unable to check this address. Please try again.":code==="LOCATION_NOT_FOUND"&&/^Service address/.test(error.message)?"Enter a valid service address.":publicErrorMessage(error.message,status);
+        if(status>=500)console.error(JSON.stringify({event:"request_failed",reference:randomUUID(),kind:"handled",status,...(code?{code}:{})}));
+        return response({error:message},status);
+    }
     const reference = randomUUID();
-    console.error(JSON.stringify({ event: "request_failed", reference, kind: "internal" }));
+    const kind=error instanceof Error&&/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name)?error.name:"unknown",code=typeof error==="object"&&error&&"code" in error&&typeof error.code==="string"&&/^[A-Z0-9_]{1,60}$/.test(error.code)?error.code:undefined;
+    console.error(JSON.stringify({ event: "request_failed", reference, kind: "internal",type:kind,...(code?{code}:{}) }));
     return response({ error: "The request could not be completed. Please retry.", reference }, 500);
 }

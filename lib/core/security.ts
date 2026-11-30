@@ -100,10 +100,10 @@ export async function register(repo: Repository, input: unknown, now: Date) {
     });
 }
 export async function login(repo: Repository, address: unknown, password: unknown, now: Date) {
-    if (typeof password !== "string" || password.length > 128)
-        throw new AppError("Invalid password");
+    if(typeof password!=="string"||!password.length)throw new AppError("Enter your password.");
+    if(password.length>128)throw new AppError("Use a password of no more than 128 characters.");
     const normalized = email(address), pwd = password;
-    await rateLimit(repo, "login:" + normalized, 10, now);
+    try{await rateLimit(repo, "login:" + normalized, 10, now);}catch(error){if(error instanceof AppError&&error.status===429)throw new AppError("Too many login attempts. Please try again later.",429);throw error;}
     const account = await repo.transaction(["account:" + normalized], async (tx) => (await tx.find("accounts", { email: normalized }))[0] ?? null);
     // Same scrypt work for unknown accounts, without leaking account existence.
     const encoded = account?.passwordHash ?? PASSWORD_PROFILE + ":dummy-salt:" + "0".repeat(128);
@@ -111,9 +111,9 @@ export async function login(repo: Repository, address: unknown, password: unknow
     // Legacy verification remains exact; pad its lower work factor to the current failed-login cost.
     if(encoded.startsWith("scrypt-32768:")) await scrypt(pwd,"legacy-login-cost-padding",2);
     if (!valid || !account)
-        throw new AppError("Email or password is incorrect", 401);
+        throw new AppError("Incorrect email or password.", 401);
     if (!account.verifiedAt)
-        throw new AppError("Verify your email before signing in", 403);
+        throw new AppError("Please verify your email address.", 403);
     const upgraded = encoded.startsWith(PASSWORD_PROFILE + ":") ? null : await encodePassword(pwd);
     const token = secret(), csrf = secret();
     await repo.transaction(["account:" + account.id], async (tx) => {

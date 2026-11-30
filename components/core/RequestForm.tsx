@@ -13,7 +13,7 @@ import type { PublicConfiguration } from "@/lib/core/public-geography";
 import type { Selection } from "@/lib/core/model";
 import type { CustomerSnapshot } from "@/lib/core/customer-snapshot";
 import type { CheckoutResult } from "@/lib/core/booking";
-import { api, imageUpload, money } from "./api";
+import { query, api, imageUpload, money } from "./api";
 interface Slot {
     remaining?:number;
     capacity?:number;
@@ -53,6 +53,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
         dialog.current?.close(); }, [phoneModal]);
     const editPhone = () => {dialog.current?.close();setPhoneModal(false);phoneInput.current?.focus();};
     const [partySize, setPartySize] = useState(config.mode === "RESERVATION" ? config.minimumParty : 1);
+    useEffect(()=>{if(config.mode!=="SERVICE"||config.fulfillments.length!==1)return;let live=true;void query<{slots:Slot[]}>("slots",{businessId:site.id,offeringId:offering.id,mode:config.mode,fulfillment:config.fulfillments[0]!,date,partySize:String(partySize)}).then(v=>{if(live){setSlots(v.slots);const index=v.slots.findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity);setSlot(index<0?"":String(index));}}).catch(e=>{if(live)setError((e as Error).message);});return()=>{live=false;};},[config,site.id,offering.id,date,partySize,initialStart,initialAmbiguity]);
     const endBoundary = new Date(Date.parse(lastDate + "T12:00Z") + 86400000).toISOString().slice(0, 10) + "T00:00";
     const ranged = config.mode === "RENTAL" || config.mode === "RESERVATION" && config.interval === "MULTIDAY";
     const running = useRef(false);
@@ -82,14 +83,14 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
             const f = new FormData(e.currentTarget);
             void run(async () => {
                 if (!sandbox && !enabled)
-                    throw new Error("Financial checkout is not enabled");
+                    throw new Error("Appointment payments are not open yet.");
                 const chosen = slots[Number(slot)], input: Selection = { businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment:fulfillment as "MOBILE"|"STOREFRONT", quantity: config.mode === "RENTAL" ? Number(f.get("quantity")) : 1, partySize: config.mode === "RESERVATION" ? Number(f.get("party")) : 1, startLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("start")) : chosen?.startLocal ?? "", endLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("end")) : chosen?.endLocal ?? "", ambiguity: ranged ? String(f.get("ambiguity")) as Selection["ambiguity"] : chosen?.ambiguity ?? "REJECT", endAmbiguity: ranged ? String(f.get("endAmbiguity")) as Selection["ambiguity"] : chosen?.endAmbiguity ?? "REJECT", contact: { name: String(f.get("name")), email:String(f.get("email")), phone, address: fulfillment === "MOBILE" ? String(f.get("address")) : "", notes: String(f.get("notes") ?? "") }, photos };
                 pending.current = input;
                 setResult(await api("review", { selection: input }));
             });
         }}>
       <fieldset className="stack request-fields" disabled={busy}>
-      <div className="form-grid"><label>Request type<select value={config.mode} disabled={busy} onChange={e => { setMode(e.target.value); setPhotos([]); setResult(null); pending.current = null; setPhoneModal(false); const next = offering.configurations.find(c => c.mode === e.target.value)!; setPartySize(next.mode === "RESERVATION" ? next.minimumParty : 1); setSlots([]); setSlot(""); setFulfillment(offering.configurations.find(c => c.mode === e.target.value)!.fulfillments[0]!); }}>{offering.configurations.map(c => <option value={c.mode} key={c.mode}>{c.mode}</option>)}</select></label><label>Fulfillment<select required value={fulfillment} disabled={busy} onChange={e => { setFulfillment(e.target.value as "MOBILE" | "STOREFRONT"); setSlots([]); setSlot(""); }}><option value="" disabled>Choose Mobile or Storefront</option>{config.fulfillments.map(v => <option value={v} key={v}>{v === "MOBILE" ? config.mode === "RENTAL" ? "Business delivery" : "At your location" : config.mode === "RENTAL" ? "Customer pickup" : "At the business"}</option>)}</select></label></div>
+      <div className="form-grid"><label>Request type<select value={config.mode} disabled={busy} onChange={e => { setMode(e.target.value); setPhotos([]); setResult(null); pending.current = null; setPhoneModal(false); const next = offering.configurations.find(c => c.mode === e.target.value)!; setPartySize(next.mode === "RESERVATION" ? next.minimumParty : 1); setSlots([]); setSlot(""); setFulfillment(offering.configurations.find(c => c.mode === e.target.value)!.fulfillments[0]!); }}>{offering.configurations.map(c => <option value={c.mode} key={c.mode}>{c.mode}</option>)}</select></label>{config.fulfillments.length>1&&<label>Fulfillment<select required value={fulfillment} disabled={busy} onChange={e => { setFulfillment(e.target.value as "MOBILE" | "STOREFRONT"); setSlots([]); setSlot(""); }}><option value="" disabled>Choose Mobile or Storefront</option>{config.fulfillments.map(v => <option value={v} key={v}>{v === "MOBILE" ? config.mode === "RENTAL" ? "Business delivery" : "At your location" : config.mode === "RENTAL" ? "Customer pickup" : "At the business"}</option>)}</select></label>}</div>
       <p>{priceDescription(config)} A separate customer-paid JF platform fee is shown before payment.</p>
       {config.mode === "RENTAL" && <label>Quantity<NumericInput name="quantity"  min={1} max={10000} defaultValue={1} required/></label>}
       {config.mode === "RESERVATION" && <label>Party size<NumericInput name="party" type="number" min={config.minimumParty} max={config.maximumParty} value={partySize} onChange={e => { setPartySize(Number(e.target.value)); setSlots([]); setSlot(""); }} required/></label>}
@@ -97,9 +98,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
       {config.mode !== "QUOTE" && <fieldset><legend>Choose dates and times / {site.timeZone}</legend><p>Rolling 14-day appointment calendar: {today} through {lastDate}. Availability is rechecked when your 15-minute checkout hold is created.</p>
         {ranged ? <><div className="form-grid"><label>Start<input name="start" type="datetime-local" min={today + "T00:00"} max={lastDate + "T23:59"} required/></label><label>End<input name="end" type="datetime-local" min={today + "T00:00"} max={endBoundary} required/></label></div><label>Start-time daylight-saving occurrence<select name="ambiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label><label>End-time daylight-saving occurrence<select name="endAmbiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label>{config.mode === "RENTAL" && <p>Hourly rentals use whole elapsed hours. Daily rentals use whole business-local calendar days and return at the same local clock time. Pickup and return must fit operating windows; overnight occupancy does not require the business to stay open.</p>}</> : <><div className="form-grid"><label>Date<input type="date" min={today} max={lastDate} value={date} onChange={e => { setDate(e.target.value); setSlots([]); setSlot(""); }}/></label><button type="button" disabled={busy} onClick={() => void run(async () => {
                     if(!fulfillment)throw new Error("Choose Mobile or Storefront first.");
-                    const params = new URLSearchParams({ op: "slots", businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment, date, partySize: String(partySize) }), r = await fetch("/api/core?" + params), v = await r.json();
-                    if (!r.ok)
-                        throw new Error(v.error);
+                    const v=await query<{slots:Slot[]}>("slots",{businessId:site.id,offeringId:offering.id,mode:config.mode,fulfillment,date,partySize:String(partySize)});
                     setSlots(v.slots);
                     const index=(v.slots as Slot[]).findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity);setSlot(index<0?"":String(index));
                     setMessage(v.slots.length ? "Choose an available appointment." : "No available appointments on this date.");

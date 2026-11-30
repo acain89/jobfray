@@ -1,4 +1,5 @@
 "use client";
+import {publicErrorMessage} from "@/lib/core/public-errors";
 let currentCsrf = "";
 let draftFlush: (() => Promise<void>) | undefined;
 export function registerDraftFlush(callback: (() => Promise<void>) | undefined) { draftFlush = callback; }
@@ -10,10 +11,10 @@ export async function readApplicationResponse(response: Response): Promise<unkno
     let data: unknown;
     try { data = await response.json(); }
     catch { throw new Error(response.status === 429 ? "Too many requests. Wait a moment and try again." : "JobFray could not complete this request. Please try again shortly."); }
-    if (!response.ok) throw new Error(object(data) && typeof data.error === "string" && data.error ? data.error : "Your request could not be completed. Please try again.");
+    if (!response.ok) throw new Error(object(data) && typeof data.error === "string" && data.error ? publicErrorMessage(data.error,response.status) : "Your request could not be completed. Please try again.");
     return data;
 }
-const connectionError = () => { throw new Error("Unable to connect to JobFray. Check your connection and try again."); };
+const connectionError = () => { throw new Error("Unable to connect. Please try again."); };
 async function loadSession(): Promise<AppSession> {
     const response = await fetch("/api/core?op=session", { cache: "no-store" }).catch(connectionError);
     const data = await readApplicationResponse(response);
@@ -35,29 +36,28 @@ export async function api<T = Record<string, unknown>>(op: string, data: unknown
     const body=JSON.stringify({op,data});
     const keepalive=(op==="autosave"||op==="onboarding-save")&&new TextEncoder().encode(body).byteLength<=60000;
     const r = await fetch("/api/core", { method: "POST", keepalive, headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body }).catch(connectionError);
-    if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
+    if(r.status===401&&op!=="login"&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
     const result = await readApplicationResponse(r);
     if (object(result) && typeof result.csrf === "string")
         currentCsrf = result.csrf;
     return result as T;
 }
 export async function query<T>(op: string, parameters: Record<string, string> = {}): Promise<T> {
-    const r = await fetch("/api/core?op=" + encodeURIComponent(op) + "&" + new URLSearchParams(parameters), { cache: "no-store" }), v = await r.json();
+    const r = await fetch("/api/core?op=" + encodeURIComponent(op) + "&" + new URLSearchParams(parameters), { cache: "no-store" }).catch(connectionError);
     if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
-    if (!r.ok)
-        throw new Error(v.error ?? "Unable to load");
-    return v as T;
+    return await readApplicationResponse(r) as T;
 }
 export async function imageUpload(file: File, businessId: string, kind: "BUSINESS" | "QUOTE", capability = "", purpose?:"LOGO"): Promise<string> {
     if (file.size > 5 * 1024 * 1024)
-        throw new Error("Images must be 5 MB or smaller");
+        throw new Error(purpose==="LOGO"?"Your logo must be 5 MB or smaller.":"Images must be 5 MB or smaller");
+    if(purpose==="LOGO"&&!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Please upload a JPEG, PNG, or WebP image.");
     if (!currentCsrf)
         await appSession();
-    const bytes = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(new Error("Could not read this image")); reader.readAsDataURL(file); });
-    const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability, ...(purpose?{purpose}:{}) }) }), v = await r.json();
+    const bytes = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(new Error("Unable to read this image. Please choose another file.")); reader.readAsDataURL(file); });
+    const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability, ...(purpose?{purpose}:{}) }) }).catch(connectionError);
     if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
-    if (!r.ok)
-        throw new Error(v.error ?? "Upload failed");
+    const v=await readApplicationResponse(r);
+    if(!object(v)||typeof v.id!=="string")throw new Error("Unable to upload your image. Please try again.");
     return v.id;
 }
 export const money = (cents: number | null) => cents === null ? "Price arranged directly" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);

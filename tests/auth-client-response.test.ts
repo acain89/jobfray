@@ -10,6 +10,6 @@ test("authentication response handling is actionable without exposing upstream H
 test("concurrent bootstrap shares one request, and failed mutations are not retried",async()=>{
  const original=globalThis.fetch;let bootstrap=0,mutations=0;
  try {globalThis.fetch=async(_url,init)=>{if(init?.method==="POST"){mutations++;throw new TypeError("network down");}bootstrap++;await new Promise(resolve=>setTimeout(resolve,10));return Response.json({available:true,sandbox:false,csrf:"synthetic-csrf"});};
- const sessions=await Promise.all([appSession(),appSession(),appSession()]);assert.equal(bootstrap,1);assert.ok(sessions.every(s=>s.csrf==="synthetic-csrf"));await assert.rejects(()=>api("register",{}),/Check your connection/);assert.equal(mutations,1);
+ const sessions=await Promise.all([appSession(),appSession(),appSession()]);assert.equal(bootstrap,1);assert.ok(sessions.every(s=>s.csrf==="synthetic-csrf"));await assert.rejects(()=>api("register",{}),/Unable to connect\. Please try again/);assert.equal(mutations,1);
  }finally{globalThis.fetch=original;}
 });

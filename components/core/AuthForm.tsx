@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { validEntryContext, onboardingContextKey, type BusinessEntryContext } from "@/lib/marketing";
 import { api, appSession } from "./api";
-import { PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH, NEW_PASSWORD_PATTERN } from "@/lib/domain/password";
+import { newPasswordError, PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH, NEW_PASSWORD_PATTERN } from "@/lib/domain/password";
 type AuthMode = "login" | "register" | "recover" | "verify-email" | "reset-password";
 export function AuthForm({ mode, entryLabel, entry }: { mode: AuthMode; entryLabel?: string; entry?: BusinessEntryContext }) {
   const router = useRouter();
@@ -34,7 +34,7 @@ export function AuthForm({ mode, entryLabel, entry }: { mode: AuthMode; entryLab
       <Link className="button" href="/login">Sign in</Link>
       {stage === "inbox" && <button type="button" className="text-button" onClick={() => { setStage("form"); setMessage(""); }}>Check or change your email</button>}
     </div> : <><h1>{title}</h1><p>{mode === "register" ? "No card required. A free Website for what you do." : mode === "login" ? "Your Website, Quotes, and Appointments, all in one place." : "Secure access to your JobFray account."}</p>
-      <form className="stack" method="post" onInvalid={event => { const input = event.target; if (input instanceof HTMLInputElement) setError(input.name === "password" && mode !== "login" ? PASSWORD_HINT : input.type === "email" ? "Enter a valid email address." : "Complete the required field before continuing."); }} onSubmit={async event => {
+      <form className="stack" method="post" onInvalid={event => { const input = event.target; if (input instanceof HTMLInputElement) setError(input.name === "password" && mode !== "login" ? newPasswordError(input.value)??PASSWORD_HINT : input.type === "email" ? "Enter a valid email address." : input.name==="password"?"Enter your password.":input.name==="email"?"Enter a valid email address.":"Enter the verification token."); }} onSubmit={async event => {
         event.preventDefault(); const form = event.currentTarget;
         if (!ready) { setError("Connect to JobFray before submitting. Select Try connection again below."); return; }
         setBusy(true); setError(""); setMessage(""); const fields = new FormData(form);
@@ -51,10 +51,10 @@ export function AuthForm({ mode, entryLabel, entry }: { mode: AuthMode; entryLab
         {["login", "register", "reset-password"].includes(mode) && <div><label htmlFor="auth-password">Password</label><input id="auth-password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} pattern={mode === "login" ? undefined : NEW_PASSWORD_PATTERN} required aria-describedby={mode !== "login" ? "auth-password-help" : undefined}/>{mode !== "login" && <p id="auth-password-help" className="field-help">{PASSWORD_HINT}</p>}</div>}
         {["verify-email", "reset-password"].includes(mode) && !fromLink && <label htmlFor="auth-token">Verification token<input id="auth-token" value={token} onChange={e => setToken(e.target.value)} autoComplete="off" required/></label>}
         <button className="button" disabled={busy || !ready}>{busy ? "Please wait..." : !ready ? "Connecting securely..." : mode === "login" ? "Sign in" : mode === "register" ? "Create free account" : mode === "recover" ? "Send recovery instructions" : mode === "verify-email" ? "Verify email" : "Save new password"}</button>
+        {error && <p id="auth-error" role="alert" className="error-text">{error}</p>}
       </form>
       <noscript><p>Enable JavaScript in your browser to use your account securely.</p></noscript>
     </>}
-    {error && <p id="auth-error" role="alert" className="error-text">{error}</p>}
     {connectionFailed && <button type="button" className="text-button" onClick={() => void connect()}>Try connection again</button>}
     <div className="auth-links">{mode !== "login" && <Link href="/login">Sign in</Link>}{mode !== "register" && <Link href="/register">Create an account</Link>}{mode === "login" && <Link href="/recover">Forgot password?</Link>}</div>
   </section>;

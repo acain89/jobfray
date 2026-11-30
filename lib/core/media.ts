@@ -19,13 +19,14 @@ export async function uploadImage(repo: Repository, input: {
     capability?: string | undefined;
     browser?: string | undefined;
 }, now: Date, storage?: MediaStorage) {
-    if (input.bytes.length > 5 * 1024 * 1024 || input.bytes.length < 12)
-        throw new AppError("Images must be 5 MB or smaller", 413);
+    if (input.bytes.length > 5 * 1024 * 1024)
+        throw new AppError(input.purpose==="LOGO"?"Your logo must be 5 MB or smaller.":"Images must be 5 MB or smaller", 413);
+    if(input.bytes.length<12)throw new AppError(input.purpose==="LOGO"?"Please upload a JPEG, PNG, or WebP image.":"Upload a valid JPEG, PNG or WebP image");
     const isJpeg = input.bytes[0] === 255 && input.bytes[1] === 216 && input.bytes[2] === 255;
     const isPng = input.bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     const isWebp = input.bytes.toString("ascii", 0, 4) === "RIFF" && input.bytes.toString("ascii", 8, 12) === "WEBP";
     if (!(isJpeg && input.contentType === "image/jpeg" || isPng && input.contentType === "image/png" || isWebp && input.contentType === "image/webp"))
-        throw new AppError("Upload a valid JPEG, PNG or WebP image");
+        throw new AppError(input.purpose==="LOGO"?"Please upload a JPEG, PNG, or WebP image.":"Upload a valid JPEG, PNG or WebP image");
     await repo.transaction(["tenant:" + input.businessId], async (tx) => {
         if (input.kind === "BUSINESS")
             await ownerScope(tx, input.session, input.businessId, now);
@@ -38,14 +39,14 @@ export async function uploadImage(repo: Repository, input: {
     if (input.kind === "QUOTE")
         await rateLimit(repo, "quote-upload-browser:" + hash(input.browser ?? ""), 12, now);
     if (decoding >= 2)
-        throw new AppError("Image processing is busy. Please retry.", 429);
+        throw new AppError(input.purpose==="LOGO"?"Unable to check your logo. Please try again.":"Image processing is busy. Please retry.", 429);
     decoding++;
     let bytes: Buffer;
     try {
         bytes = await sharp(input.bytes, { limitInputPixels: 24000000, animated: false }).rotate().resize({ width: 1920, height: 1920, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
     }
     catch {
-        throw new AppError("This image cannot be safely decoded");
+        throw new AppError(input.purpose==="LOGO"?"Please upload a clearer image.":"This image cannot be safely decoded");
     }
     finally {
         decoding--;
