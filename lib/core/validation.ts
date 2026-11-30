@@ -1,3 +1,4 @@
+import {CURATED_COMPONENT_COLORS} from "../domain/website-presentation";
 import { normalizeSlug } from "../domain/website";
 import { servicePrice } from "../domain/service-catalog";
 import { businessMode, fulfillment, integer, keys, parseBusinessModes, parseFulfillments, record } from "../domain/validation";
@@ -43,12 +44,13 @@ export function bool(value: unknown): boolean {
 }
 export function content(input: unknown): WebsiteContent {
     const v = record(input);
-    keys(v, ["headline", "description", "gallery", "testimonials", "theme"]);
+    keys(v, ["headline", "description", "gallery", "testimonials", "theme", "logo"]);
     const t = record(v.theme);
-    keys(t, ["page", "components", "trim", "button", "letters"]);
+    keys(t, ["page", "components", "trim", "button", "letters", "componentColor"]);
     if (!["ROUND", "SOFT", "SQUARE"].includes(String(t.button)))
         throw new AppError("Invalid button style");
-    return { headline: string(v.headline, 120, false), description: string(v.description, 3000, false), gallery: ids(v.gallery),
+    if(t.componentColor!==undefined&&!CURATED_COMPONENT_COLORS.includes(String(t.componentColor)))throw new AppError("Invalid component color");
+    return { ...(v.logo!==undefined?{logo:v.logo===null?null:string(v.logo,80)}:{}), headline: string(v.headline, 120, false), description: string(v.description, 3000, false), gallery: ids(v.gallery),
         testimonials: list(v.testimonials, 6).map(item => {
             const r = record(item);
             keys(r, ["name", "text", "genuine"]);
@@ -56,7 +58,7 @@ export function content(input: unknown): WebsiteContent {
                 throw new AppError("Only genuine testimonials may be published");
             return { name: string(r.name, 80), text: string(r.text, 500), genuine: true };
         }),
-        theme: { page: whole(t.page, 0, 9), components: whole(t.components, 0, 9), trim: whole(t.trim, 0, 9), letters: whole(t.letters, 0, 4), button: t.button as WebsiteContent["theme"]["button"] } };
+        theme: { ...(t.componentColor!==undefined?{componentColor:String(t.componentColor)}:{}), page: whole(t.page, 0, 9), components: whole(t.components, 0, 9), trim: whole(t.trim, 0, 9), letters: whole(t.letters, 0, 4), button: t.button as WebsiteContent["theme"]["button"] } };
 }
 export function hours(input: unknown): Hours {
     const v = record(input);

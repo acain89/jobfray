@@ -727,3 +727,25 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .duration-input>.form-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:699px){.weekly-schedule .schedule-header {display:none}.weekly-schedule .schedule-day {grid-template-columns:minmax(0,1fr);gap:.6rem;padding:.8rem 0}.weekly-schedule .schedule-day .form-grid {grid-template-columns:minmax(0,1fr);gap:.8rem}.weekly-schedule .clock-controls select {min-height:44px}.dashboard .duration-input>.form-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
  .worker-website-main { width: 100%; min-height: 100dvh; }
+
+/* Compact appointment dates retain their geometry across themes and previews. */
+.business-site .calendar-days {grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(.15rem,1vw,.5rem)}
+.business-site .site-calendar-day {background:#fff;color:#263238;border:1px solid #879196;border-radius:0;padding:.65rem .1rem;min-height:76px;font-size:.875rem;box-shadow:none}
+.business-site .site-calendar-day:disabled {background:#e1e3e4;color:#51585b;opacity:1;cursor:default}
+.business-site .site-calendar-day[aria-pressed="true"] {border:1px solid #879196;outline:3px solid #36454f;outline-offset:-3px}
+.business-logo {display:block;object-fit:contain;max-width:160px;height:120px;margin-bottom:1rem}
+.appointment-duration,.business-hours {background:var(--site-component);color:#20332a;padding:1rem;border-left:3px solid var(--site-trim)}
+.appointment-duration {display:grid;gap:.3rem;margin-top:.75rem}
+.fulfillment-indicator {display:block;margin:.5rem 0;font-weight:600}
+
+.day-selector {grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem}
+.day-selector .check {display:flex;flex-direction:column;align-items:center;min-width:0;padding:.4rem .1rem;font-size:.875rem}
+
+.business-site .calendar-days button.site-calendar-day {background:#fff;color:#263238;padding:.65rem 0;border-radius:0;white-space:nowrap;letter-spacing:-.02em;line-height:1.4;font-size:.875rem}
+.business-site .calendar-days button.site-calendar-day:disabled {background:#e1e3e4;color:#51585b}
+.business-site .calendar-days button.site-calendar-day:not(:disabled):hover {background:#fff;color:#263238;border-color:#36454f}
+
+.builder-layout .preview-scroll {container-type:inline-size}
+@container (max-width:320px) {.business-site .calendar-days button.site-calendar-day strong {font-size:.75rem}}
+
+.business-site .appointment-calendar {padding-inline:3%}

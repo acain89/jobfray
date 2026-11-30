@@ -151,20 +151,22 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
 }
 export async function autosave(repo: Repository, token: string | undefined, businessId: string, revision: number, input: unknown, now: Date, design = true) {
     const draft = content(input);
-    for(const text of [draft.headline,draft.description,...draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text);
+    for(const text of [draft.headline,draft.description])publicText(text);
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         await ownerScope(tx, token, businessId, now);
         const business = (await tx.get("businesses", businessId))!;
-        for(const text of [draft.headline,draft.description,...draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text,business.address);
+        for(const text of [draft.headline,draft.description])publicText(text,business.address);
         if (business.revision !== revision)
             throw new AppError("The website changed in another tab. Reload before saving.", 409);
-        for (const image of draft.gallery) {
+        for (const image of [...draft.gallery,...(draft.logo?[draft.logo]:[])]) {
             const media = await tenantRecord(tx, "media", image, businessId);
             if (media.kind !== "BUSINESS")
-                throw new AppError("Invalid gallery image");
+                throw new AppError("Invalid business image");
         }
         if (!design)
             draft.theme = business.draft.theme;
+        draft.gallery = business.draft.gallery;
+        draft.testimonials = business.draft.testimonials;
         business.draft = draft;
         business.revision++;
         await tx.put("businesses", business);
@@ -179,7 +181,7 @@ export async function saveWorkerDetails(repo:Repository,token:string|undefined,b
 }
 export async function readiness(tx: Transaction, business: Business): Promise<string[]> {
     const errors: string[] = [];
-    try{for(const text of [business.name,business.category,business.city,business.description,business.draft.headline,business.draft.description,...business.draft.testimonials.flatMap(t=>[t.name,t.text])])publicText(text,business.address);}catch{errors.push("Remove contact details, addresses, links or HTML from public website text.");}
+    try{for(const text of [business.name,business.category,business.city,business.description,business.draft.headline,business.draft.description])publicText(text,business.address);}catch{errors.push("Remove contact details, addresses, links or HTML from public website text.");}
     if(business.workerOnboardingVersion===2){
         if(!business.workerName?.trim())errors.push("Add your private worker name.");
         try{declarations(business.declarations);}catch{errors.push("Confirm licensing and insurance separately before publishing.");}

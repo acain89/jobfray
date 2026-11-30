@@ -24,3 +24,18 @@ test("production canonical redirects and tenant rewrites preserve API bytes and 
 
 test("public mutations reject contact and custom-domain injection without partial writes",async()=>{const f=await ready(),before=await f.repo.transaction([],tx=>tx.get("businesses",f.b.id));assert.ok(before);await assert.rejects(autosave(f.repo,f.token,f.b.id,before.revision,{...before.draft,description:"Contact private@example.com"},now),/contact details/);await assert.rejects(saveProfile(f.repo,f.token,{...profile,description:profile.address},now),/contact details/);await assert.rejects(saveProfile(f.repo,f.token,{...profile,customDomain:"outside.example"},now));assert.deepEqual(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)),before);});
 test("publication rechecks legacy draft text and cannot publish a bypassed contact instruction",async()=>{const f=await ready();await f.repo.transaction([],async tx=>{const b=(await tx.get("businesses",f.b.id))!;b.draft.description="Text me at 555-0123";await tx.put("businesses",b);});await assert.rejects(publish(f.repo,f.token,f.b.id,now),/contact details/);assert.equal(await publishedSite(f.repo,profile.slug),null);});
+
+
+test("explicit logos stay tenant-scoped, publish, replace, remove, and preserve historical media",async()=>{
+ const {uploadImage,readImage}=await import("../lib/core/media"),sharp=(await import("sharp")).default;
+ const f=await ready(),image=await sharp({create:{width:40,height:40,channels:3,background:"#ACE1AF"}}).png().toBuffer();
+ const upload=()=>uploadImage(f.repo,{businessId:f.b.id,kind:"BUSINESS",session:f.token,bytes:image,contentType:"image/png"},now);
+ const historical=await upload(),logo=await upload(),replacement=await upload();
+ await f.repo.transaction([],async tx=>{const b=(await tx.get("businesses",f.b.id))!;b.draft.gallery=[historical.id];b.draft.testimonials=[{name:"Historical",text:"Preserved internally",genuine:true}];await tx.put("businesses",b);});
+ const save=async(id:string|null)=>{const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)))!;await autosave(f.repo,f.token,b.id,b.revision,{...b.draft,logo:id},now);};
+ await save(logo.id);await publish(f.repo,f.token,f.b.id,now);assert.equal((await publishedSite(f.repo,profile.slug))!.content.logo,logo.id);assert.equal((await readImage(f.repo,logo.id,undefined,undefined,now)).id,logo.id);
+ const outsider=await owner(f.repo,"logo-outsider@example.test"),other=await saveProfile(f.repo,outsider.token,{...profile,slug:"other-logo-business"},now),foreign=await uploadImage(f.repo,{businessId:other.id,kind:"BUSINESS",session:outsider.token,bytes:image,contentType:"image/png"},now);
+ await assert.rejects(save(foreign.id));await save(replacement.id);await publish(f.repo,f.token,f.b.id,now);assert.equal((await publishedSite(f.repo,profile.slug))!.content.logo,replacement.id);
+ await save(null);await publish(f.repo,f.token,f.b.id,now);const projected=(await publishedSite(f.repo,profile.slug))!.content;assert.equal(projected.logo,null);assert.deepEqual(projected.gallery,[]);assert.deepEqual(projected.testimonials,[]);
+ const stored=(await f.repo.transaction([],tx=>tx.get("businesses",f.b.id)))!;assert.deepEqual(stored.draft.gallery,[historical.id]);assert.equal(stored.draft.testimonials[0]!.text,"Preserved internally");for(const id of [historical.id,logo.id,replacement.id])assert.ok(await f.repo.transaction([],tx=>tx.get("media",id)));
+});

@@ -39,5 +39,5 @@ export function directoryRow(b:Business,offerings:Offering[],q:DirectoryQuery,po
  if(!fulfillments.length)continue;
  matched.push({name:safePublicText(o.name,"Service",b.address),modes:["SERVICE"],priceLabel:c.price.kind==="FIXED"||c.price.kind==="ESTIMATED"||c.price.kind==="QUOTE_REQUIRED"?servicePriceLabel(servicePrice(c.price)):"Arrange the service price with the worker",quoteRequired:c.price.kind==="QUOTE_REQUIRED",fulfillments});}
  if(!matched.length)return null;
- return {slug:b.slug,name:safePublicText(b.name,"Local business",b.address),category:safePublicText(b.category,"Local services",b.address),city:safePublicText(b.publicGeography.label,"Local area",b.address),distance:distance===null?null:Math.round(distance/5)*5,offerings:matched,matchingServices:matched.length,licensed,insured,...(b.published.gallery[0]?{image:"/media/"+encodeURIComponent(b.published.gallery[0])}: {})};
+ return {slug:b.slug,name:safePublicText(b.name,"Local business",b.address),category:safePublicText(b.category,"Local services",b.address),city:safePublicText(b.publicGeography.label,"Local area",b.address),distance:distance===null?null:Math.round(distance/5)*5,offerings:matched,matchingServices:matched.length,licensed,insured,...(b.published.logo?{image:"/media/"+encodeURIComponent(b.published.logo)}: {})};
 }

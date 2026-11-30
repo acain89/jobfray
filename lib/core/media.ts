@@ -90,7 +90,7 @@ export async function readImage(repo: Repository, id: string, sessionToken: stri
             throw new AppError("Image not found", 404);
         if (image.kind === "BUSINESS" && business.status === "PUBLISHED" && business.published) {
             const offerings = await tx.find("offerings", { businessId: business.id });
-            if (business.published.gallery.includes(id) || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))
+            if (business.published.logo === id || business.published.gallery.includes(id) || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))
                 return image;
         }
         if(quoteToken&&image.quoteId){try{const q=await quoteCapability(tx,quoteToken,now);if(q.id===image.quoteId&&q.photos.includes(id)&&q.state!=="DECLINED"&&q.state!=="EXPIRED"&&Date.parse(q.expiresAt)>now.getTime())return image;}catch{}}

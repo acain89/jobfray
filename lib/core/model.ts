@@ -28,6 +28,7 @@ export interface Token {
     context: string;
 }
 export interface Theme {
+    componentColor?: string;
     page: number;
     components: number;
     trim: number;
@@ -35,6 +36,7 @@ export interface Theme {
     letters: number;
 }
 export interface WebsiteContent {
+    logo?: string | null;
     headline: string;
     description: string;
     gallery: string[];

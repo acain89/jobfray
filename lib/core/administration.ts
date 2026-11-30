@@ -82,7 +82,7 @@ export async function cleanup(repo: Repository, now: Date) {
         for(const image of businessImages){
             if(Date.parse(image.createdAt)>now.getTime()-86400000)continue;
             const b=await tx.get("businesses",image.businessId);
-            if(b?.draft.gallery.includes(image.id)||b?.published?.gallery.includes(image.id)||(await tx.find("offerings",{businessId:image.businessId},{limit:1,containsPhoto:image.id})).length)continue;
+            if(b?.draft.logo===image.id||b?.published?.logo===image.id||b?.draft.gallery.includes(image.id)||b?.published?.gallery.includes(image.id)||(await tx.find("offerings",{businessId:image.businessId},{limit:1,containsPhoto:image.id})).length)continue;
             if(image.storage)await tx.put("operations",{id:"media-delete:"+image.id,businessId:image.businessId,kind:"MEDIA_DELETE",state:"PENDING",availableAt:now.toISOString(),attempts:0,leaseUntil:null,payload:{asset:image.storage}});
             await tx.remove("media",image.id);removed++;
         }

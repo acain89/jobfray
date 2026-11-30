@@ -27,7 +27,7 @@ export function assertGeography(b:Business,offers:Offering[]) {if(geographyProbl
 export function publicAnchor(b:Business):Point|null{return b.publicGeography?.anchor??null;}
 export function checkAddress(b:Business,o:Offering,point:Point){const c=o.configurations.find(c=>c.mode==="SERVICE"),g=b.publicGeography,r=publicCoverageRadius(g,o.id);
  if(!g||r===undefined||!c||!c.fulfillments.includes("MOBILE"))throw new AppError("Mobile service is temporarily unavailable.",503);
- if(distanceMiles(point,g.anchor)>r)throw new AppError("This address is outside the published service area.",422);
+ if(distanceMiles(point,g.anchor)>r)throw new AppError("This address is outside the published service area. Use another service address or choose a different business.",422);
  // Defense in depth; certified coverage guarantees this for all admitted points.
  if(distanceMiles(point,b)>c.radiusMiles)throw new AppError("Mobile service is temporarily unavailable.",503);
 }
