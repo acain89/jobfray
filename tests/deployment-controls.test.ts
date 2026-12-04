@@ -7,7 +7,8 @@ const key = "synthetic-worker-control-".repeat(3);
 const url = "postgresql://jobfray_app:synthetic@dpg-dc2u9qmtlv9c738ork2g-a.oregon-postgres.render.com/jobfray?sslmode=require&sslaccept=strict&schema=public&connection_limit=2&pool_timeout=10&connect_timeout=10";
 test("deployment database URL pins restricted identity, verified public TLS and bounded pool", () => {
     const accepted = new URL(verifiedDatabaseURL(url));
-    assert.equal(accepted.searchParams.get("sslaccept"), "strict"); assert.equal(accepted.searchParams.get("connection_limit"), "2"); assert.match(accepted.searchParams.get("sslcert")!, /isrg-root-x1.pem$/);
+    assert.equal(accepted.searchParams.get("sslaccept"), "strict"); assert.equal(accepted.searchParams.get("connection_limit"), "1"); assert.match(accepted.searchParams.get("sslcert")!, /isrg-root-x1.pem$/);
+    assert.equal(new URL(verifiedDatabaseURL(url.replace("connection_limit=2","connection_limit=1"))).searchParams.get("connection_limit"),"1");
     for (const bad of [url.replace("jobfray_app:", "jobfray_owner:"), url.replace(".oregon-postgres.render.com", ""), url.replace("sslaccept=strict", "sslaccept=accept_invalid_certs"), url.replace("connection_limit=2", "connection_limit=20"), url + "&sslmode=disable", url + "&sslrootcert=arbitrary"]) assert.throws(() => verifiedDatabaseURL(bad));
 });
 test("maintenance operator channel is authenticated and cannot create customer checkout", async () => {
