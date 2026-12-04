@@ -129,14 +129,14 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
                 const kind = String(f.get("SERVICE-price"));
                 const price = kind === "QUOTE_REQUIRED" ? { kind } : kind === "ESTIMATED" ? { kind, minimumCents: cents(f.get("SERVICE-minimum-price")), maximumCents: cents(f.get("SERVICE-maximum-price")) } : { kind, cents: cents(f.get("SERVICE-cents")) };
                 const configs = retired ? offering!.configurations : [{ mode: "SERVICE", fulfillments: (["MOBILE", "STOREFRONT"] as const).filter(v => f.has("SERVICE-" + v)), radiusMiles: Number(f.get("SERVICE-radius")), price, durationMinutes: Number(f.get("SERVICE-duration")), bufferBefore: Number(f.get("SERVICE-before")), bufferAfter: Number(f.get("SERVICE-after")), noticeMinutes: Number(f.get("SERVICE-notice")) }];
-                await api("save-offering", { businessId: business.id, id: offering?.id, offering: { name: f.get("name"), photos, active: f.has("active"), resourceId: retired ? offering!.resourceId : f.get("resourceId") || null, configurations: configs } });
+                await api("save-offering", { businessId: business.id, id: offering?.id, offering: { name: f.get("name"), description:f.get("description"), photos, active: f.has("active"), resourceId: retired ? offering!.resourceId : f.get("resourceId") || null, configurations: configs } });
                 onSaved();
             }
             catch (err) {
                 setError((err as Error).message);
             }
         }}>
-    <h2>{offering ? "Edit service" : "Add a service"}</h2><label>Name<input name="name" defaultValue={offering?.name} maxLength={120} required/></label>
+    <h2>{offering ? "Edit service" : "Add a service"}</h2><label>Name<input name="name" defaultValue={offering?.name} maxLength={120} required/></label><label>Service description (optional)<textarea name="description" defaultValue={offering?.description??""} maxLength={2000}/></label>
     {retired ? <p>Historical offering. Its retired configurations and capacity pool are preserved; they cannot be changed or reactivated. Create a service for new work.</p> : <>{business.schedulingResourceId?<input type="hidden" name="resourceId" value={business.schedulingResourceId}/>:<label>Shared capacity pool<select name="resourceId" required defaultValue={offering?.resourceId ?? ""}><option value="">Choose availability and capacity</option>{resources.map(r => <option value={r.id} key={r.id}>{r.name} / {r.capacity} units</option>)}</select></label>}<ServiceFields business={business} config={offering?.configurations.find(c => c.mode === "SERVICE")}/></>}
     <label>Offering photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={async (e) => {
             try {

@@ -1,7 +1,6 @@
 import {BusinessMark} from "../BusinessMark";
 import {durationLabel,fulfillmentLabel} from "@/lib/domain/website-presentation";
 import {ServiceActions} from "./ServiceActions";
-import { servicePriceLabel } from "@/lib/domain/service-catalog";
 import type { CSSProperties } from "react";
 import type { PublicConfiguration } from "@/lib/core/public-geography";
 import type { WebsiteContent } from "@/lib/core/model";
@@ -46,8 +45,8 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     <section className="business-section"><p>Serving area code {site.serviceAreaZip??""}</p></section>
     <section id={preview ? undefined : "offerings"} className="business-section"><h2>Services</h2><div className="grid two">
       {site.offerings.map(o => <article className="business-card" key={o.id}>
-        <h3>{o.name}</h3>
-        {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "QUOTE_REQUIRED" ? "Custom quote required." : c.price.kind === "ESTIMATED" ? servicePriceLabel(c.price) : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
+        <h3>{o.name}</h3>{o.description&&<p>{o.description}</p>}
+        {o.configurations.map(c => <div key={c.mode} className="offering-action"><span>{c.price.kind === "QUOTE_REQUIRED" ? "Custom quote required." : c.price.kind === "ESTIMATED" ? `Estimated price range: $${(c.price.minimumCents/100).toFixed(2)} - $${(c.price.maximumCents/100).toFixed(2)}` : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
           <p className="fulfillment-indicator">{fulfillmentLabel(c.fulfillments)}</p>
           {c.mode==="SERVICE"&&<div className="appointment-duration"><span>Typical appointment duration:</span><strong>{durationLabel(c.durationMinutes)}</strong></div>}
         </div>)}

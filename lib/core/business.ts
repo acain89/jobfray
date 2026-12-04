@@ -113,7 +113,7 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
         const scope = await ownerScope(tx, token, businessId, now), business = (await tx.get("businesses", businessId))!;
         publicText(data.name,business.address);
         const previous = id ? await tenantRecord(tx, "offerings", id, businessId) : null;
-        if(previous)data.description=previous.description;
+        if(previous&&!(typeof input==="object"&&input!==null&&"description" in input))data.description=previous.description;else publicText(data.description,business.address);
         if(business.schedulingResourceId&&data.configurations.some(c=>c.mode==="SERVICE")){
          if(data.resourceId!==business.schedulingResourceId)throw new AppError("Use your business appointment schedule for this service");
          for(const c of data.configurations)if(c.mode==="SERVICE"&&(c.bufferBefore!==0||c.bufferAfter!==0))throw new AppError("Include the full job commitment in the service duration");
@@ -254,7 +254,7 @@ export async function suspend(repo: Repository, token: string | undefined, busin
     });
 }
 /** Dedicated public DTO: no private operational radius field. */
-export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:"",photos:o.photos,configurations};}
+export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:safePublicText(o.description,"",b.address),photos:o.photos,configurations};}
 
 export function publicBusiness(b: Business, offerings: Offering[]) {
  const safe=(value:string,fallback:string)=>safePublicText(value,fallback,b.address);

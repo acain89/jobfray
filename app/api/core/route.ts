@@ -1,3 +1,5 @@
+import {completeEmailVerification} from "@/lib/core/email-verification";
+import {resendVerification} from "@/lib/core/security";
 import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
 import {automaticPublicArea} from "@/lib/core/geography-management";
 import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule} from "@/lib/core/business";
@@ -20,7 +22,7 @@ import { trustedPrincipal } from "@/lib/core/edge";
 import { subscribePush, unsubscribePush } from "@/lib/core/push";
 import { cookies } from "next/headers";
 import { runtime, applicationEnabled, requireSandbox, requireCheckout,freeQuotesEnabled } from "@/lib/core/runtime";
-import { body, response, failure, csrf, csrfResponse, COOKIE, CONFIRMATION, REQUEST_BROWSER,QUOTE_COOKIE, secure, cookieValue } from "@/lib/core/http";
+import { body, response, failure, csrf, csrfResponse, COOKIE, CSRF, CONFIRMATION, REQUEST_BROWSER,QUOTE_COOKIE, secure, cookieValue } from "@/lib/core/http";
 import { AppError, string, whole, phone, selection as parseSelection } from "@/lib/core/validation";
 import { register, login, recover, consumeAccountToken, session, ownerScope, rateLimit, hash } from "@/lib/core/security";
 import { saveProfile, workspace, saveOffering, saveResource, autosave, publish, unpublish, suspend, readiness, ownerBusiness } from "@/lib/core/business";
@@ -38,7 +40,8 @@ export async function GET(request: Request) {
             if (app.sandbox)
                 requireSandbox(request);
             let signedIn = false;
-            let currentCsrf: string | undefined;
+            const browserCsrf=jar.get(CSRF)?.value;
+            let currentCsrf=browserCsrf&&/^[A-Za-z0-9_-]{43}$/.test(browserCsrf)?browserCsrf:undefined;
             if (token)
                 try {
                     const current = await app.repo.transaction([], tx => session(tx, token, new Date()));
@@ -128,7 +131,7 @@ export async function POST(request: Request) {
         await rateLimit(app.repo, "http:" + op + ":" + hash(token ?? cookieValue(request, "__Host-jf_csrf") ?? cookieValue(request, "jf_csrf") ?? "anonymous"), 200, now, 1);
         if(op==="admin-retry-operation")return response(await retryOperational(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.id,100),string(v.kind,30),string(v.evidence,500),now));
         if (op === "register")
-            return response(await register(app.repo, data, now));
+            return response(await register(app.repo, data, now,cookieValue(request,CSRF)));
         if (op === "login") {
             const result = await login(app.repo, v.email, v.password, now), r = csrfResponse({ signedIn: true }, result.csrf);
             r.cookies.set(COOKIE, result.token, { httpOnly: true, secure: secure(), sameSite: "lax", path: "/", maxAge: 7 * 86400 });
@@ -136,8 +139,13 @@ export async function POST(request: Request) {
         }
         if (op === "recover")
             return response(await recover(app.repo, v.email, now));
-        if (op === "verify-email" || op === "reset-password")
-            return response(await consumeAccountToken(app.repo, v.token, op === "verify-email" ? "VERIFY_EMAIL" : "RESET_PASSWORD", v.password, now));
+        if(op==="resend-verification")return response(await resendVerification(app.repo,v.email,now));
+        if(op==="verify-email"||op==="verify-email-auto"||op==="verify-email-signin"){
+            const result=await completeEmailVerification(app.repo,v.token,cookieValue(request,CSRF)??"",now,op==="verify-email-signin"?{email:v.email,password:v.password}:undefined);
+            if("token" in result&&typeof result.token==="string"&&"csrf" in result&&typeof result.csrf==="string"){const r=csrfResponse({state:result.state,message:result.message,signedIn:true},result.csrf);r.cookies.set(COOKIE,result.token,{httpOnly:true,secure:secure(),sameSite:"lax",path:"/",maxAge:7*86400});return r;}
+            return response(result);
+        }
+        if(op==="reset-password")return response(await consumeAccountToken(app.repo,v.token,"RESET_PASSWORD",v.password,now));
         if (op === "logout") {
             if (token) {
                 await unsubscribePush(app.repo, token, now);

@@ -68,7 +68,7 @@ async function issue(tx: Transaction, purpose: Token["purpose"], subject: string
     await tx.put("tokens", { id: randomUUID(), hash: hash(raw), purpose, subject, context, expiresAt: new Date(now.getTime() + minutes * 60000).toISOString(), usedAt: null, attempts: 0 });
     return raw;
 }
-export async function register(repo: Repository, input: unknown, now: Date) {
+export async function register(repo: Repository, input: unknown, now: Date,browserProof?:string) {
     const v = input as {
         email?: unknown;
         password?: unknown;
@@ -87,14 +87,14 @@ export async function register(repo: Repository, input: unknown, now: Date) {
                 await tx.put("accounts", existing);
                 for (const old of await tx.find("tokens", { subject: existing.id }))
                     if (!old.usedAt) await tx.put("tokens", { ...old, usedAt: now.toISOString() });
-                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60, hash(encoded));
+                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60, hash(encoded)+(browserProof?"|"+hash(browserProof):""));
                 await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + existing.id + ":" + hash(token) }, now);
             }
             return { message: "If eligible, a verification email has been queued." };
         }
         const id = randomUUID();
         await tx.put("accounts", { id, email: address, passwordHash: encoded, verifiedAt: null, createdAt: now.toISOString(), onboarding: emptyOnboarding(entry) });
-        const token = await issue(tx, "VERIFY_EMAIL", id, now, 60, hash(encoded));
+        const token = await issue(tx, "VERIFY_EMAIL", id, now, 60, hash(encoded)+(browserProof?"|"+hash(browserProof):""));
         await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + id + ":" + hash(token) }, now);
         return { message: "If eligible, a verification email has been queued." };
     });
@@ -169,7 +169,7 @@ export async function consumeAccountToken(repo: Repository, raw: unknown, purpos
         const account = await tx.get("accounts", token.subject);
         if (!account)
             throw new AppError("Invalid account");
-        if (purpose === "VERIFY_EMAIL" && (account.verifiedAt || token.context !== hash(account.passwordHash)))
+        if (purpose === "VERIFY_EMAIL" && (account.verifiedAt || token.context.split("|")[0] !== hash(account.passwordHash)))
             throw new AppError("This verification link is invalid or expired");
         if (encoded)
             account.passwordHash = encoded;
@@ -194,4 +194,22 @@ export async function consumeAccountToken(repo: Repository, raw: unknown, purpos
         }
     });
     return { message: purpose === "VERIFY_EMAIL" ? "Email verified. You can sign in." : "Password updated. Sign in with your new password." };
+}
+
+/** Resending preserves credentials and setup; its response never reveals account existence. */
+export async function resendVerification(repo:Repository,address:unknown,now:Date){
+ const normalized=email(address);await rateLimit(repo,"resend-verification:"+normalized,4,now,60);
+ await repo.transaction(["account:"+normalized],async tx=>{const account=(await tx.find("accounts",{email:normalized}))[0];if(!account||account.verifiedAt)return;
+ const previous=await tx.find("tokens",{subject:account.id,purpose:"VERIFY_EMAIL"}),credential=hash(account.passwordHash),binding=previous.find(t=>t.context.split("|")[0]===credential&&t.context.split("|")[1])?.context.split("|")[1];
+ for(const old of previous)if(!old.usedAt)await tx.put("tokens",{...old,usedAt:now.toISOString()});
+ const raw=await issue(tx,"VERIFY_EMAIL",account.id,now,60,credential+(binding?"|"+binding:""));await enqueue(tx,{businessId:null,destination:normalized,channel:"EMAIL",kind:"VERIFY_EMAIL",body:raw,key:"verify:"+account.id+":"+hash(raw)},now);
+ });return {message:"If eligible, a fresh verification email has been queued."};
+}
+
+/** Password proof for scanner-safe cross-browser verification; never issues a session itself. */
+export async function verificationCredentials(repo:Repository,address:unknown,password:unknown,now:Date){
+ if(typeof password!=="string"||!password.length)throw new AppError("Enter your password.");if(password.length>128)throw new AppError("Use a password of no more than 128 characters.");
+ const normalized=email(address);try{await rateLimit(repo,"login:"+normalized,10,now);}catch(error){if(error instanceof AppError&&error.status===429)throw new AppError("Too many login attempts. Please try again later.",429);throw error;}
+ const account=await repo.transaction([],async tx=>(await tx.find("accounts",{email:normalized}))[0]),encoded=account?.passwordHash??PASSWORD_PROFILE+":dummy-salt:"+"0".repeat(128),valid=await verifyPassword(password,encoded);if(encoded.startsWith("scrypt-32768:"))await scrypt(password,"legacy-login-cost-padding",2);
+ if(!valid||!account)throw new AppError("Incorrect email or password.",401);return account;
 }

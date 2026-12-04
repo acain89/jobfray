@@ -51,8 +51,7 @@ export async function imageUpload(file: File, businessId: string, kind: "BUSINES
     if (file.size > 5 * 1024 * 1024)
         throw new Error(purpose==="LOGO"?"Your logo must be 5 MB or smaller.":"Images must be 5 MB or smaller");
     if(purpose==="LOGO"&&!["image/jpeg","image/png","image/webp"].includes(file.type))throw new Error("Please upload a JPEG, PNG, or WebP image.");
-    if (!currentCsrf)
-        await appSession();
+    await appSession();
     const bytes = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] ?? ""); reader.onerror = () => reject(new Error("Unable to read this image. Please choose another file.")); reader.readAsDataURL(file); });
     const r = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body: JSON.stringify({ businessId, kind, bytes, contentType: file.type, capability, ...(purpose?{purpose}:{}) }) }).catch(connectionError);
     if(r.status===401&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));

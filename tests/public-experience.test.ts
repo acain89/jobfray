@@ -46,6 +46,6 @@ test("both booking paths disclose the JobFray total before checkout without char
 });
 
 test("active booking and quote notices omit draft links and redundant tax clauses while historical policy readers remain intact",()=>{
- for(const file of ["components/core/RequestForm.tsx","components/core/QuoteTerms.tsx","components/PaymentDisclosures.tsx"]){const source=readFileSync(file,"utf8");assert.doesNotMatch(source,/draft Terms|legally required tax|tax exemption|\{DISCLOSURE\}/);assert.match(source,/before Checkout/);}
+ for(const file of ["components/core/RequestForm.tsx","components/core/QuoteTerms.tsx","components/PaymentDisclosures.tsx"]){const source=readFileSync(file,"utf8");assert.doesNotMatch(source,/draft Terms|legally required tax|tax exemption|\{DISCLOSURE\}/);if(file.endsWith("RequestForm.tsx"))assert.match(source,/Customer cancellations are nonrefundable, subject to applicable law/);else assert.match(source,/before Checkout/);}
  const policy=readFileSync("lib/core/model.ts","utf8");assert.ok(policy.includes("exclusive of any legally required tax"));assert.ok(policy.includes("LEGACY_DISCLOSURE"));
 });

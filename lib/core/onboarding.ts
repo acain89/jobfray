@@ -69,7 +69,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
   const resource=await saveResource(within,token,business.id,current.resourceId,{name:string(d.schedule.name,100),capacity,hours:d.schedule.hours??{...schedule,exceptions:oldResource?.hours.exceptions??{},blocked:oldResource?.hours.blocked??[]}},now);
   const serviceIds:Record<string,string>={...current.serviceIds};
   for(const s of services){const id=s.key==="primary"?current.offeringId:(Object.hasOwn(serviceIds,s.key)?serviceIds[s.key]!:null),old=id?await tenantRecord(tx,"offerings",id,business.id):null;
-   const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:old?.description??s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
+   const item=await saveOffering(within,token,business.id,id,{name:s.item.name,description:s.item.description,photos:old?.photos??[],active:true,resourceId:resource.id,configurations:[s.configuration]},now);serviceIds[s.key]=item.id;
   }
   for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
   business=(await tx.get("businesses",business.id))!;
