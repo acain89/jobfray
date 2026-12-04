@@ -1,16 +1,35 @@
-import {Worker as NodeWorker} from "node:worker_threads";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {EventEmitter} from "node:events";
 import {createRequire} from "node:module";
-import sharp from "sharp";
+import type {ChildProcess} from "node:child_process";
 import {screenLogo} from "../lib/core/logo-screening";
-const require=createRequire(import.meta.url),engine=require("tesseract.js") as {createWorker:(...args:unknown[])=>Promise<unknown>};
-const clean=()=>({setParameters:async()=>{},recognize:async()=>({data:{text:"Oak Studio",confidence:95}}),terminate:async()=>{}});
-const image=()=>sharp({create:{width:30,height:30,channels:3,background:"white"}}).png().toBuffer();
-test("engine initialization and cleanup errors fail closed and do not poison the next legitimate scan",async()=>{const old=engine.createWorker,bytes=await image();try{engine.createWorker=async()=>{throw Error("synthetic private provider detail");};await assert.rejects(screenLogo(bytes),{message:"Unable to check your logo. Please try again."});engine.createWorker=async()=>({...clean(),terminate:async()=>{throw Error("synthetic cleanup error");}});await assert.rejects(screenLogo(bytes),{message:"Unable to check your logo. Please try again."});engine.createWorker=async()=>clean();assert.equal((await screenLogo(bytes)).version,1);}finally{engine.createWorker=old;}});
-test("concurrent screening is bounded and retry succeeds after the active worker is released",async()=>{const old=engine.createWorker,bytes=await image();let begin!:()=>void,finish!:(v:unknown)=>void;const entered=new Promise<void>(r=>begin=r),pending=new Promise(r=>finish=r);try{engine.createWorker=async()=>({...clean(),recognize:async()=>{begin();return pending;}});const first=screenLogo(bytes);await entered;await assert.rejects(screenLogo(bytes),{message:"Unable to check your logo. Please try again.",status:429});finish({data:{text:"Oak Studio",confidence:95}});await first;engine.createWorker=async()=>clean();await screenLogo(bytes);}finally{engine.createWorker=old;}});
-test("recognition timeout terminates the worker and releases the screening slot",async t=>{const old=engine.createWorker,bytes=await image();let begin!:()=>void,terminated=0;const entered=new Promise<void>(r=>begin=r);t.mock.timers.enable({apis:["setTimeout"]});try{engine.createWorker=async()=>({...clean(),recognize:async()=>{begin();return new Promise(()=>{});},terminate:async()=>{terminated++;}});const scan=screenLogo(bytes);const rejected=assert.rejects(scan,{message:"Unable to check your logo. Please try again.",status:503});await entered;t.mock.timers.tick(25000);await rejected;assert.equal(terminated,1);engine.createWorker=async()=>clean();await screenLogo(bytes);}finally{t.mock.timers.reset();engine.createWorker=old;}});
+const native=createRequire(import.meta.url)("node:child_process") as typeof import("node:child_process");
+class Child extends EventEmitter {
+ killed=false;closed=false;
+ constructor(readonly mode:"ok"|"contact"|"hang"|"error"|"memory"="ok",readonly delayedClose=false){super();}
+ send(){queueMicrotask(()=>{if(this.mode==="hang")return;if(this.mode==="error"){this.emit("error",Error("synthetic private detail"));return;}if(this.mode==="memory"){this.emit("message",{type:"usage",rssBytes:480*1048576,phase:"initialization"});return;}this.emit("message",{type:"result",code:this.mode==="ok"?"OK":"CONTACT"});this.close();});return true;}
+ kill(){this.killed=true;if(!this.delayedClose)queueMicrotask(()=>this.close(1));return true;}
+ close(code=0){if(!this.closed){this.closed=true;this.emit("close",code);}}
+}
+const asChild=(v:Child)=>v as unknown as ChildProcess,bytes=Buffer.from("synthetic validated image");
+test("spawn/IPC/engine failures release admission and the next legitimate upload succeeds",async t=>{
+ let mode:"throw"|"error"|"ok"="throw";t.mock.method(native,"fork",()=>{if(mode==="throw")throw Error("synthetic private spawn detail");return asChild(new Child(mode));});await assert.rejects(screenLogo(bytes),/Unable to check/);mode="error";await assert.rejects(screenLogo(bytes),/Unable to check/);mode="ok";await screenLogo(bytes);
+});
+test("a hanging initialization is killed at the deadline and cannot strand the lock",async t=>{
+ t.mock.timers.enable({apis:["setTimeout"]});let child=new Child("hang");t.mock.method(native,"fork",()=>asChild(child));const scan=screenLogo(bytes),rejected=assert.rejects(scan,{status:503});t.mock.timers.tick(25000);await rejected;assert.equal(child.killed,true);child=new Child();await screenLogo(bytes);
+});
+test("memory excess is killed and does not poison subsequent legitimate screening",async t=>{let child=new Child("memory");t.mock.method(native,"fork",()=>asChild(child));await assert.rejects(screenLogo(bytes),{status:503});assert.equal(child.killed,true);child=new Child();await screenLogo(bytes);});
+test("a failed or successful result does not release admission until OS process close",async t=>{
+ let child=new Child("hang",true);t.mock.method(native,"fork",()=>asChild(child));t.mock.timers.enable({apis:["setTimeout"]});const scan=screenLogo(bytes),rejected=assert.rejects(scan,{status:503});t.mock.timers.tick(25000);await assert.rejects(screenLogo(bytes),{status:429});child.close(1);await rejected;child=new Child("ok");await screenLogo(bytes);
+});
+test("contact rejection and admission pressure retain fail-closed recovery",async t=>{
+ let child=new Child("contact");t.mock.method(native,"fork",()=>asChild(child));await assert.rejects(screenLogo(bytes),{status:422,message:"Your logo contains prohibited contact information."});const usage=process.memoryUsage(),memory=t.mock.method(process,"memoryUsage",()=>({...usage,rss:321*1048576}));await assert.rejects(screenLogo(bytes),{status:503});memory.mock.restore();child=new Child();await screenLogo(bytes);
+});
 
-test("memory admission failures retain the Starter safety limit and allow retry when memory is available",async t=>{const old=engine.createWorker,bytes=await image(),usage=process.memoryUsage();const mock=t.mock.method(process,"memoryUsage",()=>({...usage,rss:321*1048576}));try{engine.createWorker=async()=>clean();await assert.rejects(screenLogo(bytes),{message:"Unable to check your logo. Please try again.",status:503});mock.mock.restore();await screenLogo(bytes);}finally{mock.mock.restore();engine.createWorker=old;}});
-
-test("screening does not release its slot before the native OCR thread exits",async()=>{const old=engine.createWorker,bytes=await image(),native=new NodeWorker("setInterval(()=>{},1000)",{eval:true});let exited=false;native.once("exit",()=>{exited=true;});try{engine.createWorker=async()=>({...clean(),worker:native,terminate:async()=>{void native.terminate();}});await screenLogo(bytes);assert.equal(exited,true);}finally{await native.terminate();engine.createWorker=old;}});
+test("a real stalled subprocess is killed before a legitimate OCR subprocess is admitted",async t=>{
+ const realFork=native.fork;let entered!:()=>void;const ready=new Promise<void>(r=>entered=r);let running:ChildProcess|undefined;
+ t.mock.method(native,"fork",()=>{running=realFork("tests/fixtures/logo-hang.cjs",[],{stdio:["ignore","ignore","ignore","ipc"],windowsHide:true});running.on("message",()=>entered());return running;});
+ t.mock.timers.enable({apis:["setTimeout"]});try{const scan=screenLogo(bytes),rejected=assert.rejects(scan,{status:503});await ready;t.mock.timers.tick(25000);await rejected;assert.ok(running?.exitCode!==null||running?.signalCode!==null);}finally{t.mock.timers.reset();t.mock.restoreAll();running?.kill("SIGKILL");}
+ const sharp=(await import("sharp")).default,image=await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160"><rect width="300" height="160" fill="white"/><text x="20" y="100" font-size="60">Oak Studio</text></svg>')).png().toBuffer();await screenLogo(image);
+});

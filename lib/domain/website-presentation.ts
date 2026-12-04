@@ -1,3 +1,4 @@
+import type {ServicePrice} from "./service-catalog";
 import type {Hours} from "../core/model";
 export function durationLabel(minutes:number):string {
  const hours=Math.floor(minutes/60),rest=minutes%60;
@@ -15,3 +16,9 @@ export function groupedHours(hours:Hours):{days:string;hours:string}[] {
 }
 
 export const CURATED_COMPONENT_COLORS=["#ACE1AF","#A9CBE8","#E9BC8C","#D1B4DF","#E5A8AB","#90C9C5","#E8D58B","#AEB9CC","#D1B8A0","#FFFFFF"];
+
+/** Concise public service cards; transaction disclosures remain in booking/payment renderers. */
+export function serviceCardPrice(price:ServicePrice):string {
+ const usd=(cents:number)=>"$"+(cents/100).toFixed(2);
+ return price.kind==="FIXED"?usd(price.cents):price.kind==="ESTIMATED"?`Estimated price range: ${usd(price.minimumCents)} – ${usd(price.maximumCents)}`:"Custom quote required.";
+}

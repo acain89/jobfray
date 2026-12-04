@@ -2,6 +2,7 @@ import {STATIC_CONTENT_SECURITY_POLICY} from "./lib/core/csp";
 import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
     poweredByHeader: false,
+    outputFileTracingIncludes:{"/api/media":["./scripts/logo-screening-child.cjs","./lib/core/logo-screening-engine.cjs","./node_modules/@tesseract.js-data/eng/4.0.0/*.gz","./node_modules/tesseract.js-core/*.wasm*"]},
     serverExternalPackages:["tesseract.js","@tesseract.js-data/eng","@zxing/library"],
     async headers() {
         return [

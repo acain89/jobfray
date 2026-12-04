@@ -86,11 +86,11 @@ test("postal aliases select the provider's ordered exact district while empty an
  await assert.rejects(adapterFor({results:[first,conflicting]}).zip("78701"),/conflicting regions/);
 });
 
-test("provider-rejected locations have actionable sanitized validation errors without hiding outages", async () => {
+test("provider request/configuration failures are not classified as invalid customer addresses", async () => {
     for (const status of [400, 422]) {
         const adapter = new GeocodioAdapter("synthetic-private-key", async () => json({ error: "private provider details" }, status));
-        await assert.rejects(adapter.zip("00000"), error => error instanceof Error && "status" in error && error.status === 422 && /Check the ZIP code/.test(error.message) && !error.message.includes("private"));
-        await assert.rejects(adapter.address(address), error => error instanceof Error && "status" in error && error.status === 422 && /Check the address/.test(error.message) && !error.message.includes(address));
+        await assert.rejects(adapter.zip("00000"), error => error instanceof Error && "status" in error && error.status === 502 && "code" in error && error.code === "LOCATION_PROVIDER_RESPONSE" && !error.message.includes("private"));
+        await assert.rejects(adapter.address(address), error => error instanceof Error && "status" in error && error.status === 502 && "code" in error && error.code === "LOCATION_PROVIDER_RESPONSE" && !error.message.includes(address));
     }
     for (const status of [401, 403, 429, 500]) {
         const adapter = new GeocodioAdapter("synthetic-private-key", async () => json({}, status));
@@ -203,4 +203,12 @@ test("street-only onboarding requests include city and ZIP without exposing cont
  await adapter.address("100 Synthetic Lane",{city:"Austin",zip:"78701"});assert.equal(requested,"100 Synthetic Lane, Austin, 78701");
  await adapter.address(address,{city:"Austin",zip:"78701"});assert.equal(requested,address);
  await assert.rejects(adapter.address("100 Synthetic Lane",{city:"Liberty",zip:"77575"}),/does not match/);
+});
+
+
+test("a precise customer candidate is not vetoed by a weak secondary fallback; private operating verification stays strict",async()=>{
+ const exact=result("address"),weak={...result("address"),accuracy:0.7,accuracy_type:"place"};assert.deepEqual(await adapterFor({results:[exact,weak]}).address(address),point);assert.deepEqual(await adapterFor({results:[weak,exact]}).address(address),point);await assert.rejects(adapterFor({results:[exact,weak]}).address(address,{city:"Austin",zip:"78701"}));await assert.rejects(adapterFor({results:[weak]}).address(address),e=>e instanceof Error&&"code" in e&&e.code==="LOCATION_INSUFFICIENT_PRECISION");
+});
+test("incomplete customer addresses stop before the provider, duplicate apartment tokens normalize, and explicit ZIP mismatches fail",async()=>{
+ let calls=0,requested="";const adapter=new GeocodioAdapter("synthetic",async raw=>{calls++;requested=new URL(raw).searchParams.get("q")!;return json({results:[result("address")]});});await assert.rejects(adapter.address("100 Synthetic Lane, Apt. 114, 114"),/including city, state, and ZIP/);assert.equal(calls,0);await adapter.address("100 Synthetic Lane, Apt. 114, 114, Austin, TX 78701");assert.equal(requested,"100 Synthetic Lane, Apt. 114, Austin, TX 78701");await assert.rejects(adapter.address("100 Synthetic Lane, Austin, TX 77575"),e=>e instanceof Error&&"code" in e&&e.code==="LOCATION_POSTAL_MISMATCH");
 });

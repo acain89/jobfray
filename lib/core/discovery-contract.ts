@@ -5,7 +5,8 @@ import type { Point } from "./providers";
 import { distanceMiles } from "./providers";
 import { AppError } from "./validation";
 import { safePublicText } from "../domain/website";
-import { servicePriceLabel,servicePrice } from "../domain/service-catalog";
+import {serviceCardPrice} from "../domain/website-presentation";
+import { servicePrice } from "../domain/service-catalog";
 export const DIRECTORY_PAGE_SIZE=20, STOREFRONT_SEARCH_MILES=50;
 export interface DirectoryRow {
  reviewSummary?:import("../domain/reviews").ReviewSummary;slug:string;name:string;category:string;city:string;distance:number|null;
@@ -37,7 +38,7 @@ export function directoryRow(b:Business,offerings:Offering[],q:DirectoryQuery,po
  for(const o of offerings){if(!o.active||o.businessId!==b.id||!matchesService(q.text,b,o))continue;const c=o.configurations.find(c=>c.mode==="SERVICE");if(!c)continue;
  const fulfillments=c.fulfillments.filter(f=>(f!=="MOBILE"||publicCoverageRadius(geography,o.id)!==undefined)&&(!q.fulfillment||q.fulfillment===f)&&(eligibleDistance===null||eligibleDistance<=(f==="MOBILE"?(publicCoverageRadius(geography,o.id)??-1000)+5:STOREFRONT_SEARCH_MILES)));
  if(!fulfillments.length)continue;
- matched.push({name:safePublicText(o.name,"Service",b.address),modes:["SERVICE"],priceLabel:c.price.kind==="FIXED"||c.price.kind==="ESTIMATED"||c.price.kind==="QUOTE_REQUIRED"?servicePriceLabel(servicePrice(c.price)):"Arrange the service price with the worker",quoteRequired:c.price.kind==="QUOTE_REQUIRED",fulfillments});}
+ matched.push({name:safePublicText(o.name,"Service",b.address),modes:["SERVICE"],priceLabel:c.price.kind==="FIXED"||c.price.kind==="ESTIMATED"||c.price.kind==="QUOTE_REQUIRED"?serviceCardPrice(servicePrice(c.price)):"Arrange the service price with the worker",quoteRequired:c.price.kind==="QUOTE_REQUIRED",fulfillments});}
  if(!matched.length)return null;
  return {slug:b.slug,name:safePublicText(b.name,"Local business",b.address),category:safePublicText(b.category,"Local services",b.address),city:safePublicText(b.publicGeography.label,"Local area",b.address),distance:distance===null?null:Math.round(distance/5)*5,offerings:matched,matchingServices:matched.length,licensed,insured,...(b.published.logo&&b.published.logoScreening===1?{image:"/media/"+encodeURIComponent(b.published.logo)}: {})};
 }
