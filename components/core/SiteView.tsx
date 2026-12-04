@@ -1,6 +1,7 @@
 import {servicePrice} from "@/lib/domain/service-catalog";
 import {BusinessMark} from "../BusinessMark";
 import {durationLabel,fulfillmentLabel,serviceCardPrice} from "@/lib/domain/website-presentation";
+import {QuoteAppointmentEntry} from "./QuoteAppointmentEntry";
 import {ServiceActions} from "./ServiceActions";
 import type { CSSProperties } from "react";
 import type { PublicConfiguration } from "@/lib/core/public-geography";
@@ -41,7 +42,7 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     platformOrigin?: string;
 }) {
     const t = site.content.theme, style = { "--site-page": PAGE_COLORS[t.page], "--site-component": t.componentColor??COMPONENT_COLORS[t.components], "--site-trim": TRIM_COLORS[t.trim], "--site-font": FONTS[t.letters],"--site-tracking":["0em",".005em",".025em",".015em",".02em"][t.letters],"--site-leading":[1.6,1.75,1.6,1.7,1.65][t.letters],"--site-heading-weight":[700,600,700,600,700][t.letters], "--site-radius": t.button === "ROUND" ? "2rem" : t.button === "SQUARE" ? "0" : "0.6rem" } as CSSProperties;
-    return <article className="business-site" style={style} aria-label={preview ? "Live website preview" : site.name}>
+    return <QuoteAppointmentEntry businessId={site.id} preview={preview}><article className="business-site" style={style} aria-label={preview ? "Live website preview" : site.name}>
     <header className="business-mast"><div><strong>{site.name}</strong>{site.content.description&&<p>{site.content.description}</p>}</div><BusinessMark name={site.name} image={site.content.logo?"/media/"+site.content.logo:null} preview={preview}/></header>
     <section className="business-section"><p>Serving area code {site.serviceAreaZip??""}</p></section>
     <section id={preview ? undefined : "offerings"} className="business-section"><h2>Services</h2><div className="grid two">
@@ -56,5 +57,5 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     </div></section>
     {(site.selfReported?.licensed||site.selfReported?.insured)&&<aside className="notice" aria-label="Self-reported credentials">{site.selfReported.licensed&&<p>{"\u2713"} Licensed</p>}{site.selfReported.insured&&<p>{"\u2713"} Insured</p>}<small>Not verified by JobFray.</small></aside>}
     <div className="business-section"><p><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p><nav aria-label="Website legal information"><a href={`${platformOrigin}/terms`}>Terms</a>{" · "}<a href={`${platformOrigin}/privacy`}>Privacy</a></nav></div>
-  </article>;
+  </article></QuoteAppointmentEntry>;
 }

@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
     serverExternalPackages:["tesseract.js","@tesseract.js-data/eng","@zxing/library"],
     async headers() {
         return [
+            // Only the transient quote bridge emits its own exact-destination, nonce CSP.
+            {source:"/:path((?!api/quote-appointment/dispatch/?$).*)",headers:[{key:"Content-Security-Policy",value:STATIC_CONTENT_SECURITY_POLICY}]},
             {source:"/manifest.webmanifest",headers:[{key:"Cache-Control",value:"no-cache, max-age=0, must-revalidate"}]},
             {
                 source: "/jobfray-sw.js",
@@ -17,7 +19,6 @@ const nextConfig: NextConfig = {
             {
                 source: "/:path*",
                 headers: [
-                    { key: "Content-Security-Policy", value: STATIC_CONTENT_SECURITY_POLICY },
                     { key: "X-Content-Type-Options", value: "nosniff" },
                     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
                     { key: "X-Frame-Options", value: "DENY" },
