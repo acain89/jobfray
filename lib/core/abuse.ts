@@ -27,7 +27,7 @@ export class AbuseProtection {
   await this.challenge(browser,principal,token,"booking",now);
  }
  /** Shared verification/replay boundary for the future canonical-host free quote endpoint. */
- async challenge(browser:string,principal:string,token:unknown,action:"booking"|"quote",now:Date){
+ async challenge(browser:string,principal:string,token:unknown,action:"booking"|"quote",now:Date,expectedHostname?:string){
   if(!principal||principal.length>128)throw new AppError("Security verification is unavailable. Please retry.",503);
   const failed=["failed-browser:"+browser,"failed-ip:"+principal];
   // Reject sustained failures before another provider call. Failed attempts are counted below.
@@ -36,7 +36,7 @@ export class AbuseProtection {
    if(typeof token!=="string"||!token||token.length>2048)throw new AppError("Security check expired or missing. Please retry.",403);
    const raw=token,id=this.identity.digest("turnstile",raw);
    await this.repo.transaction(["challenge:"+id],async tx=>{if(await tx.get("rates",id))throw new AppError("Security check already used. Please retry.",403);await tx.put("rates",{id,count:1,expiresAt:new Date(now.getTime()+600000).toISOString()});});
-   await this.verifier.verify(raw,action,now);
+   await this.verifier.verify(raw,action,now,expectedHostname);
   }catch(error){await this.limits([[failed[0]!,this.policy.failedBrowser],[failed[1]!,this.policy.failedIP]],now);throw error;}
  }
  /** Future free quote workflow must call this in its SAME transaction as inserting the quote, with quoteLocks(). */
