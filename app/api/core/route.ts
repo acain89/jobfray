@@ -66,7 +66,7 @@ export async function GET(request: Request) {
         if(op==="site-calendar"){
             const now=new Date(),p=new URL(request.url).searchParams;
             if(!app.sandbox)await rateLimit(app.repo,"slots-edge:"+trustedPrincipal(request),120,now,1,14);
-            return response(await siteCalendar(app.repo,token,string(p.get("businessId"),80),string(p.get("offeringId"),80),string(p.get("fulfillment"),20),p.get("preview")==="1",now));
+            return response({...await siteCalendar(app.repo,token,string(p.get("businessId"),80),string(p.get("offeringId"),80),string(p.get("fulfillment"),20),p.get("preview")==="1",now),checkout:app.sandbox||checkoutEnabled()});
         }
         if (op === "slots") {
             if (!app.sandbox)

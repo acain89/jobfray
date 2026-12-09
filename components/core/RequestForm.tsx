@@ -55,7 +55,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
         dialog.current?.close(); }, [phoneModal]);
     const editPhone = () => {dialog.current?.close();setPhoneModal(false);phoneInput.current?.focus();};
     const [partySize, setPartySize] = useState(config.mode === "RESERVATION" ? config.minimumParty : 1);
-    useEffect(()=>{if(config.mode!=="SERVICE"||config.fulfillments.length!==1)return;let live=true;void query<{slots:Slot[]}>("slots",{businessId:site.id,offeringId:offering.id,mode:config.mode,fulfillment:config.fulfillments[0]!,date,partySize:String(partySize)}).then(v=>{if(live){setSlots(v.slots);const index=v.slots.findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity);setSlot(index<0?"":String(index));}}).catch(e=>{if(live)setError((e as Error).message);});return()=>{live=false;};},[config,site.id,offering.id,date,partySize,initialStart,initialAmbiguity]);
+    useEffect(()=>{if(config.mode!=="SERVICE"||!fulfillment)return;let live=true;void query<{slots:Slot[]}>("slots",{businessId:site.id,offeringId:offering.id,mode:config.mode,fulfillment,date,partySize:String(partySize)}).then(v=>{if(live){setSlots(v.slots);const index=v.slots.findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity);setSlot(index<0?"":String(index));}}).catch(e=>{if(live)setError((e as Error).message);});return()=>{live=false;};},[config,site.id,offering.id,date,partySize,initialStart,initialAmbiguity,fulfillment]);
     const endBoundary = new Date(Date.parse(lastDate + "T12:00Z") + 86400000).toISOString().slice(0, 10) + "T00:00";
     const ranged = config.mode === "RENTAL" || config.mode === "RESERVATION" && config.interval === "MULTIDAY";
     const running = useRef(false);

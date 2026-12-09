@@ -41,8 +41,8 @@ test("public launch disclosures retain privacy, refund and tax safeguards withou
 test("both booking paths disclose the JobFray total before checkout without charging the service price",()=>{
  const direct=readFileSync("components/core/RequestForm.tsx","utf8"),quote=readFileSync("components/core/QuotePage.tsx","utf8");
  assert.match(direct,/Total payable to JobFray now: <strong>\{money\(result.snapshot.platformFeeCents\)\}<\/strong>/);
- assert.match(quote,/Total payable to JobFray when booking: <strong>\$3.00<\/strong>/);
- assert.ok(direct.includes("service price is paid separately"));assert.ok(quote.includes("No service payment is included"));
+ assert.match(quote,/<SelectedAppointment slot=\{selection\}/);
+ assert.ok(direct.includes("service price is paid separately"));assert.ok(readFileSync("components/core/SelectedAppointment.tsx","utf8").includes("$3 booking fee. Pay the worker directly for the service."));
 });
 
 test("active booking and quote notices omit draft links and redundant tax clauses while historical policy readers remain intact",()=>{
