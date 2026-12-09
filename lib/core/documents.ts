@@ -8,6 +8,8 @@ import { servicePrice } from "../domain/service-catalog";
 import { recordedFee } from "../domain/fee-policy";
 import { onboardingRecord } from "../domain/onboarding";
 import type { Table, Tables } from "./model";
+import {validatePolicyEvidence} from "./policy-consent";
+import type {Audit} from "./model";
 import { record, integer, keys } from "../domain/validation";
 import { legacyScheduling, AppError, string, email, phone, profile, content, hours, offering, whole, number } from "./validation";
 /** Validate stored JSON aggregates at the adapter boundary; malformed records fail closed. */
@@ -16,6 +18,8 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
     string(v.id, 100);
     if ("businessId" in v && v.businessId !== null)
         string(v.businessId, 100);
+    if(table==="audits"&&v.policyAcceptance!==undefined)validatePolicyEvidence(v as unknown as Audit,{id:string(v.requestId,100),businessId:string(v.businessId,100)},new Date(string(v.at,40)));
+    if(table==="audits"&&v.policyPayment!==undefined){const p=record(v.policyPayment);keys(p,["acceptanceId","paymentAttemptKey","sessionId"]);if(v.action!=="BOOKING_POLICY_PAYMENT_BOUND"||v.actor!=="PAYMENT"||!v.businessId||!v.requestId||p.paymentAttemptKey!=="jf-fee:"+v.requestId||typeof p.acceptanceId!=="string"||!/^booking-consent:[a-f0-9]{64}$/.test(p.acceptanceId))throw new AppError("Invalid payment acceptance record",503);string(p.sessionId,150);}
     if(table==="operations"&&["GEOGRAPHY_BUDGET","GEOGRAPHY_PROOF","RECEIPT_STATE","RECEIPT_KEY_REVOCATION"].includes(String(v.kind))){
         const p=record(v.payload);if(v.state!=="DONE"||v.attempts!==0||v.leaseUntil!==null)throw new AppError("Invalid security record",503);
         if(v.kind==="GEOGRAPHY_BUDGET"){keys(p,["entries"]);if(!Array.isArray(p.entries)||p.entries.length>100||p.entries.some(e=>!e||typeof e!=="object"||!("address" in e)||typeof e.address!=="string"||!/^[a-f0-9]{64}$/.test(e.address)||!("at" in e)||typeof e.at!=="string"||!Number.isFinite(Date.parse(e.at))))throw new AppError("Invalid address budget",503);}

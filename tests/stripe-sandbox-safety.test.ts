@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { StripeAdapter, STRIPE_API_VERSION } from "../lib/integrations/stripe";
@@ -50,8 +51,8 @@ test("BookingService supplies the same request-bound provider deadline on intent
     const f = await fixture(); const captured: Omit<PaymentIntent, "id">[] = [];
     const service = new BookingService(f.repo, f.geo, { create: async value => { captured.push(value); return { ...value, id: "test-intent" }; }, verify: () => { throw new Error("unused"); } }, "synthetic-confirmation-signing-key-123456789", "v1", {}, true);
     const c = await service.checkout(input(f), f.capability, "expiry", now, "synthetic-browser-capability-binding");
-    await service.intent(c.requestId, c.confirmationToken, now);
-    await service.intent(c.requestId, c.confirmationToken, new Date(now.getTime() + 30000));
+    await service.intent(c.requestId, c.confirmationToken, now,bookingAcceptance());
+    await service.intent(c.requestId, c.confirmationToken, new Date(now.getTime() + 30000),bookingAcceptance());
     assert.equal(captured.length, 2);
     assert.equal(captured[0]!.providerExpiresAt, captured[1]!.providerExpiresAt);
     assert.equal(captured[0]!.providerExpiresAt, Math.floor(now.getTime() / 1000) + 3600);

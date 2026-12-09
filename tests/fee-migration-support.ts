@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import type { Snapshot } from "../lib/core/model";
 import type { ServicePrice } from "../lib/domain/service-catalog";
 // Invoked only by the fresh-cluster acceptance controller; not an application entry point.
@@ -37,7 +38,7 @@ async function main() {
             for (const subtotal of [0, 3001, 7501, 15100]) {
                 await saveOffering(repo, f.owner.token, f.business.id, f.offering.id, { name: f.offering.name, description: f.offering.description, photos: [], active: true, resourceId: f.resource.id, configurations: f.offering.configurations.map(c => c.mode === "SERVICE" ? { ...c, price: { kind: "FIXED", cents: subtotal } } : c) }, now);
                 await service.checkout(input(f), f.capability, "old-" + subtotal, now, "synthetic-browser-capability-binding");
-                const r = await service.checkout(input(f), f.capability, "old-" + subtotal, now, "synthetic-browser-capability-binding"), intent = await service.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent);
+                const r = await service.checkout(input(f), f.capability, "old-" + subtotal, now, "synthetic-browser-capability-binding"), intent = await service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
                 await service.paymentEvent(event.payload, event.signature, now);
             }
             const image = await uploadImage(repo, { businessId: f.business.id, kind: "QUOTE", capability: f.capability, browser: "synthetic-browser-capability-binding", contentType: "image/png", bytes: await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).png().toBuffer() }, now);

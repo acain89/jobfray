@@ -271,6 +271,8 @@ export interface Media {
     expiresAt: string | null;
 }
 export interface Audit {
+    policyAcceptance?:import("./policy-consent").PolicyAcceptanceEvidence;
+    policyPayment?:import("./policy-consent").PolicyPaymentEvidence;
     quoteId?:string;
     id: string;
     businessId: string | null;

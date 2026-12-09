@@ -1,3 +1,4 @@
+import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment} from "./policy-consent";
 import { customerSnapshot } from "./customer-snapshot";
 import { receiptAccess, receiptDelivery, assertReceiptIssuance } from "./receipt-capability";
 import { GeographicAdmission } from "./geographic-admission";
@@ -165,6 +166,13 @@ export class BookingService {
             return { requestId: id, confirmationToken: token, snapshot, status: "PENDING_PAYMENT" };
         });
     }
+    async acceptPolicy(requestId:string,token:string,input:unknown,now:Date){
+        return this.repo.transaction(["request:"+requestId],async tx=>{
+            const request=await receiptAccess(tx,token,now,requestId);
+            if(!request||request.status!=="PENDING_PAYMENT"||Date.parse(request.expiresAt)<=now.getTime())throw new AppError("Checkout hold expired or already processed",409);
+            return recordPolicyAcceptance(tx,request,input,now);
+        });
+    }
     async preview(input: unknown, now: Date) {
         const s = selection(input);
         requireAppointment(s.mode);
@@ -222,7 +230,7 @@ export class BookingService {
             return { slots: eligibleSlots(b,offeringId,c,r,fulfillment,date,now,allocations,partySize), range:false };
         });
     }
-    async intent(requestId: string, token: string, now: Date = new Date()) {
+    async intent(requestId: string, token: string, now: Date = new Date(), policyAcceptance?:unknown) {
         const result = await this.repo.transaction(["request:" + requestId], async (tx) => {
             const request = await receiptAccess(tx,token,now,requestId);
             if (!request)
@@ -230,13 +238,14 @@ export class BookingService {
             requireAppointment(request.mode);
             if (request.status !== "PENDING_PAYMENT" || Date.parse(request.expiresAt) <= now.getTime())
                 throw new AppError("Checkout hold expired or already processed", 409);
+            const acceptance=policyAcceptance===undefined?await recordedPolicyAcceptance(tx,request,now):await recordPolicyAcceptance(tx,request,policyAcceptance,now);
             const snapshot = (await tx.find("snapshots", { businessId: request.businessId, requestId }))[0]!;
             if (this.durableCheckout || request.quoteId) {
                 const id = "checkout-create:" + request.id;
                 if (!await tx.get("operations", id))
-                    await tx.put("operations", { id, businessId: request.businessId, kind: "CHECKOUT_CREATE", state: "RUNNING", availableAt: now.toISOString(), attempts: 1, leaseUntil: null, payload: { requestId: request.id, amountCents: snapshot.platformFeeCents, startedAt: now.toISOString() } });
+                    await tx.put("operations", { id, businessId: request.businessId, kind: "CHECKOUT_CREATE", state: "RUNNING", availableAt: now.toISOString(), attempts: 1, leaseUntil: null, payload: { requestId: request.id, amountCents: snapshot.platformFeeCents, startedAt: now.toISOString(), policyAcceptanceId:acceptance.id } });
             }
-            return { request, snapshot };
+            return { request, snapshot, acceptance };
         });
         const intent = await this.payments.create({ requestId, amountCents: result.snapshot.platformFeeCents, currency: "USD", idempotencyKey: "jf-fee:" + requestId,
             policyDisclosureVersion:result.snapshot.policyDisclosureVersion,pricingPolicyVersion: result.snapshot.pricingPolicyVersion, mode: result.snapshot.mode, underlyingSubtotalCents: result.snapshot.underlyingSubtotalCents,
@@ -246,6 +255,7 @@ export class BookingService {
             if (current.paymentIntentId && current.paymentIntentId !== intent.id)
                 throw new AppError("Provider idempotency conflict", 409);
             await tx.put("requests", { ...current, paymentIntentId: intent.id });
+            await bindPolicyPayment(tx,current,result.acceptance,intent.id,now);
             if (this.durableCheckout || current.quoteId) {
                 const prepared = await tx.get("operations", "checkout-create:" + current.id);
                 if (prepared)
@@ -284,6 +294,12 @@ export class BookingService {
             const request = (await tx.get("requests", event.requestId))!, snapshot = (await tx.find("snapshots", { businessId, requestId: request.id }))[0]!;
             if (request.paymentIntentId !== event.intentId)
                 throw new AppError("Payment identity does not match checkout", 403);
+            const prepared=await tx.get("operations","checkout-create:"+request.id);
+            if(typeof prepared?.payload.policyAcceptanceId==="string"){
+                const acceptance=await tx.get("audits",prepared.payload.policyAcceptanceId);
+                if(!acceptance)throw new AppError("Payment policy acceptance evidence is missing",503);
+                await bindPolicyPayment(tx,request,acceptance,event.intentId,now);
+            }
             const duplicate = await tx.get("events", event.eventId);
             if (duplicate) {
                 if (duplicate.providerId !== event.paymentId || duplicate.requestId !== request.id || duplicate.amountCents !== event.amountCents)

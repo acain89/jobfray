@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import {attachFinancialFixture} from "./financial-provider-fixture";
 import { historicalQuoteCheckout } from "./historical-fee-fixtures";
 import { createRequestCapability } from "../lib/core/request-capability";
@@ -55,8 +56,8 @@ for (const mode of ["SERVICE", "RENTAL", "QUOTE", "RESERVATION"] as const)
         const f = await setup(mode), again = await f.booking.checkout(f.selection, f.capability, f.idempotencyKey, now, "synthetic-browser-capability-binding");
         assert.equal(again.requestId, f.checkout.requestId);
         await assert.rejects(f.booking.checkout(f.selection, f.capability, "different", now, "another-browser"), /capability/);
-        if (mode !== "QUOTE") await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now);
-        else await assert.rejects(f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now), /free.*unavailable/i);
+        if (mode !== "QUOTE") await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now,bookingAcceptance());
+        else await assert.rejects(f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now,bookingAcceptance()), /free.*unavailable/i);
         f.paid();
         const event = { id: "evt_synthetic", type: "checkout.session.completed", livemode: false, data: { object: { id: f.sid } } }, payload = JSON.stringify(event), stamp = now.getTime() / 1000, signature = "t=" + stamp + ",v1=" + createHmac("sha256", webhook).update(stamp + "." + payload).digest("hex");
         await Promise.all(Array.from({ length: 5 }, () => f.operations.receive(payload, signature, now)));
@@ -75,7 +76,7 @@ for (const mode of ["SERVICE", "RENTAL", "QUOTE", "RESERVATION"] as const)
     });
 test("Payment settling during expiry produces one real-adapter mock refund, no booking", async () => {
     const f = await setup("SERVICE");
-    await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now);
+    await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now,bookingAcceptance());
     f.paid();
     f.delay(10);
     await f.operations.run(new Date(now.getTime() + 15 * 60000 - 1));
@@ -108,7 +109,7 @@ test("Timed-out durable media upload leaves recoverable orphan cleanup", async (
 });
 test("Refund amount mismatch remains failed and auditable rather than falsely refunded", async () => {
     const f = await setup("SERVICE");
-    await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now);
+    await f.booking.intent(f.checkout.requestId, f.checkout.confirmationToken, now,bookingAcceptance());
     f.paid();
     f.refundAmount(1);
     await f.operations.run(new Date(now.getTime() + 900001));

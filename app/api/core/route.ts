@@ -1,3 +1,4 @@
+import {requirePolicyAcceptance} from "@/lib/core/policy-consent";
 import {keys} from "@/lib/domain/validation";
 import {completeEmailVerification} from "@/lib/core/email-verification";
 import {resendVerification} from "@/lib/core/security";
@@ -226,7 +227,7 @@ export async function POST(request: Request) {
             return response(await app.quotes.transfer(cookieValue(request,QUOTE_COOKIE)??"",businessId,origin,platform,now,op==="quote-appointment-select"?v.selection:undefined,{id:string(v.quoteId,100),version:whole(v.version,1,1000000000)}));
         }
         if(op==="quote-booking"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const result=await app.quotes.receipt(cookieValue(request,QUOTE_COOKIE)??"",string(v.quoteId,100),now),r=response({opened:true});r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
-        if(op==="quote-convert"){if(!app.quotes||!app.abuse)throw new AppError("Quotes unavailable",503);if(!app.sandbox)requireCheckout();if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to book",403);const result=await app.quotes.convert(cookieValue(request,QUOTE_COOKIE)??"",app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now),r=response(customerResult(result));r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
+        if(op==="quote-convert"){if(!app.quotes||!app.abuse)throw new AppError("Quotes unavailable",503);if(!app.sandbox)requireCheckout();if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to book",403);requirePolicyAcceptance(v.policyAcceptance);const result=await app.quotes.convert(cookieValue(request,QUOTE_COOKIE)??"",app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now);if(result.status==="PENDING_PAYMENT")await app.booking.acceptPolicy(result.requestId,result.confirmationToken,v.policyAcceptance,now);const r=response(customerResult(result));r.cookies.set(CONFIRMATION,result.confirmationToken,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:180*86400});return r;}
         if(["customer-block","customer-unblock","customer-report"].includes(op)){if(!app.abuse)throw new AppError("Customer protection is not configured",503);return response(await app.abuse.manage(token,string(v.businessId,80),string(v.requestId,80),op==="customer-block"?"block":op==="customer-unblock"?"unblock":"report",v.reason,now));}
         if (op === "request-capability") {
             if(!app.abuse)throw new AppError("Customer protection is not configured",503);
@@ -255,10 +256,13 @@ export async function POST(request: Request) {
                 throw new AppError("Confirm the current phone number");
             if(!app.abuse)throw new AppError("Customer protection is not configured",503);
             if(!app.sandbox&&(request.headers.get("host")??"")!=="jobfray.com")throw new AppError("Continue on JobFray to submit your request",403);
+            requirePolicyAcceptance(v.policyAcceptance);
             const browser=app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now);
             const previous=await app.repo.transaction([],async tx=>await receiptAccess(tx,cookieValue(request,CONFIRMATION)??"",now).catch(()=>null));let retryOf:string|undefined;
-            if(previous&&previous.businessId===appointmentSelection.businessId&&previous.offeringId===appointmentSelection.offeringId&&!previous.quoteId&&!previous.confirmedAt){if(previous.status==="PENDING_PAYMENT"&&Date.parse(previous.expiresAt)>now.getTime()){if(previous.payloadHash!==hash(JSON.stringify(appointmentSelection)))throw new AppError("Continue your existing payment attempt before changing appointment details",409);const existing=await app.booking.resumeQuote(previous.id,null,now);if(existing)return response(customerResult(existing));}await app.booking.prepareQuoteRetry(previous.id,null,now);retryOf=previous.id;}
-            const result = await app.booking.checkout(v.selection, string(v.capability, 100), retryOf?hash(retryOf+":"+string(v.idempotencyKey,100)):string(v.idempotencyKey,100), now, browser,v.review,{token:v.turnstileToken,principal},undefined,retryOf,cookieValue(request,CONFIRMATION)), r = response(customerResult(result));
+            if(previous&&previous.businessId===appointmentSelection.businessId&&previous.offeringId===appointmentSelection.offeringId&&!previous.quoteId&&!previous.confirmedAt){if(previous.status==="PENDING_PAYMENT"&&Date.parse(previous.expiresAt)>now.getTime()){if(previous.payloadHash!==hash(JSON.stringify(appointmentSelection)))throw new AppError("Continue your existing payment attempt before changing appointment details",409);const existing=await app.booking.resumeQuote(previous.id,null,now);if(existing){await app.booking.acceptPolicy(existing.requestId,existing.confirmationToken,v.policyAcceptance,now);return response(customerResult(existing));}}await app.booking.prepareQuoteRetry(previous.id,null,now);retryOf=previous.id;}
+            const result = await app.booking.checkout(v.selection, string(v.capability, 100), retryOf?hash(retryOf+":"+string(v.idempotencyKey,100)):string(v.idempotencyKey,100), now, browser,v.review,{token:v.turnstileToken,principal},undefined,retryOf,cookieValue(request,CONFIRMATION));
+            if(result.status==="PENDING_PAYMENT")await app.booking.acceptPolicy(result.requestId,result.confirmationToken,v.policyAcceptance,now);
+            const r = response(customerResult(result));
             r.cookies.set(CONFIRMATION, result.confirmationToken, { httpOnly: true, secure: secure(), sameSite: "strict", path: "/", maxAge: 180 * 86400 });
             return r;
         }
@@ -266,7 +270,7 @@ export async function POST(request: Request) {
             requireCheckout();
             if (!app.paymentOperations)
                 throw new AppError("Payments unavailable", 503);
-            const requestId = string(v.requestId, 80), intent = await app.booking.intent(requestId, cookieValue(request, CONFIRMATION) ?? "");
+            const requestId = string(v.requestId, 80), intent = await app.booking.intent(requestId, cookieValue(request, CONFIRMATION) ?? "",now,v.policyAcceptance);
             const row = await app.repo.transaction([], tx => tx.get("requests", requestId));
             if (!row)
                 throw new AppError("Not found", 404);
@@ -277,7 +281,7 @@ export async function POST(request: Request) {
             requireSandbox(request);
             if (!(app.payments instanceof MockPaymentAdapter))
                 throw new AppError("Mock adapter unavailable", 503);
-            const intent = await app.booking.intent(string(v.requestId, 80), cookieValue(request, CONFIRMATION) ?? ""), event = app.payments.event(intent);
+            const intent = await app.booking.intent(string(v.requestId, 80), cookieValue(request, CONFIRMATION) ?? "",now,v.policyAcceptance), event = app.payments.event(intent);
             return response(await app.booking.paymentEvent(event.payload, event.signature, now));
         }
         if (op === "confirmation-open") {

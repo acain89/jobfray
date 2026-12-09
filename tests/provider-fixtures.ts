@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import { confirmFixtureGeography } from "./public-geography-fixture";
 import { seedHistoricalCatalog, acceptServiceCatalog } from "./historical-catalog-fixtures";
 import { createRequestCapability } from "../lib/core/request-capability";
@@ -40,5 +41,5 @@ function input(f: Awaited<ReturnType<typeof fixture>>, mode: BusinessMode = "SER
 async function paid(f: Awaited<ReturnType<typeof fixture>>, result: {
     requestId: string;
     confirmationToken: string;
-}, at = now) { const intent = await f.service.intent(result.requestId, result.confirmationToken, now), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
+}, at = now) { const intent = await f.service.intent(result.requestId, result.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
 export { fixture, input, paid, now };

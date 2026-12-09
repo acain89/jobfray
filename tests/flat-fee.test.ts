@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import {attachFinancialFixture} from "./financial-provider-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -37,7 +38,7 @@ test("new requests bind the server-calculated v3 amount and reject tampered revi
     await assert.rejects(f.service.checkout(s, f.capability, "tampered-policy", now, "synthetic-browser-capability-binding", { ...review, pricingPolicyVersion: LEGACY_FEE_POLICY }), /changed/);
     assert.equal(await f.repo.transaction([], tx => tx.count("requests", {})), 0);
     const r = await f.service.checkout(s, f.capability, "v3-request", now, "synthetic-browser-capability-binding", review);
-    const intent = await f.service.intent(r.requestId, r.confirmationToken, now); assert.equal(intent.amountCents, 300);
+    const intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()); assert.equal(intent.amountCents, 300);
     const event = f.payments.event(intent); await Promise.all(Array.from({ length: 5 }, () => f.service.paymentEvent(event.payload, event.signature, now)));
     assert.equal(await f.repo.transaction([], tx => tx.count("events", { requestId: r.requestId })), 1);
     assert.equal((await f.service.confirmation(r.confirmationToken)).status, "CONFIRMED");
@@ -69,7 +70,7 @@ for (const subtotal of [0, 3001, 7501, 15100]) test(`historical v2 fee/refund re
     await service.checkout(s, f.capability, key, now, "synthetic-browser-capability-binding");
     const r = await service.checkout(s, f.capability, key, now, "synthetic-browser-capability-binding"), expected = historicalPlatformFee("SERVICE", subtotal);
     assert.equal(r.snapshot.pricingPolicyVersion, LEGACY_FEE_POLICY); assert.equal(r.snapshot.platformFeeCents, expected);
-    const before = structuredClone(r.snapshot), intent = await service.intent(r.requestId, r.confirmationToken, now); assert.equal(intent.amountCents, expected);
+    const before = structuredClone(r.snapshot), intent = await service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()); assert.equal(intent.amountCents, expected);
     const event = f.payments.event(intent); await service.paymentEvent(event.payload, event.signature, now);
     const admins = ["owner@example.test"], refund = await requestRefund(legacy, f.owner.token, admins, f.business.id, r.requestId, "DISCRETIONARY", now);
     let calls = 0;

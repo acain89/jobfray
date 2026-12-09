@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -25,7 +26,7 @@ async function fixture(repo=new MemoryRepository(),email="owner@example.test",sl
  const selection:Selection={businessId:b.id,offeringId:offering.id,mode:"SERVICE",fulfillment:"STOREFRONT",quantity:1,partySize:1,startLocal:"2026-11-28T10:00",endLocal:"2026-11-28T11:00",ambiguity:"REJECT",contact:{name:"Synthetic customer",phone:"+15125550124",address:"",notes:""},photos:[]};return {repo,owner,b,protection,browser,payments,service,capability,selection};
 }
 const proof=()=>({token:"local-pass:"+randomUUID(),principal:"trusted-synthetic-ip"});
-async function booked(f:Awaited<ReturnType<typeof fixture>>){const result=await f.service.checkout(f.selection,f.capability,"one-booking",now,f.browser,undefined,proof());const intent=await f.service.intent(result.requestId,result.confirmationToken,now),event=f.payments.event(intent);await f.service.paymentEvent(event.payload,event.signature,now);return result;}
+async function booked(f:Awaited<ReturnType<typeof fixture>>){const result=await f.service.checkout(f.selection,f.capability,"one-booking",now,f.browser,undefined,proof());const intent=await f.service.intent(result.requestId,result.confirmationToken,now,bookingAcceptance()),event=f.payments.event(intent);await f.service.paymentEvent(event.payload,event.signature,now);return result;}
 const quote=(f:Awaited<ReturnType<typeof fixture>>,n=0,browser=f.browser,businessId=f.b.id)=>({browser,businessId,requestId:"quote-"+n,idempotencyKey:"submit-"+n,payloadHash:hash("synthetic quote "+n),phone:"+15125550124",email:"customer@example.test",principal:"synthetic-ip"});
 async function reserve(f:Awaited<ReturnType<typeof fixture>>,input=quote(f),at=now){await f.repo.transaction(f.protection.quoteLocks(input.browser,input.businessId,input.principal),tx=>f.protection.reserveQuote(tx,input,at));}
 async function close(f:Awaited<ReturnType<typeof fixture>>,input=quote(f),at=now){await f.repo.transaction(f.protection.quoteLocks(input.browser,input.businessId,input.principal),tx=>f.protection.closeQuote(tx,input.businessId,input.browser,input.requestId,"COMPLETED",at));}

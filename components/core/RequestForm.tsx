@@ -1,4 +1,6 @@
 "use client";
+import {PolicyConsent} from "./PolicyConsent";
+import {bookingAcceptance} from "@/lib/policies/booking-consent";
 import {ServiceAddressFields} from "./ServiceAddressFields";
 import {customerServiceAddress,serviceAddressFields} from "@/lib/domain/customer-address";
 import { NumericInput } from "@/components/core/NumericInput";
@@ -36,6 +38,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
     today: string;
     lastDate: string;
 }) {
+    const [policyAccepted,setPolicyAccepted]=useState(false);
     const [botToken,setBotToken]=useState(""),[botReset,setBotReset]=useState(0);
     const router = useRouter();
     const offering = site.offerings.find(o => o.id === offeringId)!, [mode, setMode] = useState(initialMode), config = offering.configurations.find(c => c.mode === mode) ?? offering.configurations[0]!, [fulfillment, setFulfillment] = useState(initialFulfillment&&config.fulfillments.includes(initialFulfillment)?initialFulfillment:config.fulfillments.length===1?config.fulfillments[0]!:"" as ""|"MOBILE"|"STOREFRONT"), [phone, setPhone] = useState(""), [photos, setPhotos] = useState<string[]>([]), [error, setError] = useState(""), [message, setMessage] = useState(""), [date, setDate] = useState(initialDate??today), [slots, setSlots] = useState<Slot[]>([]), [slot, setSlot] = useState(""), [result, setResult] = useState<{
@@ -49,7 +52,7 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
     }>("request-capability", { businessId: site.id }).then(v => { setCapability(v.capability); return v.capability; }).catch(error => { capabilityPromise.current = null; throw error; }); return capabilityPromise.current; };
     useEffect(() => { if (phoneModal) {
         dialog.current?.showModal();
-        yesButton.current?.focus();
+        dialog.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
     }
     else
         dialog.current?.close(); }, [phoneModal]);
@@ -120,21 +123,22 @@ export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = 
       {!result && (sandbox||enabled) && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
       </fieldset>
     </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JobFray booking fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>Total payable to JobFray now: <strong>{money(result.snapshot.platformFeeCents)}</strong>. The worker&apos;s service price is paid separately.</p><p><BookingFeeHelp/></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&(!enabled||!botToken)} onClick={() => setPhoneModal(true)}>Pay Now</button></section>}
+    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JobFray booking fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>Total payable to JobFray now: <strong>{money(result.snapshot.platformFeeCents)}</strong>. The worker&apos;s service price is paid separately.</p><p><BookingFeeHelp/></p><p>No underlying business payment is collected by JF. Your 15-minute checkout begins only after you confirm your phone number.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&(!enabled||!botToken)} onClick={() => {setPolicyAccepted(false);setPhoneModal(true);}}>Pay Now</button></section>}
 
-    <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;if(e.shiftKey&&document.activeElement===yesButton.current){e.preventDefault();noButton.current?.focus();}else if(!e.shiftKey&&document.activeElement===noButton.current){e.preventDefault();yesButton.current?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
+    <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;const elements=dialog.current?.querySelectorAll<HTMLElement>('input:not(:disabled),a[href],button:not(:disabled)');const first=elements?.[0],last=elements?.[elements.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
         setPhoneModal(false); }}>
       <h2 id="phone-confirm-title">Confirm your phone number</h2>
       <p id="phone-confirm-description">The business will use this number to contact you.</p>
       <p className="confirmed-phone"><strong>{formatPhone(result?.snapshot.customerPhone ?? "")}</strong></p>
       <p>Is this number correct?</p>
-      <div className="stack"><button ref={yesButton} type="button" className="phone-confirm-yes" disabled={busy} onClick={() => {
+      <PolicyConsent checked={policyAccepted} onChange={setPolicyAccepted} disabled={busy}/><div className="stack"><button ref={yesButton} type="button" className="phone-confirm-yes" disabled={busy||!policyAccepted} onClick={() => {
             setPhoneModal(false);
             void run(async () => {
+                if(!policyAccepted)throw new Error("Agree to the Terms of Service and Cancellation & Refund Policy to continue.");
                 if (!pending.current || !result)
                     throw new Error("Review your current request first");
                 const proof=botToken;setBotToken("");setBotReset(v=>v+1);
-                const checkout = await api<Omit<CheckoutResult,"snapshot">&{snapshot:CustomerSnapshot}>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
+                const checkout = await api<Omit<CheckoutResult,"snapshot">&{snapshot:CustomerSnapshot}>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, policyAcceptance:bookingAcceptance(), capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
                 if(checkout.status!=="PENDING_PAYMENT"){router.push("/confirmation");return;}
                 if (sandbox) {
                     await api("mock-pay", { requestId: checkout.requestId });

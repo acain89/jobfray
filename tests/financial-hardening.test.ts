@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import {workerJobs} from "../lib/core/worker-dashboard";
 import {POST as workerPost} from "../app/api/worker/route";
 import test from "node:test";
@@ -18,7 +19,7 @@ import {ProviderFailure} from "../lib/integrations/provider-failure";
 import {workerMode} from "../lib/core/worker-mode";
 import {requireTrustedIngress} from "../lib/core/ingress";
 const secret="whsec_synthetic_financial_hardening",admins=["owner@example.test"];
-async function fixture(paidBooking=true){const f=await modernAppointmentFixture(new MemoryRepository(),{kind:"FIXED",cents:5000}),r=await f.service.checkout(input(f),f.capability,"financial-hardening",now,"synthetic-browser-capability-binding");const intent=await f.service.intent(r.requestId,r.confirmationToken,now),raw=f.payments.event(intent),verified=f.payments.verify(raw.payload,raw.signature),event={providerId:verified.paymentId};if(paidBooking)await paid(f,r);const state:{refunds:Record<string,unknown>[];disputes:Record<string,unknown>[];created:number;refundStatus:string;postAmounts:number[];extra:Record<string,unknown>}={refunds:[],disputes:[],created:0,refundStatus:"succeeded",postAmounts:[],extra:{}};
+async function fixture(paidBooking=true){const f=await modernAppointmentFixture(new MemoryRepository(),{kind:"FIXED",cents:5000}),r=await f.service.checkout(input(f),f.capability,"financial-hardening",now,"synthetic-browser-capability-binding");const intent=await f.service.intent(r.requestId,r.confirmationToken,now,bookingAcceptance()),raw=f.payments.event(intent),verified=f.payments.verify(raw.payload,raw.signature),event={providerId:verified.paymentId};if(paidBooking)await paid(f,r);const state:{refunds:Record<string,unknown>[];disputes:Record<string,unknown>[];created:number;refundStatus:string;postAmounts:number[];extra:Record<string,unknown>}={refunds:[],disputes:[],created:0,refundStatus:"succeeded",postAmounts:[],extra:{}};
  const balance=(id:string,source:string,amount:number,fee=0)=>({id,source,currency:"usd",amount,fee,net:amount-fee,available_on:Math.floor(now.getTime()/1000),status:"available"});
  const charge=()=>({id:"ch_hardening",payment_intent:event.providerId,livemode:false,paid:true,currency:"usd",amount:300,payment_method_details:{type:"card",card:{brand:"visa"}},balance_transaction:balance("txn_charge","ch_hardening",300,39)});
  const pi=()=>({id:event.providerId,livemode:false,status:"succeeded",currency:"usd",amount:300,amount_received:300,metadata:{jobfray_request_id:r.requestId},latest_charge:charge(),...state.extra});

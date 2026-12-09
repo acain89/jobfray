@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import {hash} from "../lib/core/security";
 import {RefundFixtureAdapter} from "./financial-provider-fixture";
 import test from "node:test";
@@ -15,7 +16,7 @@ const accepted = { JOBFRAY_WORKER_MODE: "financial", JOBFRAY_DATABASE_ENABLED: "
 const at = new Date(now.getTime() + 960000);
 async function refundFixture() {
     const f = await fixture(), checkout = await f.service.checkout(input(f), f.capability, "refund-test", now, "synthetic-browser-capability-binding");
-    const intent = await f.service.intent(checkout.requestId, checkout.confirmationToken, now), event = f.payments.event(intent);
+    const intent = await f.service.intent(checkout.requestId, checkout.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
     await f.service.paymentEvent(event.payload, event.signature, at);
     const row = (await f.repo.transaction([], tx => tx.find("refunds", { requestId: checkout.requestId })))[0]!;
     return { ...f, checkout, row };

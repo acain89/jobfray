@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import {confirmPublicGeography} from "../lib/core/geography-management";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,7 +47,7 @@ test("estimated review and immutable snapshot retain both bounds with only a 300
     assert.equal(await f.repo.transaction([],tx=>tx.count("requests",{})),0);
     const r=await f.service.checkout(s,f.capability,"estimate",now,"synthetic-browser-capability-binding",{...review,servicePrice:{maximumCents:8900,minimumCents:1200,kind:"ESTIMATED"}}), before=structuredClone(r.snapshot);
     assert.deepEqual(r.snapshot.servicePrice,price);assert.equal(r.snapshot.unitAmountCents,null);assert.equal(r.snapshot.priceKind,"UNKNOWN");
-    const intent=await f.service.intent(r.requestId,r.confirmationToken,now);assert.equal(intent.amountCents,300);
+    const intent=await f.service.intent(r.requestId,r.confirmationToken,now,bookingAcceptance());assert.equal(intent.amountCents,300);
     await saveOffering(f.repo,f.owner.token,f.business.id,o.id,payload(f,{kind:"ESTIMATED",minimumCents:2000,maximumCents:9999}),now);
     const replay=await f.service.checkout(s,f.capability,"estimate",now,"synthetic-browser-capability-binding");assert.deepEqual(replay.snapshot,before);
     const event=f.payments.event(intent);await Promise.all([f.service.paymentEvent(event.payload,event.signature,now),f.service.paymentEvent(event.payload,event.signature,now)]);

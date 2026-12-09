@@ -1,3 +1,4 @@
+import {bookingAcceptance} from "../lib/policies/booking-consent";
 import { confirmFixtureGeography } from "./public-geography-fixture";
 import { seedHistoricalCatalog, acceptServiceCatalog, replaceHistoricalOffering } from "./historical-catalog-fixtures";
 import { historicalQuoteCheckout } from "./historical-fee-fixtures";
@@ -53,7 +54,7 @@ async function paid(f: Awaited<ReturnType<typeof fixture>>, result: {
     requestId: string;
     confirmationToken: string;
     historicalIntent?: import("../lib/core/providers").PaymentIntent;
-}, at = now) { const intent = result.historicalIntent ?? await f.service.intent(result.requestId, result.confirmationToken, now), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
+}, at = now) { const intent = result.historicalIntent ?? await f.service.intent(result.requestId, result.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent); return f.service.paymentEvent(event.payload, event.signature, at); }
 test("verified email/password authentication, recovery, session revocation and token replay", async () => {
     const repo = new MemoryRepository();
     await register(repo, { email: profile.email, password }, now);
@@ -151,7 +152,7 @@ test("idempotent submissions preserve immutable facts after catalog/mode changes
     await assert.rejects(f.repo.transaction([], tx => tx.put("snapshots", { ...first.snapshot, platformFeeCents: 500 })), /Immutable/);
 });
 test("payment signatures, identity binding, durable replay and interrupted processing", async () => {
-    const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "payment", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent);
+    const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "payment", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
     await assert.rejects(f.service.paymentEvent(event.payload, "00", now), /Unverified/);
     const bad = f.payments.signed({ eventId: randomUUID(), requestId: r.requestId, intentId: "wrong-intent", paymentId: "wrong-charge", amountCents: 300, currency: "USD" });
     await assert.rejects(f.service.paymentEvent(bad.payload, bad.signature, now), /identity/);
@@ -164,7 +165,7 @@ test("payment signatures, identity binding, durable replay and interrupted proce
     assert.equal((await f.repo.transaction([], tx => tx.find("allocations", { requestId: r.requestId }))).length, 1);
 });
 test("expired holds release capacity and delayed successful payments require remediation", async () => {
-    const f = await fixture(1), r = await f.service.checkout(input(f), f.capability, "expiring", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent), later = new Date(now.getTime() + 16 * 60000);
+    const f = await fixture(1), r = await f.service.checkout(input(f), f.capability, "expiring", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent), later = new Date(now.getTime() + 16 * 60000);
     assert.equal(await f.service.reconcile(later), 1);
     assert.ok(await f.service.checkout(input(f), f.capability, "replacement", later, "synthetic-browser-capability-binding"));
     assert.equal((await f.service.paymentEvent(event.payload, event.signature, later)).status, "REFUND_REQUIRED");
@@ -339,7 +340,7 @@ test("expired quote image bytes are removed without deleting confirmation/financ
     assert.equal(await f.repo.transaction([], tx => tx.get("media", image.id)), null);
 });
 test("a second verified charge on the same intent queues duplicate-charge remediation without erasing confirmation", async () => {
-    const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "duplicate-charge", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now), first = f.payments.event(intent);
+    const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "duplicate-charge", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), first = f.payments.event(intent);
     await f.service.paymentEvent(first.payload, first.signature, now);
     const second = f.payments.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "synthetic-second-charge", requestId: r.requestId, amountCents: 300, currency: "USD" });
     assert.equal((await f.service.paymentEvent(second.payload, second.signature, now)).status, "CONFIRMED");
@@ -362,7 +363,7 @@ test("reservation availability respects the selected party size and unpaid quote
 test("pending and failed-facilitation contacts never enter the business dashboard", async () => {
     const f = await fixture(), r = await f.service.checkout(input(f), f.capability, "not-delivered", now, "synthetic-browser-capability-binding");
     assert.equal((await workspace(f.repo, f.owner.token, now)).requests.length, 0);
-    const intent = await f.service.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent);
+    const intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
     await f.service.paymentEvent(event.payload, event.signature, new Date(now.getTime() + 16 * 60000));
     assert.equal((await workspace(f.repo, f.owner.token, now)).requests.length, 0);
 });
@@ -480,7 +481,7 @@ test("confirmation key rotation preserves issued capabilities and historical ide
     const f = await fixture(), s = input(f), r = await f.service.checkout(s, f.capability, "key-rotation", now, "synthetic-browser-capability-binding");
     const rotated = new BookingService(f.repo, f.geo, f.payments, "new-confirmation-signing-key-with-32-characters", "v2", { v1: "synthetic-confirmation-signing-key-123456789" });
     assert.equal((await rotated.checkout(s, f.capability, "key-rotation", now, "synthetic-browser-capability-binding")).confirmationToken, r.confirmationToken);
-    const intent = await rotated.intent(r.requestId, r.confirmationToken, now), event = f.payments.event(intent);
+    const intent = await rotated.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
     assert.equal((await rotated.paymentEvent(event.payload, event.signature, now)).status, "CONFIRMED");
     assert.ok((await rotated.confirmation(r.confirmationToken)).request);
 });
