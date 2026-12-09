@@ -14,7 +14,8 @@ import type {PaymentIntent} from "../lib/core/providers";
 import type {RequestRecord} from "../lib/core/model";
 import CurrentTerms from "../app/terms/page";
 import ArchivedTerms from "../app/terms/versions/2026-11-28/page";
-import VersionedTerms from "../app/terms/versions/2026-12-09/page";
+import VersionedTerms from "../app/terms/versions/2026-12-09-r2/page";
+import PreviousTerms from "../app/terms/versions/2026-12-09/page";
 
 async function fixture(){const f=await modernAppointmentFixture(new MemoryRepository(),{kind:"FIXED",cents:5000});const booking=await f.service.checkout(input(f),f.capability,"policy-consent",now,"synthetic-browser-capability-binding");return {...f,booking};}
 
@@ -73,7 +74,7 @@ test("actual booking API rejects absent, false, and stale consent before creatin
 
 test("revised policies match the immutable version, preserve refund rules, and retain the old text",()=>{
  const current=renderToStaticMarkup(createElement(CurrentTerms)),archived=renderToStaticMarkup(createElement(ArchivedTerms)),versioned=renderToStaticMarkup(createElement(VersionedTerms));
- assert.equal(current,versioned);assert.match(current,/Effective date: December 9, 2026/);assert.match(current,/Free quote requests require one to three photos\./);assert.doesNotMatch(current,/testimonials|gallery images|optional photos/);
+ assert.equal(current,versioned);assert.match(current,/Effective date: December 9, 2026/);assert.match(current,/Free quote requests require one to three photos\./);assert.doesNotMatch(current,/worker-provided testimonials|gallery images|optional photos/);
  assert.match(archived,/Effective date: November 28, 2026/);assert.match(archived,/Quote requests may include optional photos\./);assert.match(archived,/worker-provided testimonials/);
  for(const text of ["Customer cancellations are nonrefundable by default, subject to applicable law.","Worker cancellations and verified worker no-shows qualify for a booking-fee refund.","No-show claims require administrative verification.","Historical transactions retain their recorded fees and policy."])assert.ok(current.includes(text)&&archived.includes(text),text);
  assert.ok(readFileSync("lib/core/model.ts","utf8").includes('APPOINTMENT_DISCLOSURE_VERSION="jf-appointments-v1-2026-11-28"'));
@@ -93,3 +94,13 @@ test("interrupted Checkout binding retains consent and verified payment recovery
  const bindings=await f.repo.transaction([],tx=>tx.find("audits",{requestId:f.booking.requestId,action:"BOOKING_POLICY_PAYMENT_BOUND"}));assert.equal(bindings.length,1);assert.equal(bindings[0]!.policyPayment!.acceptanceId,accepted.id);assert.equal(bindings[0]!.policyPayment!.sessionId,intent.id);
  assert.deepEqual(await f.repo.transaction([],tx=>tx.get("audits",accepted.id)),accepted);assert.equal((await booking.confirmation(f.booking.confirmationToken,now)).status,"CONFIRMED");
 });
+
+ test("revised legal provisions preserve mandatory rights, worker eligibility, and historical consent",async()=>{
+ const html=renderToStaticMarkup(createElement(CurrentTerms)),previous=renderToStaticMarkup(createElement(PreviousTerms));
+ for(const text of ["at least 18 years old","legally capable of entering contracts","existing worker account, verification, service-eligibility, licensing, or insurance requirements","deficient workmanship","property damage","personal injury","gross negligence","willful misconduct","Texas law governs","mandatory consumer-protection law","court of competent jurisdiction","do not require mandatory arbitration or waive class-action rights","one review per eligible appointment","Workers may report reviews but cannot edit or delete them","Historical reviews and moderation records","does not request browser location permission"])assert.ok(html.includes(text),text);
+ assert.doesNotMatch(html,/Destructive retention is not enabled|Location permission is optional/);assert.ok(previous.includes("Destructive retention is not enabled"));
+ const {BOOKING_POLICY_RELEASES}=await import("../lib/policies/booking-consent"),{createHash}=await import("node:crypto"),f=await fixture(),release=BOOKING_POLICY_RELEASES.find(r=>r.versions.consent==="jf-booking-consent-v1-2026-12-09")!;
+ assert.ok(release);assert.throws(()=>requirePolicyAcceptance({accepted:true,...release.versions}));
+ const row={id:"booking-consent:"+createHash("sha256").update(f.booking.requestId+":"+JSON.stringify(release.versions)).digest("hex"),businessId:f.business.id,requestId:f.booking.requestId,action:"BOOKING_POLICY_ACCEPTED",actor:"CUSTOMER_RECEIPT",at:now.toISOString(),policyAcceptance:{accepted:true as const,...release.versions,statement:release.statement,policyHref:release.href,acceptedAt:now.toISOString(),paymentAttemptKey:"jf-fee:"+f.booking.requestId,snapshotId:f.booking.snapshot.id,pricingPolicyVersion:f.booking.snapshot.pricingPolicyVersion,bookingDisclosureVersion:f.booking.snapshot.policyDisclosureVersion}};
+ await f.repo.transaction([],tx=>tx.put("audits",row));const original=structuredClone(row);await f.service.intent(f.booking.requestId,f.booking.confirmationToken,now);assert.deepEqual(await f.repo.transaction([],tx=>tx.get("audits",row.id)),original);
+ });
