@@ -16,8 +16,45 @@ import CurrentTerms from "../app/terms/page";
 import ArchivedTerms from "../app/terms/versions/2026-11-28/page";
 import VersionedTerms from "../app/terms/versions/2026-12-09-r2/page";
 import PreviousTerms from "../app/terms/versions/2026-12-09/page";
+import {phone} from "../lib/core/validation";
+import {PaymentOperations} from "../lib/core/payment-operations";
+import {StripeAdapter} from "../lib/integrations/stripe";
 
 async function fixture(){const f=await modernAppointmentFixture(new MemoryRepository(),{kind:"FIXED",cents:5000});const booking=await f.service.checkout(input(f),f.capability,"policy-consent",now,"synthetic-browser-capability-binding");return {...f,booking};}
+
+test("common US phone formats normalize server-side while valid international numbers remain supported",()=>{
+ for(const value of ["2345678900","12345678900","234-567-8900","1-234-567-8900","(234) 567-8900","+1 (234) 567-8900"])assert.equal(phone(value),"+12345678900");
+ assert.equal(phone("+44 20 7946 0018"),"+442079460018");
+ for(const value of ["","234567890","123456789000","000-000-0000","+1 (234) 000-8900","phone","2345678900 ext 2",null])assert.throws(()=>phone(value),{message:"Enter a valid phone number."});
+});
+
+test("verified payment just before the 900-second boundary confirms; boundary and late payments retain recovery",async()=>{
+ for(const elapsed of [899999,900000,900001]){
+  const f=await fixture(),intent=await f.service.intent(f.booking.requestId,f.booking.confirmationToken,now,bookingAcceptance()),event=f.payments.event(intent),at=new Date(now.getTime()+elapsed);
+  await f.service.paymentEvent(event.payload,event.signature,at);
+  await f.service.paymentEvent(event.payload,event.signature,at);
+  const row=(await f.repo.transaction([],tx=>tx.get("requests",f.booking.requestId)))!,allocations=await f.repo.transaction([],tx=>tx.find("allocations",{requestId:row.id})),refunds=await f.repo.transaction([],tx=>tx.find("refunds",{requestId:row.id}));
+  assert.equal(Date.parse(row.expiresAt)-Date.parse(row.createdAt),900000);
+  assert.equal(row.status,elapsed<900000?"CONFIRMED":"REFUND_REQUIRED");
+  assert.equal(allocations[0]!.status,elapsed<900000?"CONFIRMED":"RELEASED");
+  assert.equal(refunds.length,elapsed<900000?0:1);
+  if(refunds.length)assert.equal(refunds[0]!.reason,"HOLD_EXPIRED");
+ }
+});
+
+test("unpaid 900-second holds release capacity and their sessions expire through existing reconciliation",async()=>{
+ const f=await fixture(),intent=await f.service.intent(f.booking.requestId,f.booking.confirmationToken,now,bookingAcceptance());let expirations=0;
+ const stripe=new StripeAdapter({key:"sk_test_synthetic_hold",account:"acct_synthetichold",live:false,origin:"https://jobfray.example.test",integrationId:"jobfray_holdabcdefgh",webhookSecrets:["whsec_synthetic_hold"]},async()=>{throw Error("Unexpected network call");});
+ stripe.status=async id=>f.payments.status(id);stripe.expire=async id=>{expirations++;await f.payments.expire(id);};
+ const operations=new PaymentOperations(f.repo,stripe,f.service),held=(await f.repo.transaction([],tx=>tx.get("requests",f.booking.requestId)))!;
+ await operations.track(intent.id,f.business.id,held.expiresAt,now);
+ await operations.run(new Date(now.getTime()+899000),{processRefunds:false});assert.equal(expirations,0);
+ const after=new Date(now.getTime()+960001);await operations.run(after,{processRefunds:false});await f.service.reconcile(after);
+ assert.equal(expirations,1);assert.equal((await f.payments.status(intent.id)).status,"expired");
+ assert.equal((await f.repo.transaction([],tx=>tx.get("requests",held.id)))!.status,"EXPIRED");
+ assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{requestId:held.id})))[0]!.status,"RELEASED");
+ assert.equal((await f.repo.transaction([],tx=>tx.find("refunds",{requestId:held.id}))).length,0);
+});
 
 test("consent is explicit, current-versioned, and cannot supply its own acceptance time",()=>{
  for(const value of [undefined,null,false,{}, {...bookingAcceptance(),accepted:false},{...bookingAcceptance(),accepted:"true"},{...bookingAcceptance(),terms:"superseded"},{...bookingAcceptance(),acceptedAt:now.toISOString()}])assert.throws(()=>requirePolicyAcceptance(value));
@@ -65,10 +102,24 @@ test("actual booking API rejects absent, false, and stale consent before creatin
   for(const value of [undefined,{...bookingAcceptance(),accepted:false}])assert.equal((await post(value)).status,400);
   assert.equal((await post({...bookingAcceptance(),terms:"stale"})).status,409);
   assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,0);
+  assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{}))).length,0);
+  // Reviewing details or waiting at consent cannot consume the 15-minute hold.
+  t.mock.timers.tick(20*60000);
+  const confirmedAt=new Date(now.getTime()+20*60000);
   const response=await post(bookingAcceptance());assert.equal(response.status,200,await response.clone().text());const result=await response.json();
+  const held=(await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!;
+  assert.equal(held.createdAt,confirmedAt.toISOString());
+  assert.equal(Date.parse(held.expiresAt)-Date.parse(held.createdAt),900000);
+  const allocation=(await f.repo.transaction([],tx=>tx.find("allocations",{requestId:held.id})))[0]!;
+  assert.equal(allocation.expiresAt,held.expiresAt);
+  t.mock.timers.tick(60000);
+  const repeated=await post(bookingAcceptance());assert.equal(repeated.status,200);assert.equal((await repeated.json()).requestId,held.id);
+  assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,1);
+  assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{}))).length,1);
+  assert.equal((await f.repo.transaction([],tx=>tx.get("requests",held.id)))!.expiresAt,held.expiresAt);
   const evidence=await f.repo.transaction([],tx=>tx.find("audits",{requestId:result.requestId,action:"BOOKING_POLICY_ACCEPTED"}));assert.equal(evidence.length,1);
   assert.equal((await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!.paymentIntentId,null);
-  const intent=await booking.intent(result.requestId,result.confirmationToken,now);assert.ok(intent.id);
+  const intent=await booking.intent(result.requestId,result.confirmationToken,new Date());assert.ok(intent.id);
  }finally{if(previous)state.jobfrayRuntime=previous;else delete state.jobfrayRuntime;for(const key of Object.keys(process.env))if(!(key in environment))delete process.env[key];Object.assign(process.env,environment);}
 });
 
