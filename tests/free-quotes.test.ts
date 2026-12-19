@@ -121,3 +121,14 @@ test("actual quote API and POST handoffs enforce host, origin, CSRF, replay, and
  assert.equal((await post(main,"quote-convert",{quoteId:q.id})).status,503);Object.assign(process.env,{JOBFRAY_CHECKOUT_ENABLED:"1",JOBFRAY_PROVIDER_OPERATIONS_ENABLED:"1",JOBFRAY_RELEASE_PROVIDERS_VERIFIED:"1"});for(const policyAcceptance of [undefined,{...bookingAcceptance(),accepted:false}])assert.equal((await post(main,"quote-convert",{quoteId:q.id,policyAcceptance})).status,400);assert.equal((await post(main,"quote-convert",{quoteId:q.id,policyAcceptance:{...bookingAcceptance(),terms:"stale"}})).status,409);assert.equal((await post(business,"quote-appointment-select",{businessId:"other-business",selection:{}})).status,403);assert.equal(f.payments.calls,0);assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,0);
  }finally{if(previous)state.jobfrayRuntime=previous;else delete state.jobfrayRuntime;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
+
+test("protected quote access opens an existing pending booking without repeating consent or creating another hold",async()=>{
+ const f=await fixture(),q=await issued(f),result=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now);
+ await f.booking.acceptPolicy(result.requestId,result.confirmationToken,bookingAcceptance(),now);
+ const before=(await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!;
+ for(let n=0;n<3;n++){const access=await f.quotes.receipt(q.capability,q.id,now);assert.equal(access.requestId,result.requestId);assert.equal((await f.booking.confirmation(access.confirmationToken,now)).paymentResolution,"VERIFYING");}
+ assert.equal(f.payments.calls,0);assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,1);assert.equal((await f.repo.transaction([],tx=>tx.find("audits",{requestId:result.requestId,action:"BOOKING_POLICY_ACCEPTED"}))).length,1);
+ await assert.rejects(f.quotes.receipt(q.capability,"another-quote",now));await assert.rejects(f.quotes.receipt("invalid",q.id,now));
+ const later=new Date(now.getTime()+16*60000);await f.booking.reconcile(later);const view=await f.quotes.view(q.capability,later);assert.ok("pendingBookingResolvedUnpaid" in view);assert.equal(view.pendingBookingResolvedUnpaid,false);
+ assert.equal((await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!.expiresAt,before.expiresAt);
+});

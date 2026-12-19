@@ -1,178 +1,79 @@
 "use client";
+import {useEffect,useRef,useState} from "react";
+import Link from "next/link";
+import {useRouter} from "next/navigation";
 import {PolicyConsent} from "./PolicyConsent";
 import {bookingAcceptance} from "@/lib/policies/booking-consent";
 import {ServiceAddressFields} from "./ServiceAddressFields";
 import {customerServiceAddress,serviceAddressFields} from "@/lib/domain/customer-address";
-import { NumericInput } from "@/components/core/NumericInput";
-import { BookingFeeHelp } from "@/components/BookingFeeHelp";
-import { BotCheck } from "./BotCheck";
-
-import { servicePriceLabel } from "@/lib/domain/service-catalog";
-import { QUOTE_UNAVAILABLE } from "@/lib/domain/fee-policy";
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import type { SiteData } from "./SiteView";
-import type { PublicConfiguration } from "@/lib/core/public-geography";
-import type { Selection } from "@/lib/core/model";
-import type { CustomerSnapshot } from "@/lib/core/customer-snapshot";
-import type { CheckoutResult } from "@/lib/core/booking";
-import { query, api, imageUpload, money } from "./api";
-interface Slot {
-    remaining?:number;
-    capacity?:number;
-    startLocal: string;
-    endLocal: string;
-    ambiguity: "EARLIER" | "LATER";
-    endAmbiguity: "EARLIER" | "LATER";
-    label: string;
+import {serviceCardPrice} from "@/lib/domain/website-presentation";
+import {servicePrice} from "@/lib/domain/service-catalog";
+import {BookingFeeHelp} from "@/components/BookingFeeHelp";
+import {BotCheck} from "./BotCheck";
+import {SelectedAppointment} from "./SelectedAppointment";
+import {api,query} from "./api";
+import type {SiteData} from "./SiteView";
+import type {Selection} from "@/lib/core/model";
+import type {BookingService,CheckoutResult} from "@/lib/core/booking";
+interface Slot {remaining?:number;capacity?:number;startLocal:string;endLocal:string;ambiguity:"EARLIER"|"LATER";endAmbiguity:"EARLIER"|"LATER";label:string}
+export function RequestForm({site,offeringId,sandbox,enabled=false,today,lastDate,websiteHref,initialDate,initialStart,initialAmbiguity,initialFulfillment}:{
+ site:SiteData;offeringId:string;initialMode:string;sandbox:boolean;enabled?:boolean;today:string;lastDate:string;websiteHref:string;initialDate?:string;initialStart?:string;initialAmbiguity?:string;initialFulfillment?:"MOBILE"|"STOREFRONT";
+}){
+ const router=useRouter(),offering=site.offerings.find(o=>o.id===offeringId),config=offering?.configurations.find(c=>c.mode==="SERVICE");
+ const [fulfillment,setFulfillment]=useState<""|"MOBILE"|"STOREFRONT">(initialFulfillment&&config?.fulfillments.includes(initialFulfillment)?initialFulfillment:config?.fulfillments.length===1?config.fulfillments[0]!:""),[date,setDate]=useState(initialDate??today),[slots,setSlots]=useState<Slot[]>([]),[slot,setSlot]=useState(""),[editing,setEditing]=useState(!initialStart),[loading,setLoading]=useState(true),[phone,setPhone]=useState(""),[policyAccepted,setPolicyAccepted]=useState(false),[botToken,setBotToken]=useState(""),[botReset,setBotReset]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[key]=useState(()=>crypto.randomUUID());
+ const running=useRef(false),generation=useRef(0);
+ const [existing,setExisting]=useState<Awaited<ReturnType<BookingService["confirmation"]>>|null>(null),[checkingExisting,setCheckingExisting]=useState(true),[accessError,setAccessError]=useState("");
+ useEffect(()=>{let active=true;void query<Awaited<ReturnType<BookingService["confirmation"]>>|null>("confirmation",{optional:"1"}).then(value=>{if(active)setExisting(value);}).catch(()=>{if(active)setAccessError("Your previous booking access is unavailable. Contact JobFray support before making another payment.");}).finally(()=>{if(active)setCheckingExisting(false);});return()=>{active=false;};},[]);
+ const resetAvailability=()=>{generation.current++;setSlots([]);setSlot("");setLoading(true);setError("");};
+ useEffect(()=>{
+  if(!config||!fulfillment||!date)return;
+  const ticket=++generation.current;let active=true;
+  void query<{slots:Slot[]}>("slots",{businessId:site.id,offeringId,mode:"SERVICE",fulfillment,date,partySize:"1"}).then(value=>{
+   if(!active||ticket!==generation.current)return;
+   setSlots(value.slots);const index=value.slots.findIndex(s=>s.startLocal===initialStart&&s.ambiguity===initialAmbiguity&&s.remaining!==0);setSlot(index<0?"":String(index));if(index<0)setEditing(true);setLoading(false);
+  }).catch(e=>{if(active&&ticket===generation.current){setError((e as Error).message);setLoading(false);}});
+  return()=>{active=false;};
+ },[config,site.id,offeringId,fulfillment,date,initialStart,initialAmbiguity]);
+ if(!offering||!config)return <p role="alert">This service is unavailable.</p>;
+ const advertised=config.price.kind==="FIXED"||config.price.kind==="ESTIMATED"||config.price.kind==="QUOTE_REQUIRED"?servicePrice(config.price):null;
+ const chosen=slot!==""?slots[Number(slot)]:undefined;
+ if(accessError||existing&&!("request" in existing)&&existing.snapshot.businessId===site.id&&existing.snapshot.offeringId===offeringId&&existing.paymentResolution!=="UNPAID")return <section className="request-form booking-form"><h1>{offering.name}</h1><p>{accessError||"Your existing booking is being processed. Check its status before continuing."}</p>{accessError?<a href="mailto:helpdesk@rentfray.com">Contact JobFray support</a>:<Link className="button" href="/confirmation">Check booking status</Link>}</section>;
+ return <section className="request-form booking-form"><Link href={websiteHref}>Back to {site.name}</Link><h1>{offering.name}</h1>{advertised&&<p className="booking-service-price"><strong>{serviceCardPrice(advertised)}</strong></p>}
+ {sandbox&&<div className="sandbox-banner">Local mock workflow. No money is collected. Use synthetic contact details only.</div>}
+ <form className="card stack" onSubmit={event=>{
+  event.preventDefault();if(running.current)return;const fields=new FormData(event.currentTarget);
+  void(async()=>{
+   running.current=true;setBusy(true);setError("");let requestCreated=false;
+   try{
+    if(!sandbox&&!enabled)throw Error("Booking is unavailable.");
+    if(!policyAccepted)throw Error("Agree to the Terms of Service and Cancellation & Refund Policy to continue.");
+    if(!chosen||chosen.remaining===0)throw Error("Choose an available appointment.");
+    const selection:Selection={businessId:site.id,offeringId,mode:"SERVICE",fulfillment:fulfillment==="MOBILE"?"MOBILE":"STOREFRONT",quantity:1,partySize:1,startLocal:chosen.startLocal,endLocal:chosen.endLocal,ambiguity:chosen.ambiguity,endAmbiguity:chosen.endAmbiguity,contact:{name:String(fields.get("name")??""),email:String(fields.get("email")??""),phone,address:fulfillment==="MOBILE"?customerServiceAddress(serviceAddressFields(fields)):"",notes:String(fields.get("notes")??"")},photos:[]};
+    const review=await api<{snapshot:Awaited<ReturnType<BookingService["preview"]>>}>("review",{selection});
+    if(review.snapshot.servicePrice&&JSON.stringify(review.snapshot.servicePrice)!==JSON.stringify(advertised))throw Error("The service price changed. Refresh this page and review the price before booking.");
+    const proof=botToken;setBotToken("");setBotReset(n=>n+1);
+    const {capability}=await api<{capability:string}>("request-capability",{businessId:site.id});
+    const checkout=await api<CheckoutResult>("checkout",{selection,review:review.snapshot,confirmedPhone:review.snapshot.customerPhone,policyAcceptance:bookingAcceptance(),capability,idempotencyKey:key,turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof});requestCreated=true;
+    if(checkout.status!=="PENDING_PAYMENT"){router.push("/confirmation");return;}
+    if(sandbox){await api("mock-pay",{requestId:checkout.requestId});router.push("/confirmation");return;}
+    const payment=await api<{checkoutUrl:string}>("payment-start",{requestId:checkout.requestId}),url=new URL(payment.checkoutUrl);
+    if(url.protocol!=="https:"||url.hostname!=="checkout.stripe.com")throw Error("Invalid payment destination");
+    location.assign(url.href);
+   }catch(e){if(requestCreated){router.push("/confirmation");return;}setError((e as Error).message);}
+   finally{running.current=false;setBusy(false);}
+  })();
+ }}>
+ <fieldset className="stack request-fields" disabled={busy}>
+ {chosen&&<div className="booking-selection"><SelectedAppointment slot={chosen}/><button type="button" onClick={()=>setEditing(v=>!v)}>{editing?"Keep this appointment":"Change appointment"}</button></div>}
+ {editing&&<div className="stack booking-time-fields">{config.fulfillments.length>1&&<label>Where<select value={fulfillment} required onChange={e=>{setFulfillment(e.target.value==="MOBILE"?"MOBILE":"STOREFRONT");resetAvailability();}}><option value="" disabled>Choose Mobile or Storefront</option>{config.fulfillments.map(f=><option value={f} key={f}>{f==="MOBILE"?"Mobile":"Storefront"}</option>)}</select></label>}<label>Date<input type="date" value={date} min={today} max={lastDate} required onChange={e=>{setDate(e.target.value);resetAvailability();}}/></label><label>Available appointment<select value={slot} required onChange={e=>setSlot(e.target.value)}><option value="">Choose a time</option>{slots.map((s,i)=><option key={s.startLocal+s.ambiguity} value={i} disabled={s.remaining===0}>{s.label}{s.capacity&&s.capacity>1?` / ${s.remaining} available`:""}</option>)}</select></label></div>}
+ {loading&&fulfillment&&<p role="status">Checking availability...</p>}
+ {!loading&&fulfillment&&!slots.length&&<p role="status">No appointments are available on this date.</p>}
+ <label>Name<input name="name" autoComplete="name" maxLength={100} required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/></label><label>Phone number<input type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
+ {fulfillment==="MOBILE"&&<ServiceAddressFields/>}
+ <label>Notes (optional)<small id="booking-notes-guidance">Include any relevant details, such as size, square footage, hazards, access restrictions, or special instructions.</small><textarea name="notes" maxLength={1000} rows={3} aria-describedby="booking-notes-guidance"/></label>
+ <div className="booking-payment"><p><strong>$3 booking fee.</strong> Pay your service provider directly.</p><BookingFeeHelp/></div>
+ {(sandbox||enabled)&&<BotCheck onToken={setBotToken} reset={botReset}/>}
+ <PolicyConsent checked={policyAccepted} onChange={setPolicyAccepted} disabled={busy}/>
+ <button className="button" disabled={busy||loading||checkingExisting||!chosen||!policyAccepted||config.price.kind==="QUOTE_REQUIRED"||!advertised||!sandbox&&(!enabled||!botToken)}>{busy?"Opening checkout...":"Book Now"}</button>
+ </fieldset></form>{error&&<p className="error-text" role="alert">{error}</p>}</section>;
 }
-export function RequestForm({ site, offeringId, initialMode, sandbox, enabled = false, today, lastDate, websiteHref,initialDate,initialStart,initialAmbiguity,initialFulfillment }: {
-    initialDate?:string;initialStart?:string;initialAmbiguity?:string;initialFulfillment?:"MOBILE"|"STOREFRONT";
-    websiteHref: string;
-    site: SiteData;
-    offeringId: string;
-    initialMode: string;
-    sandbox: boolean;
-    enabled?: boolean;
-    today: string;
-    lastDate: string;
-}) {
-    const [policyAccepted,setPolicyAccepted]=useState(false);
-    const [botToken,setBotToken]=useState(""),[botReset,setBotReset]=useState(0);
-    const router = useRouter();
-    const offering = site.offerings.find(o => o.id === offeringId)!, [mode, setMode] = useState(initialMode), config = offering.configurations.find(c => c.mode === mode) ?? offering.configurations[0]!, [fulfillment, setFulfillment] = useState(initialFulfillment&&config.fulfillments.includes(initialFulfillment)?initialFulfillment:config.fulfillments.length===1?config.fulfillments[0]!:"" as ""|"MOBILE"|"STOREFRONT"), [phone, setPhone] = useState(""), [photos, setPhotos] = useState<string[]>([]), [error, setError] = useState(""), [message, setMessage] = useState(""), [date, setDate] = useState(initialDate??today), [slots, setSlots] = useState<Slot[]>([]), [slot, setSlot] = useState(""), [result, setResult] = useState<{
-        snapshot: Awaited<ReturnType<import("@/lib/core/booking").BookingService["preview"]>>;
-    } | null>(null), [busy, setBusy] = useState(false), [key] = useState(() => crypto.randomUUID());
-    const [phoneModal, setPhoneModal] = useState(false), [capability, setCapability] = useState("");
-    const phoneInput = useRef<HTMLInputElement>(null), dialog = useRef<HTMLDialogElement>(null), yesButton = useRef<HTMLButtonElement>(null), noButton=useRef<HTMLButtonElement>(null), pending = useRef<Selection | null>(null), capabilityPromise = useRef<Promise<string> | null>(null);
-    const ensureCapability = async () => { if (capability)
-        return capability; capabilityPromise.current ??= api<{
-        capability: string;
-    }>("request-capability", { businessId: site.id }).then(v => { setCapability(v.capability); return v.capability; }).catch(error => { capabilityPromise.current = null; throw error; }); return capabilityPromise.current; };
-    useEffect(() => { if (phoneModal) {
-        dialog.current?.showModal();
-        dialog.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
-    }
-    else
-        dialog.current?.close(); }, [phoneModal]);
-    const editPhone = () => {dialog.current?.close();setPhoneModal(false);phoneInput.current?.focus();};
-    const [partySize, setPartySize] = useState(config.mode === "RESERVATION" ? config.minimumParty : 1);
-    const availabilityRequest = useRef(0);
-    const clearAvailability = () => { availabilityRequest.current++; setSlots([]); setSlot(""); setMessage(""); };
-    useEffect(() => {
-        if (config.mode === "QUOTE" || config.mode === "RENTAL" || config.mode === "RESERVATION" && config.interval === "MULTIDAY" || !fulfillment || !date) return;
-        const request = ++availabilityRequest.current;
-        let live = true;
-        void query<{slots: Slot[]}>("slots", {businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment, date, partySize: String(partySize)}).then(v => {
-            if (!live || request !== availabilityRequest.current) return;
-            setSlots(v.slots);
-            const index = v.slots.findIndex(s => s.startLocal === initialStart && s.ambiguity === initialAmbiguity);
-            setSlot(index < 0 ? "" : String(index));
-            setMessage(v.slots.length ? "Choose an available appointment." : "No available appointments on this date.");
-        }).catch(e => { if (live && request === availabilityRequest.current) setError((e as Error).message); });
-        return () => { live = false; };
-    }, [config, site.id, offering.id, date, partySize, initialStart, initialAmbiguity, fulfillment]);
-    const endBoundary = new Date(Date.parse(lastDate + "T12:00Z") + 86400000).toISOString().slice(0, 10) + "T00:00";
-    const ranged = config.mode === "RENTAL" || config.mode === "RESERVATION" && config.interval === "MULTIDAY";
-    const running = useRef(false);
-    const run = async (fn: () => Promise<void>) => {
-        if (running.current)
-            return;
-        running.current = true;
-        setError("");
-        setMessage("");
-        setBusy(true);
-        try {
-            await fn();
-        }
-        catch (e) {
-            setError((e as Error).message);setResult(null);
-        }
-        finally {
-            running.current = false;
-            setBusy(false);
-        }
-    };
-    return <section className="request-form"><Link href={websiteHref}>Back to {site.name}</Link><p className="eyebrow">{site.name} / {site.city}</p><h1>{offering.name}</h1><p>{offering.description}</p>
-    {sandbox && <div className="sandbox-banner">Local mock workflow. No money is collected. Use synthetic contact details only.</div>}
-    <form className="card stack" onChange={() => setResult(null)} onSubmit={e => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void run(async () => {
-                if (!sandbox && !enabled)
-                    throw new Error("Booking is unavailable.");
-                const chosen = slots[Number(slot)], input: Selection = { businessId: site.id, offeringId: offering.id, mode: config.mode, fulfillment:fulfillment as "MOBILE"|"STOREFRONT", quantity: config.mode === "RENTAL" ? Number(f.get("quantity")) : 1, partySize: config.mode === "RESERVATION" ? Number(f.get("party")) : 1, startLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("start")) : chosen?.startLocal ?? "", endLocal: config.mode === "QUOTE" ? "" : ranged ? String(f.get("end")) : chosen?.endLocal ?? "", ambiguity: ranged ? String(f.get("ambiguity")) as Selection["ambiguity"] : chosen?.ambiguity ?? "REJECT", endAmbiguity: ranged ? String(f.get("endAmbiguity")) as Selection["ambiguity"] : chosen?.endAmbiguity ?? "REJECT", contact: { name: String(f.get("name")), email:String(f.get("email")), phone, address: fulfillment === "MOBILE" ? config.mode==="SERVICE"?customerServiceAddress(serviceAddressFields(f)):String(f.get("address")) : "", notes: String(f.get("notes") ?? "") }, photos };
-                pending.current = input;
-                setResult(await api("review", { selection: input }));
-            });
-        }}>
-      <fieldset className="stack request-fields" disabled={busy}>
-      <div className="form-grid"><label>Request type<select value={config.mode} disabled={busy} onChange={e => { setMode(e.target.value); setPhotos([]); setResult(null); pending.current = null; setPhoneModal(false); const next = offering.configurations.find(c => c.mode === e.target.value)!; setPartySize(next.mode === "RESERVATION" ? next.minimumParty : 1); clearAvailability(); setFulfillment(offering.configurations.find(c => c.mode === e.target.value)!.fulfillments[0]!); }}>{offering.configurations.map(c => <option value={c.mode} key={c.mode}>{c.mode}</option>)}</select></label>{config.fulfillments.length>1&&<label>Fulfillment<select required value={fulfillment} disabled={busy} onChange={e => { setFulfillment(e.target.value as "MOBILE" | "STOREFRONT"); clearAvailability(); }}><option value="" disabled>Choose Mobile or Storefront</option>{config.fulfillments.map(v => <option value={v} key={v}>{v === "MOBILE" ? config.mode === "RENTAL" ? "Business delivery" : "At your location" : config.mode === "RENTAL" ? "Customer pickup" : "At the business"}</option>)}</select></label>}</div>
-      <p>{priceDescription(config)} A separate customer-paid JF platform fee is shown before payment.</p>
-      {config.mode === "RENTAL" && <label>Quantity<NumericInput name="quantity"  min={1} max={10000} defaultValue={1} required/></label>}
-      {config.mode === "RESERVATION" && <label>Party size<NumericInput name="party" type="number" min={config.minimumParty} max={config.maximumParty} value={partySize} onChange={e => { setPartySize(Number(e.target.value)); clearAvailability(); }} required/></label>}
-        {fulfillment === "MOBILE" && (config.mode==="SERVICE"?<><ServiceAddressFields/><small>Exact eligibility is verified before checkout. Your address is not public.</small></>:<label>{config.mode === "RENTAL" ? "Delivery" : "Service"} address<input name="address" autoComplete="street-address" maxLength={250} placeholder="200 Customer Lane, Austin, TX 78701" required/><small>Exact eligibility is verified before checkout. Your address is not public.</small></label>)}
-      {config.mode !== "QUOTE" && <fieldset><legend>Choose dates and times / {site.timeZone}</legend>
-        {ranged ? <><div className="form-grid"><label>Start<input name="start" type="datetime-local" min={today + "T00:00"} max={lastDate + "T23:59"} required/></label><label>End<input name="end" type="datetime-local" min={today + "T00:00"} max={endBoundary} required/></label></div><label>Start-time daylight-saving occurrence<select name="ambiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label><label>End-time daylight-saving occurrence<select name="endAmbiguity" defaultValue="REJECT"><option value="REJECT">Ask me to choose if ambiguous</option><option value="EARLIER">Earlier occurrence</option><option value="LATER">Later occurrence</option></select></label>{config.mode === "RENTAL" && <p>Hourly rentals use whole elapsed hours. Daily rentals use whole business-local calendar days and return at the same local clock time. Pickup and return must fit operating windows; overnight occupancy does not require the business to stay open.</p>}</> : <><div className="form-grid"><label>Date<input type="date" min={today} max={lastDate} value={date} onChange={e => { setDate(e.target.value); clearAvailability(); }}/></label></div><label>Available appointment<select value={slot} onChange={e => setSlot(e.target.value)} required><option value="">Choose a time</option>{slots.map((v, i) => <option value={i} key={v.startLocal + v.ambiguity}>{v.label}{v.capacity&&v.capacity>1?` / ${v.remaining} available`:""}</option>)}</select></label></>}
-      </fieldset>}
-      <fieldset><legend>Your contact details / no account needed</legend><label>Name<input name="name" autoComplete="name" maxLength={100} required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} required/><small>Private until confirmed payment. We send your protected confirmation here.</small></label><label>Phone number<input type="tel" value={phone} autoComplete="tel" placeholder="+15125550124" ref={phoneInput} onChange={e => { setPhone(e.target.value); setResult(null); setPhoneModal(false); }} required/></label>
-
-      </fieldset>
-      <label>{config.mode === "QUOTE" ? "Job description (200 characters maximum)" : "Notes (optional)"}{config.mode !== "QUOTE" && <small id="booking-notes-guidance">Include any relevant details, such as size, square footage, hazards, access restrictions, or special instructions.</small>}<textarea aria-describedby={config.mode !== "QUOTE" ? "booking-notes-guidance" : undefined} name="notes" maxLength={config.mode === "QUOTE" ? 200 : 1000} required={config.mode === "QUOTE"} rows={3}/></label>
-      {config.mode === "QUOTE" && <><label>Job photos: 1 required, maximum 3<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={e => void run(async () => {
-                const added: string[] = [];
-                for (const file of Array.from(e.target.files ?? []).slice(0, 3 - photos.length))
-                    added.push(await imageUpload(file, site.id, "QUOTE", await ensureCapability()));
-                setPhotos(v => [...v, ...added]);
-            })}/><small>Up to 5 MB per image; private, validated and metadata-stripped.</small></label><div className="pills">{photos.map((id, i) => <button type="button" key={id} onClick={() => setPhotos(v => v.filter(x => x !== id))}>Photo {i + 1} / remove</button>)}</div></>}
-      {(sandbox||enabled)&&config.mode!=="QUOTE"&&config.price.kind!=="QUOTE_REQUIRED"&&<BotCheck onToken={setBotToken} reset={botReset}/>}
-      {!result && (sandbox||enabled) && <button className="button" disabled={busy || (config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") || !sandbox && !enabled}>{busy ? "Checking availability..." : "Review request and separate JF fee"}</button>}
-      </fieldset>
-    </form>
-    {result && <section className="card stack" aria-labelledby="review-heading"><h2 id="review-heading">Review your request</h2><p>Service subtotal (estimates shown separately): <strong>{money(result.snapshot.underlyingSubtotalCents)}</strong></p><p>{result.snapshot.priceLabel}</p><p>Quantity: {result.snapshot.quantity} / Party: {result.snapshot.partySize}{result.snapshot.durationUnits ? ` / Duration: ${result.snapshot.durationUnits} ${result.snapshot.durationUnit}` : ""}</p><p>Separate JobFray booking fee: <strong>{money(result.snapshot.platformFeeCents)}</strong></p><p>Total payable to JobFray now: <strong>{money(result.snapshot.platformFeeCents)}</strong>. The worker&apos;s service price is paid separately.</p><p><BookingFeeHelp/></p><p>No underlying business payment is collected by JF.</p><button className="button" disabled={busy || config.mode === "QUOTE" || !sandbox&&(!enabled||!botToken)} onClick={() => {setPolicyAccepted(false);setPhoneModal(true);}}>Pay Now</button></section>}
-
-    <dialog ref={dialog} className="phone-confirmation" onKeyDown={e=>{if(e.key!=="Tab")return;const elements=dialog.current?.querySelectorAll<HTMLElement>('input:not(:disabled),a[href],button:not(:disabled)');const first=elements?.[0],last=elements?.[elements.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}} aria-labelledby="phone-confirm-title" aria-describedby="phone-confirm-description" onCancel={() => setPhoneModal(false)} onClick={e => { if (e.target === e.currentTarget)
-        setPhoneModal(false); }}>
-      <h2 id="phone-confirm-title">Confirm your phone number</h2>
-      <p id="phone-confirm-description">The business will use this number to contact you.</p>
-      <p className="confirmed-phone"><strong>{formatPhone(result?.snapshot.customerPhone ?? "")}</strong></p>
-      <p>Is this number correct?</p>
-      <PolicyConsent checked={policyAccepted} onChange={setPolicyAccepted} disabled={busy}/><div className="stack"><button ref={yesButton} type="button" className="phone-confirm-yes" disabled={busy||!policyAccepted} onClick={() => {
-            setPhoneModal(false);
-            void run(async () => {
-                if(!policyAccepted)throw new Error("Agree to the Terms of Service and Cancellation & Refund Policy to continue.");
-                if (!pending.current || !result)
-                    throw new Error("Review your current request first");
-                const proof=botToken;setBotToken("");setBotReset(v=>v+1);
-                const checkout = await api<Omit<CheckoutResult,"snapshot">&{snapshot:CustomerSnapshot}>("checkout", { turnstileToken:sandbox?"local-pass:"+crypto.randomUUID():proof, selection: pending.current, policyAcceptance:bookingAcceptance(), capability: await ensureCapability(), confirmedPhone: result.snapshot.customerPhone,review:result.snapshot, idempotencyKey: key });
-                if(checkout.status!=="PENDING_PAYMENT"){router.push("/confirmation");return;}
-                if (sandbox) {
-                    await api("mock-pay", { requestId: checkout.requestId });
-                    router.push("/confirmation");
-                }
-                else {
-                    const payment = await api<{
-                        checkoutUrl: string;
-                    }>("payment-start", { requestId: checkout.requestId });
-                    const url = new URL(payment.checkoutUrl);
-                    if (url.protocol !== "https:" || url.hostname !== "checkout.stripe.com")
-                        throw new Error("Invalid checkout destination");
-                    window.location.assign(url.href);
-                }
-            });
-        }}>Yes — Continue to Payment</button><button type="button" ref={noButton} className="phone-confirm-no" onClick={editPhone}>No — Edit Phone Number</button></div>
-      <p><strong>Your 15-minute checkout window starts after you confirm your phone number.</strong></p>
-    </dialog>
-    {(config.mode === "QUOTE" || config.price.kind === "QUOTE_REQUIRED") && <p role="status">{QUOTE_UNAVAILABLE}</p>}{error && <p role="alert" className="error-text">{error}</p>}{(error.includes("existing payment")||error.includes("hold expired"))&&<Link href="/confirmation">Open the existing protected payment attempt</Link>}{message && <p role="status">{message}</p>}
-  </section>;
-}
-function priceDescription(c: PublicConfiguration) {
-    if (c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED") return servicePriceLabel(c.price);
-    if (c.mode === "QUOTE")
-        return "Quote-only payments are unavailable. Use the free quote form.";
-    if (c.price.kind === "VARIABLE")
-        return "Underlying price is genuinely variable and arranged directly with the business; the appointment booking fee is $3.";
-    return `${c.price.kind === "STARTING" ? "Advertised minimum, not a guaranteed final price: " : "Underlying price: "}${money(c.price.cents)}${c.price.kind === "HOURLY" ? " per whole hour" : c.price.kind === "DAILY" ? " per whole local day" : c.price.kind === "PER_PERSON" ? " per person" : c.price.kind === "PER_NIGHT" ? " per calendar night" : ""}.`;
-}
-function formatPhone(value: string) { return /^\+1\d{10}$/.test(value) ? "+1 (" + value.slice(2, 5) + ") " + value.slice(5, 8) + "-" + value.slice(8) : value; }

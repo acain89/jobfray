@@ -8,6 +8,8 @@ import type { Outbox } from "../core/model";
 import { AppError } from "../core/validation";
 import { hash } from "../core/security";
 import { pushEndpoint } from "../core/push";
+import {receiptAccess} from "../core/receipt-capability";
+import {appointmentView} from "../core/appointments";
 export class ProductionNotifications implements NotificationTransport {
     constructor(private repo: Repository, private email: NotificationTransport, private config: {
         origin: string;
@@ -31,7 +33,16 @@ export class ProductionNotifications implements NotificationTransport {
                 await tx.put("operations", { ...previous, state: "FAILED" });
                 return "UNCERTAIN";
             }
-            await tx.put("operations", { id, businessId: item.businessId, kind: "NOTIFICATION", state: "RUNNING", availableAt: now.toISOString(), attempts: (previous?.attempts ?? 0) + 1, leaseUntil: null, payload: { startedAt: previous?.payload.startedAt ?? now.toISOString(), channel: item.channel, key: item.key } });
+            let confirmationDetails=typeof previous?.payload.confirmationDetails==="string"?previous.payload.confirmationDetails:undefined;
+            if(item.kind==="QUOTE_BOOKING_CONFIRMED"&&!confirmationDetails){
+                const request=await receiptAccess(tx,item.body,now);
+                if(!request.confirmedAt||request.businessId!==item.businessId||request.contact.email!==item.destination)throw new ProviderFailure("CONFIRMATION_DELIVERY_UNAVAILABLE",false);
+                const business=await tx.get("businesses",request.businessId),appointment=await appointmentView(tx,request);
+                if(!business)throw new ProviderFailure("CONFIRMATION_DELIVERY_UNAVAILABLE",false);
+                const start=appointment?.start??request.start;
+                confirmationDetails=["Booking reference: "+request.reference,business.name,request.offeringName,start?new Date(start).toLocaleString("en-US",{timeZone:request.timeZone,weekday:"long",month:"long",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}):"",request.fulfillment==="MOBILE"?request.contact.address:request.businessAddress,"Business phone: "+business.phone,"Business email: "+business.email].filter(Boolean).join("\n");
+            }
+            await tx.put("operations", { id, businessId: item.businessId, kind: "NOTIFICATION", state: "RUNNING", availableAt: now.toISOString(), attempts: (previous?.attempts ?? 0) + 1, leaseUntil: null, payload: { startedAt: previous?.payload.startedAt ?? now.toISOString(), channel: item.channel, key: item.key,...(confirmationDetails?{confirmationDetails}:{}) } });
             return "SEND";
         });
         if (state === "DONE")
@@ -39,7 +50,8 @@ export class ProductionNotifications implements NotificationTransport {
         if (state === "UNCERTAIN")
             throw new ProviderFailure("DELIVERY_UNCERTAIN",false);
         let receipt:void|{providerId:string};
-        try{receipt=await this.email.send(item);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
+        const context=await this.repo.transaction([],async tx=>{const row=await tx.get("operations",id);return typeof row?.payload.confirmationDetails==="string"?{confirmationDetails:row.payload.confirmationDetails}:undefined;});
+        try{receipt=await this.email.send(item,context);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
         await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE",payload:{...row.payload,...(receipt?{providerId:receipt.providerId}:{})} }); });
     }
     private async push(item: Outbox) {

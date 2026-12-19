@@ -103,8 +103,11 @@ export async function GET(request: Request) {
         if(op==="worker-workspace")return response(await workspace(app.repo,token,new Date(),undefined,false));
         if (op === "workspace")
             return response(await workspace(app.repo, token, new Date(), new URL(request.url).searchParams.get("after") ?? undefined));
-        if (op === "confirmation")
-            return response(await app.booking.confirmation(jar.get(CONFIRMATION)?.value ?? ""));
+        if (op === "confirmation") {
+            const receipt=jar.get(CONFIRMATION)?.value;
+            if(!receipt&&new URL(request.url).searchParams.get("optional")==="1")return response(null);
+            return response(await app.booking.confirmation(receipt ?? ""));
+        }
         if (op === "admin")
             return response(await adminOverview(app.repo, token, (process.env.JOBFRAY_ADMIN_EMAILS ?? "").split(","), new Date(), { business: new URL(request.url).searchParams.get("businessAfter") ?? undefined, refund: new URL(request.url).searchParams.get("refundAfter") ?? undefined }));
         if (op === "readiness") {

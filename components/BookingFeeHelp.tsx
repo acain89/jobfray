@@ -1,5 +1,8 @@
-import Link from "next/link";
-/** Opens separately so an in-progress quote or appointment keeps its entered information. */
-export function BookingFeeHelp() {
-  return <Link href="/booking-fee" target="_blank" rel="noopener noreferrer">Why a $3 booking fee? <span className="sr-only">(opens in a new tab)</span></Link>;
+"use client";
+import {useId,useRef} from "react";
+import {BookingFeeExplanation} from "./MarketplaceCopy";
+export function BookingFeeHelp(){
+ const dialog=useRef<HTMLDialogElement>(null),opener=useRef<HTMLButtonElement>(null),title=useId();
+ const close=()=>{dialog.current?.close();opener.current?.focus();};
+ return <><button type="button" className="fee-help-button" ref={opener} onClick={()=>dialog.current?.showModal()}>Why a $3 booking fee?</button><dialog className="booking-explanation" ref={dialog} aria-labelledby={title} onCancel={close} onClick={event=>{if(event.target===event.currentTarget)close();}}><h2 id={title}>Why a $3 booking fee?</h2><BookingFeeExplanation/><button type="button" autoFocus onClick={close}>Close</button></dialog></>;
 }

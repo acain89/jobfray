@@ -8,7 +8,7 @@ import {QuoteTerms} from "../components/core/QuoteTerms";
 test("selected appointment retains its business-local date and timezone label",()=>{
  assert.equal(appointmentDate("2026-12-10T00:15"),"Thursday, December 10");
  const html=renderToStaticMarkup(createElement(SelectedAppointment,{slot:{startLocal:"2026-12-10T10:15",label:"10:15 AM CST"}}));
- for(const text of ["Selected appointment","Thursday, December 10","10:15 AM CST","$3 booking fee. Pay the worker directly for the service."])assert.ok(html.includes(text));
+ for(const text of ["Selected appointment","Thursday, December 10","10:15 AM CST"])assert.ok(html.includes(text));
  assert.doesNotMatch(html,/2026-12-10|No appointment has been booked/);
 });
 

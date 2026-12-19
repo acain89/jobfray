@@ -1,33 +1,54 @@
 "use client";
-import { BookingReview } from "./BookingReview";
-import { useEffect, useState } from "react";
-import { ResumeCheckout } from "./ResumeCheckout";
-import { CustomerAppointmentControls } from "./AppointmentControls";
-import { QuoteTerms } from "./QuoteTerms";
+import {BookingReview} from "./BookingReview";
+import {useEffect,useState} from "react";
+import {CustomerAppointmentControls} from "./AppointmentControls";
 import Link from "next/link";
-import { disclosureForPolicy } from "@/lib/core/model";
-import type { BookingService } from "@/lib/core/booking";
-import { api, query, money } from "./api";
-type Receipt = Awaited<ReturnType<BookingService["confirmation"]>>;
-export function Confirmation() {
-    const [receipt, setReceipt] = useState<Receipt | null>(null), [error, setError] = useState(""), [link, setLink] = useState(""), [copied, setCopied] = useState("");
-    useEffect(()=>{let active=true,generation=0;const load=()=>{const ticket=++generation,token=new URLSearchParams(location.hash.slice(1)).get("access");void(async()=>{if(token){await api("confirmation-open",{token});if(active&&ticket===generation&&new URLSearchParams(location.hash.slice(1)).get("access")===token)history.replaceState(null,"",location.pathname);}const value=await query<Receipt>("confirmation");if(active&&ticket===generation){setError("");setReceipt(value);setLink(location.origin+"/confirmation#access="+encodeURIComponent(value.accessToken));}})().catch(e=>{if(active&&ticket===generation){setReceipt(null);setError((e as Error).message);}});};const changed=()=>{setReceipt(null);setError("");load();};load();window.addEventListener("hashchange",changed);return()=>{active=false;window.removeEventListener("hashchange",changed);};},[]);
-    if (!receipt)
-        return <section><h1>Your confirmation</h1>{error ? <p role="alert">{error}</p> : <p>Opening protected confirmation...</p>}</section>;
-    const r = "request" in receipt ? receipt.request : undefined;
-    const appointment="appointment" in receipt?receipt.appointment:null;
-    const appointmentHeading=appointment?.state==="COMPLETED"?"Appointment completed":appointment?.state==="NO_SHOW_REPORTED"?"No-show review pending":appointment?.state==="NO_SHOW_VERIFIED"?"Worker no-show verified":appointment&&["CUSTOMER_CANCELLED","WORKER_CANCELLED","LEGACY_RELEASED"].includes(appointment.state)?"Appointment cancelled / closed":null;
-    return <section className="confirmation-card"><p className="eyebrow">JobFray / protected confirmation</p><h1>{receipt.refundState === "REFUNDED" ? "Platform fee refund completed" : receipt.refundState === "FAILED" ? "Refund needs attention" : receipt.refundState === "PENDING" ? "Platform fee refund pending" : appointmentHeading??(r ? "Your request is confirmed" : receipt.status === "REFUND_REQUIRED" ? "Payment needs remediation" : "Request not confirmed")}</h1>{receipt.financialSummary&&<p>Booking-fee refunds confirmed: {money(receipt.financialSummary.refundedCents)}. Pending: {money(receipt.financialSummary.pendingRefundCents)}. {receipt.financialSummary.refundStatus==="PARTIALLY_REFUNDED"?"Partially refunded; this does not cancel the appointment.":""} {receipt.financialSummary.underReview?"Payment is under review. Contact JobFray support.":""}</p>}<p className="confirmation-reference">{receipt.reference}</p><span className="pill">{receipt.refundState ?? receipt.status}</span>{receipt.refundState && <p>{receipt.refundState === "REFUNDED" ? "The affected platform fee was refunded. Original booking and payment history remain preserved." : receipt.refundState === "FAILED" ? "Refund processing needs operator attention. A completed refund has not been verified." : "The affected platform fee is awaiting a verified refund. This is not confirmation of refund completion."}</p>}
-    {r&&appointment?.state==="COMPLETED"&&<BookingReview key={r.id} requestId={r.id}/>}
-    {r ? <><h2>{r.offeringName}</h2><p>Booking fee payment: {receipt.refundState??r.payment}</p><p>{r.businessName} / {r.mode} / {r.fulfillment}</p>{r.start && r.end && <p>{new Date(r.start).toLocaleString("en-US", { timeZone: r.timeZone })} to {new Date(r.end).toLocaleString("en-US", { timeZone: r.timeZone })} / {r.timeZone}</p>}<p>{r.contact.name} / {r.contact.phone}</p>{r.contact.email&&<p>{r.contact.email}</p>}{receipt.snapshot.acceptedQuote&&<QuoteTerms response={receipt.snapshot.acceptedQuote.response}/>}{r.contact.address && <p>{r.contact.address}</p>}{r.businessAddress && <p>Business location: {r.businessAddress}</p>}<p>{r.instructions}</p>{"appointment" in receipt&&receipt.appointment&&<CustomerAppointmentControls requestId={r.id} appointment={receipt.appointment} onSaved={()=>void query<Receipt>("confirmation").then(setReceipt).catch(e=>setError((e as Error).message))}/>}<p>Quantity: {receipt.snapshot.quantity} / Party size: {receipt.snapshot.partySize}{receipt.snapshot.durationUnits ? ` / ${receipt.snapshot.durationUnits} ${receipt.snapshot.durationUnit}` : ""}</p><p>Underlying subtotal: <strong>{money(receipt.snapshot.underlyingSubtotalCents)}</strong></p><p>{receipt.snapshot.priceLabel}</p><p>Separate JF platform fee: <strong>{money(receipt.snapshot.platformFeeCents)}</strong></p><div className="notice"><h2>Contact the business directly</h2><p><a href={"tel:" + r.businessPhone}>{r.businessPhone}</a> / <a href={"mailto:" + r.businessEmail}>{r.businessEmail}</a></p><p>Contact the business for cancellations or rescheduling. Your confirmation and financial history remain preserved.</p></div><div className="actions">{r.start && <a className="button" href="/api/calendar">Add to calendar</a>}<button onClick={() => window.print()}>Print confirmation</button><button onClick={async () => { try {
-        await navigator.clipboard.writeText(link);
-        setCopied("Protected link copied.");
+import type {BookingService} from "@/lib/core/booking";
+import {api,query,money} from "./api";
+import {BOOKING_POLICY_HREF} from "@/lib/policies/booking-consent";
+import {serviceCardPrice} from "@/lib/domain/website-presentation";
+type Receipt=Awaited<ReturnType<BookingService["confirmation"]>>;
+export function Confirmation(){
+ const [receipt,setReceipt]=useState<Receipt|null>(null),[error,setError]=useState(""),[link,setLink]=useState(""),[copied,setCopied]=useState(""),[showLink,setShowLink]=useState(false),[timedOut,setTimedOut]=useState(false),[reload,setReload]=useState(0);
+ useEffect(()=>{
+  let active=true,generation=0,timer:ReturnType<typeof setTimeout>|undefined,deadline=Date.now()+180000;
+  const load=async()=>{
+   const ticket=++generation,token=new URLSearchParams(location.hash.slice(1)).get("access");
+   try{
+    if(token){await api("confirmation-open",{token});if(!active||ticket!==generation)return;if(new URLSearchParams(location.hash.slice(1)).get("access")===token)history.replaceState(null,"",location.pathname);}
+    const value=await query<Receipt>("confirmation");if(!active||ticket!==generation)return;
+    setError("");setReceipt(value);setLink(location.origin+"/confirmation#access="+encodeURIComponent(value.accessToken));
+    if(!("request" in value)&&value.paymentResolution!=="UNPAID"&&(value.paymentResolution!=="RECOVERY"||value.refundState==="PENDING")){
+     if(Date.now()<deadline)timer=setTimeout(()=>void load(),3000);else setTimedOut(true);
     }
-    catch {
-        setCopied("Select and copy the protected link below.");
-    } }}>Copy confirmation link</button></div><p>Save this confirmation or copy its protected link to reopen it. A protected confirmation email is queued when an email address is supplied. Keep your link private.</p><details><summary>Protected confirmation link</summary><label>Save this private link<input readOnly value={link} onFocus={e => e.currentTarget.select()}/></label></details><p role="status">{copied}</p></> : <p>{receipt.refundState === "REFUNDED" ? "The unfulfilled request was refunded; this is not a booking confirmation." : receipt.status === "REFUND_REQUIRED" ? "JF could not fulfill this request; this is not a booking confirmation." : "A browser redirect is not proof of payment. Confirmation appears only after verified payment and successful allocation."}</p>}
-    {!r&&receipt.status==="PENDING_PAYMENT"&&<ResumeCheckout requestId={receipt.snapshot.requestId}/>}
-    {!r&&"bookingHref" in receipt&&receipt.bookingHref&&<Link href={receipt.bookingHref}>Return to appointment selection</Link>}
-    <p>{disclosureForPolicy(receipt.snapshot.pricingPolicyVersion,receipt.snapshot.policyDisclosureVersion)}</p><Link href="/terms">Terms and privacy information</Link>
-  </section>;
+   }catch(e){if(!active||ticket!==generation)return;setError((e as Error).message);if(Date.now()<deadline)timer=setTimeout(()=>void load(),5000);else setTimedOut(true);}
+  };
+  const changed=()=>{generation++;clearTimeout(timer);deadline=Date.now()+180000;setReceipt(null);setError("");setTimedOut(false);setCopied("");setShowLink(false);void load();};
+  void load();window.addEventListener("hashchange",changed);return()=>{active=false;clearTimeout(timer);window.removeEventListener("hashchange",changed);};
+ },[reload]);
+ const retry=()=>{setTimedOut(false);setError("");setReload(n=>n+1);};
+ if(!receipt)return <section className="confirmation-card"><h1>Confirming your appointment...</h1><p role="status">{error||"Checking your booking securely..."}</p>{(timedOut||error)&&<button onClick={retry}>Check status</button>}</section>;
+ const r="request" in receipt?receipt.request:undefined,appointment="appointment" in receipt?receipt.appointment:null;
+ const closed=appointment&&["CUSTOMER_CANCELLED","WORKER_CANCELLED","NO_SHOW_VERIFIED","LEGACY_RELEASED"].includes(appointment.state),financial=receipt.financialSummary;
+ const relevantRefund=receipt.refundState||financial&&(financial.refundedCents>0||financial.pendingRefundCents>0||financial.underReview);
+ const heading=r?(appointment?.state==="COMPLETED"?"Appointment completed":closed?"Appointment cancelled":appointment?.state==="NO_SHOW_REPORTED"?"Appointment confirmed":"Appointment confirmed"):receipt.paymentResolution==="UNPAID"?"Payment not completed":receipt.paymentResolution==="RECOVERY"?"Your payment needs attention":"Confirming your appointment...";
+ return <section className="confirmation-card customer-confirmation"><h1>{heading}</h1><p className="confirmation-reference">Booking reference: <strong>{receipt.reference}</strong></p>
+ {!r&&<div role="status">{receipt.paymentResolution==="VERIFYING"?<p>{timedOut?"Confirmation is taking longer than expected. Keep this page or your confirmation link, and check again. Please do not pay again.":"We are verifying your payment and appointment. This page will update automatically. Please do not pay again."}</p>:receipt.paymentResolution==="UNPAID"?<p>Your payment window ended without a verified completed payment.</p>:<p>We could not confirm this appointment. Your payment is being checked for recovery.</p>}</div>}
+ {r&&<><h2>{r.businessName}</h2><p className="confirmation-service">{r.offeringName}</p>
+ {r.start&&r.end&&<p className="confirmation-when"><strong>{new Date(r.start).toLocaleDateString("en-US",{timeZone:r.timeZone,weekday:"long",month:"long",day:"numeric",year:"numeric"})}</strong><br/>{new Date(r.start).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit"})} &#8211; {new Date(r.end).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</p>}
+ {(r.fulfillment==="MOBILE"?r.contact.address:r.businessAddress)&&<p>Location: {r.fulfillment==="MOBILE"?r.contact.address:r.businessAddress}</p>}
+ <dl className="confirmation-prices"><div><dt>Booking fee paid</dt><dd>{money(receipt.snapshot.platformFeeCents)}</dd></div><div><dt>Service price</dt><dd>{receipt.snapshot.servicePrice?serviceCardPrice(receipt.snapshot.servicePrice):receipt.snapshot.priceLabel}</dd></div></dl>
+ {receipt.snapshot.acceptedQuote&&<p>{receipt.snapshot.acceptedQuote.response.included==="LABOR_MATERIALS"?"Labor and materials included.":"Labor only; materials are not included."}</p>}
+ <div className="confirmation-contact"><a href={"tel:"+r.businessPhone}>{r.businessPhone}</a><a href={"mailto:"+r.businessEmail}>{r.businessEmail}</a></div>
+ {r.instructions&&<p>{r.instructions}</p>}
+ <div className="actions confirmation-actions">{r.start&&!closed&&<a className="button" href="/api/calendar">Add to Calendar</a>}<button onClick={()=>window.print()}>Print Confirmation</button><button onClick={async()=>{try{await navigator.clipboard.writeText(link);setCopied("Confirmation link copied.");setShowLink(false);}catch{setShowLink(true);setCopied("Copy the confirmation link below.");}}}>Copy Confirmation Link</button></div>
+ {showLink&&<label>Confirmation link<input readOnly value={link} onFocus={e=>e.currentTarget.select()}/></label>}{copied&&<p role="status">{copied}</p>}
+ {!closed&&<p>To reschedule, contact the business. Rescheduling has no additional booking fee.</p>}
+ {appointment&&<CustomerAppointmentControls requestId={r.id} appointment={appointment} onSaved={retry}/>}
+ {appointment?.state==="COMPLETED"&&<BookingReview key={r.id} requestId={r.id}/>}
+ </>}
+ {relevantRefund&&<section className="confirmation-refund" aria-label="Booking fee refund"><h2>{receipt.refundState==="REFUNDED"?"Booking fee refunded":receipt.refundState==="FAILED"?"Refund needs attention":"Booking fee refund"}</h2>{financial&&financial.refundedCents>0&&<p>Refunded: {money(financial.refundedCents)}</p>}{financial&&financial.pendingRefundCents>0&&<p>Pending refund: {money(financial.pendingRefundCents)}</p>}{receipt.refundState==="PENDING"&&<p>Your refund is awaiting confirmation.</p>}{(receipt.refundState==="FAILED"||financial?.underReview)&&<p>Contact JobFray support for help with this payment.</p>}</section>}
+ {(timedOut||error)&&<><p role="status">{error}</p><button onClick={retry}>Check status</button><a href="mailto:helpdesk@rentfray.com">Contact JobFray support</a></>}
+ {!r&&receipt.paymentResolution==="UNPAID"&&"bookingHref" in receipt&&receipt.bookingHref&&<Link href={receipt.bookingHref}>Return to appointment selection</Link>}
+ <nav aria-label="Booking policies"><Link href={BOOKING_POLICY_HREF}>Terms of Service</Link><Link href={BOOKING_POLICY_HREF+"#cancellations-refunds"}>Cancellation &amp; Refund Policy</Link></nav></section>;
 }

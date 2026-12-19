@@ -9,7 +9,7 @@ import { publishedSite } from "@/lib/core/business";
 import { rollingWindow } from "@/lib/core/time";
 import { RequestForm } from "@/components/core/RequestForm";
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Request an offering", robots: { index: false, follow: false } };
+export const metadata = { title: "Book an appointment", robots: { index: false, follow: false } };
 export default async function RequestPage({ params, searchParams }: {
     params: Promise<{
         slug: string;

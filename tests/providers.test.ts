@@ -21,6 +21,14 @@ function stripe(override: Record<string, unknown> = {}) {
     const transport: Transport = async (url, init) => { calls.push({ url, init }); return json(url.endsWith("/account") ? { id: config.account } : { ...session(), ...override }); };
     return { adapter: new StripeAdapter(config, transport, () => now.getTime()), calls };
 }
+
+test("new Checkout uses concise fee rules and full policy links without adding a second consent prompt",async()=>{
+ const f=stripe();await f.adapter.create({requestId:"request",amountCents:300,currency:"USD",idempotencyKey:"concise-checkout"});
+ const params=new URLSearchParams(String(f.calls[1]!.init.body)),message=params.get("custom_text[submit][message]")!;
+ assert.ok(message.startsWith("Your $3 booking fee is nonrefundable if you cancel, except as required by law. Worker cancellations and verified no-shows qualify for a refund. Pay your service provider directly."));
+ assert.match(message,/\[Terms of Service\]\(https:\/\/jobfray\.example\.test\/terms\/versions\//);assert.match(message,/#cancellations-refunds/);
+ assert.equal(params.get("consent_collection[terms_of_service]"),null);assert.equal(params.get("line_items[0][price_data][unit_amount]"),"300");
+});
 test("network provider transport fails closed without authorization", async () => { assert.notEqual(process.env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED, "1"); await assert.rejects(networkTransport("https://api.stripe.com", {}), /disabled/); });
 test("Stripe creates only JF fee checkout with stable identity, cards and 30-minute provider expiry", async () => { const f = stripe(); const result = await f.adapter.create({ requestId: "request", amountCents: 300, currency: "USD", idempotencyKey: "stable" }); assert.equal(result.id, session().id); const call = f.calls[1]!, params = new URLSearchParams(String(call.init.body)); assert.equal(params.get("line_items[0][price_data][unit_amount]"), "300"); assert.equal(params.get("expires_at"), String(now.getTime() / 1000 + 1800)); assert.equal(params.get("allowed_payment_method_types[0]"), "card"); assert.equal(params.get("allowed_payment_method_types[1]"), null); assert.equal(params.get("payment_method_options[card][restrictions][brands_blocked][0]"), null); assert.equal(params.get("wallet_options[link][display]"), "never"); assert.equal((call.init.headers as Record<string, string>)["Idempotency-Key"], "stable"); assert.ok(!String(call.init.body).includes("transfer_data")); });
 for (const [name, override] of Object.entries({ amount: { amount_total: 500 }, environment: { livemode: true }, currency: { currency: "eur" }, identity: { client_reference_id: "other" }, method: { payment_method_types: ["card", "us_bank_account"] }, redirect: { url: "https://evil.example/" } }))

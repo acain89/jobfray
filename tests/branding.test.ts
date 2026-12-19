@@ -79,12 +79,12 @@ test("public header is only home, sign in and existing canonical installation co
   assert.doesNotMatch(source,/Differnt/);
 });
 
-test("Discover label polish preserves query names, options and existing payment disclosures", () => {
+test("Discover labels preserve query names while fee disclosures stay at booking", () => {
   const source=readFileSync("app/find/page.tsx","utf8");
   for(const label of ["What service do you need?","ZIP code","Find Local Workers"]) assert.ok(source.includes(label));
   for(const placeholder of ["Haircuts, lawn care, home cleaning...","Enter ZIP code"]) assert.ok(source.includes(`placeholder="${placeholder}"`));
   for(const name of ["q","zip"]) assert.ok(source.includes(`name="${name}"`));
   assert.doesNotMatch(source,/<LocateButton|Filter results|details className="discovery-filters"/);
   assert.doesNotMatch(source,/All modes|<option value="RENTAL"|<option value="RESERVATION"/);
-  assert.match(source,/<PaymentDisclosures/);
+  assert.doesNotMatch(source,/<PaymentDisclosures/);assert.match(readFileSync("components/core/RequestForm.tsx","utf8"),/\$3 booking fee/);
 });

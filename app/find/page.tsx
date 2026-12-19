@@ -1,12 +1,9 @@
-import {BusinessMark} from "@/components/BusinessMark";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { siteOrigin,pageMetadata } from "@/lib/site";
 import { websiteUrl } from "@/lib/domain/website";
 import { discoveryCriteria } from "@/lib/domain/discovery-navigation";
 import { CUSTOMER_COPY } from "@/lib/public-copy";
-import { CustomerMarketing } from "@/components/MarketplaceCopy";
-import { PaymentDisclosures } from "@/components/PaymentDisclosures";
 import { trustedPrincipal } from "@/lib/core/edge";
 import { rateLimit } from "@/lib/core/security";
 import { directory } from "@/lib/core/business";
@@ -38,6 +35,6 @@ export default async function FindPage({searchParams}:{searchParams:Promise<Reco
  return <div className="discovery-search"><div className="page-intro"><p className="eyebrow">Local independent services</p><h1>{CUSTOMER_COPY.heading}</h1><p className="lede">Find the right service, close to home.</p></div>
  <form className="filter-form discovery-form" action="/find" method="get" role="search" aria-label="Find Local Workers"><label>What service do you need?<input placeholder="Haircuts, lawn care, home cleaning..." name="q" defaultValue={text} maxLength={120}/></label><label>ZIP code<input placeholder="Enter ZIP code" name="zip" defaultValue={zip} inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}" maxLength={5}/></label><button className="button">Find Local Workers</button></form>
 
- {error?<p role="alert">{error}</p>:!searched?<section className="empty-state"><h2>Where do you need a service?</h2><p>Enter a ZIP code.</p></section>:!results.length?<section className="empty-state"><h2>No matching workers found in this area.</h2><p>Try another service or a nearby ZIP code.</p></section>:<section className="grid two section" aria-label="Search results">{results.map(b=>{const url=new URL(websiteUrl(b.slug,siteOrigin));url.searchParams.set("discovery",discoveryCriteria(criteria));return <article className="card discovery-card" key={b.slug}><BusinessMark name={b.name} image={b.image}/><p className="eyebrow">{b.city}{b.distance!==null?` / about ${b.distance} miles`:""}</p><h2><Link href={url.toString()}>{b.name}</Link></h2>{b.reviewSummary&&b.reviewSummary.count>0&&<p>{b.reviewSummary.average} / 5 from {b.reviewSummary.count} verified-booking reviews</p>}{b.availability&&<p className="availability">{b.availability}</p>}<ul className="discovery-services">{b.offerings.map((o,i)=><li key={i}><strong>{o.name}</strong><p>{o.priceLabel}</p><span>{o.fulfillments.map(f=>f==="MOBILE"?"Mobile service":"Storefront").join(" / ")}</span></li>)}</ul>{b.matchingServices>b.offerings.length&&<p>{b.matchingServices-b.offerings.length} more matching services on this website.</p>}{(b.licensed||b.insured)&&<p className="discovery-note">Self-reported: {[b.licensed?"licensed":"",b.insured?"insured":""].filter(Boolean).join(" / ")}. Not independently verified.</p>}<Link className="button" href={url.toString()} aria-label={"View Website for "+b.name}>View Website</Link></article>;})}</section>}
- {cursor&&<Link className="button" href={"/find?"+next}>More businesses</Link>}<CustomerMarketing/><PaymentDisclosures/></div>;
+ {error?<p role="alert">{error}</p>:!searched?<section className="empty-state"><h2>Where do you need a service?</h2><p>Enter a ZIP code.</p></section>:!results.length?<section className="empty-state"><h2>No matching workers found in this area.</h2><p>Try another service or a nearby ZIP code.</p></section>:<section className="grid two section" aria-label="Search results">{results.map(b=>{const url=new URL(websiteUrl(b.slug,siteOrigin));url.searchParams.set("discovery",discoveryCriteria(criteria));return <article className="card discovery-card discovery-card-compact" key={b.slug}><h2><Link href={url.toString()}>{b.name}</Link></h2><p>ZIP {b.zip}{b.distance!==null?` / about ${b.distance} miles`:""}</p><ul>{b.offerings.map((o,i)=><li key={i}>{o.name}</li>)}</ul></article>;})}</section>}
+ {cursor&&<Link className="button" href={"/find?"+next}>More businesses</Link>}</div>;
 }

@@ -1,3 +1,4 @@
+import {paymentProgress} from "./payment-progress";
 import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment} from "./policy-consent";
 import { customerSnapshot } from "./customer-snapshot";
 import { receiptAccess, receiptDelivery, assertReceiptIssuance } from "./receipt-capability";
@@ -376,11 +377,22 @@ export class BookingService {
             const totals=financialRow?financialTotals(financialFacts(financialRow.payload.facts)):null;
             if(totals&&totals.refundedCents===snapshot.platformFeeCents)refundState="REFUNDED";
             const financialSummary=totals?{refundedCents:totals.refundedCents,pendingRefundCents:totals.pendingRefundCents,refundStatus:totals.refundStatus,underReview:totals.refundRestricted}:null;
-            const business=await tx.get("businesses",request.businessId),bookingHref=business?"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE":null;
+            const business=await tx.get("businesses",request.businessId),bookingHref=request.quoteId?"/quote#appointment":business?"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE":null;
+            const paymentResolution=await paymentProgress(tx,request,Boolean(refundState));
             if (!request.confirmedAt)
-                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary };
+                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution };
             const appointment=await appointmentView(tx,request);
-            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary, appointment, request:{...request,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
+            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution, appointment, request:{...request,businessName:business?.name??request.businessName,businessPhone:business?.phone??request.businessPhone,businessEmail:business?.email??request.businessEmail,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
+        });
+    }
+    /** QuoteService validates the protected quote capability before requesting this exact binding. */
+    async receiptForQuote(requestId:string,quoteId:string){
+        return this.repo.transaction([],async tx=>{
+            const request=await tx.get("requests",requestId);
+            if(!request||request.quoteId!==quoteId)throw new AppError("Booking unavailable",404);
+            const snapshot=(await tx.find("snapshots",{businessId:request.businessId,requestId}))[0];
+            if(!snapshot)throw new AppError("Booking unavailable",404);
+            return {requestId:request.id,status:request.status,snapshot,confirmationToken:this.confirmationToken(request.id,request.confirmationKeyVersion??"v1")};
         });
     }
     async reconcile(now: Date, limit = 100) {

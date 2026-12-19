@@ -781,3 +781,39 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .dashboard-website-link {display:block;width:100%;text-align:center;margin-top:1rem}
 .dashboard-account-link {text-align:center;margin-bottom:1.5rem}
 .business-site .calendar-times .site-button[aria-pressed="true"] {outline:3px solid #36454f;outline-offset:3px;box-shadow:inset 0 0 0 2px var(--site-page)}
+
+/* Customer booking journey: compact, readable layouts without changing worker controls. */
+.business-site .calendar-booking-summary{margin-top:1.25rem;gap:.45rem}
+.business-site .calendar-booking-summary p,.selected-appointment p{margin:.15rem 0}
+.selected-appointment{gap:.3rem}
+.booking-form{max-width:640px}
+.booking-form h1{font-size:clamp(1.6rem,4vw,2.3rem);margin:.7rem 0 .25rem}
+.booking-service-price{margin:.25rem 0 .8rem;font-size:1.15rem}
+.booking-form .card{padding:1rem}
+.booking-form .request-fields{gap:.8rem}
+.booking-form .booking-selection{display:grid;gap:.5rem}
+.booking-form .booking-selection>button{justify-self:start}
+.booking-payment p{margin:.25rem 0}
+.customer-quote>.card,.customer-quote form{gap:.65rem}
+.customer-quote p{margin:.25rem 0}
+.fee-help-button{background:none;border:0;padding:.2rem 0;color:var(--green);text-decoration:underline;font:inherit;text-align:left;min-height:44px}
+.booking-explanation{border:1px solid var(--line);border-radius:1rem;padding:1.25rem;max-width:32rem;width:calc(100% - 2rem);max-height:85dvh;overflow:auto}
+.booking-explanation::backdrop{background:rgb(0 0 0 / 55%)}
+.customer-confirmation{padding:1.25rem;max-width:640px}
+.customer-confirmation h1{font-size:clamp(1.6rem,5vw,2.25rem);margin:0 0 .5rem}
+.customer-confirmation h2{font-size:1.25rem;margin:1rem 0 .25rem}
+.customer-confirmation p{margin:.5rem 0}
+.confirmation-service{font-weight:600}
+.confirmation-prices{display:grid;gap:.5rem;margin:.8rem 0}
+.confirmation-prices>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.3rem 1rem}
+.confirmation-prices dd{margin:0;font-weight:600}
+.confirmation-contact{display:flex;flex-wrap:wrap;gap:.3rem 1rem;overflow-wrap:anywhere;margin:.8rem 0}
+.customer-confirmation .confirmation-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.confirmation-actions>*{white-space:normal;text-align:center;min-height:44px}
+.customer-appointment-actions{margin:.75rem 0}
+.customer-confirmation nav{display:flex;flex-wrap:wrap;gap:.4rem 1rem;margin-top:1rem;font-size:.9rem}
+.discovery-card-compact{padding:.85rem 1rem;gap:0}
+.discovery-card-compact h2{font-size:1.15rem;margin:0 0 .25rem}
+.discovery-card-compact p{margin:.25rem 0;font-size:.9rem}
+.discovery-card-compact ul{margin:.4rem 0 0;padding-left:1.2rem;font-size:.95rem}
+@media(max-width:360px){.customer-confirmation .confirmation-actions{grid-template-columns:1fr}}

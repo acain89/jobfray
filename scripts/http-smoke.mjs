@@ -82,14 +82,14 @@ try {
     assert.equal((await originalFetch(origin+path,{redirect:"manual",headers:{"x-jf-edge-secret":"forged", "x-jf-client-ip":"127.0.0.1", "x-forwarded-for":"203.0.113.55"}})).status,403,"spoofed ingress blocked: "+path);
   }
   assert.equal((await originalFetch(origin+"/api/health")).status,200,"public read-only health remains available");
-  // Approved simplified architecture consolidates How It Works into discovery disclosures.
+  // Preserve the legacy redirect while keeping discovery focused on business results.
   const howRedirect = await fetch(origin + "/how-it-works", { redirect: "manual" });
   assert.equal(howRedirect.status, 308, "legacy How It Works is a permanent redirect");
   assert.equal(new URL(howRedirect.headers.get("location"), origin).pathname + new URL(howRedirect.headers.get("location"), origin).hash, "/find#fees", "exact compatibility destination");
   const howFollowed = await fetch(origin + "/how-it-works");
   assert.equal(howFollowed.status, 200);
   const howHtml = await howFollowed.text();
-  assert.ok(howHtml.includes('id="fees"'), "redirect destination retains payment disclosures");
+  assert.ok(!howHtml.includes('id="fees"'), "discovery omits repeated payment disclosures; booking retains them");
   assert.match(howHtml, /rel="canonical"[^>]*href="[^"]*\/find"/);
   const titles = new Set();
   for (const route of ["/", "/find", "/for-businesses", "/login", "/register", "/terms"]) {
@@ -152,12 +152,12 @@ try {
   assert.ok(search.includes('name="q"')&&search.includes('name="zip"'));
   assert.ok(!/<select[^>]*name="mode"/.test(search),"retired commerce mode selector stays removed");
   for(const retired of ["RENTAL","QUOTE","RESERVATION"])assert.ok(!search.includes('value="'+retired+'"'),"retired option absent: "+retired);
-  const how = await (await fetch(origin + "/how-it-works")).text(),disclosures=how.replace(/<[^>]+>/g,"");
-  assert.match(disclosures,/flat \$3 customer booking fee/i);
-  assert.match(disclosures,/exactly \$3 when booking an appointment/i);
-  assert.match(disclosures,/Quote requests are free/);
-  assert.match(disclosures,/No quote-only payment can be started/);
-  assert.match(disclosures,/pay businesses directly|pay you directly|pay the provider directly|pay service providers directly|arrange payment.*directly/i);
+  const how = await (await fetch(origin + "/booking-fee")).text(),disclosures=how.replace(/<[^>]+>/g,"");
+  assert.match(disclosures,/Booking an appointment costs \$3/i);
+
+  assert.match(disclosures,/quote requests are free/i);
+  assert.match(disclosures,/Accepting a quote alone creates no charge/);
+  assert.match(disclosures,/Workers independently collect all service payments/);
   for(const retiredBand of ["$0.00 to $30.00","$30.01 to $75.00","$75.01 to $150.99","$151.00 and above"])assert.ok(!how.includes(retiredBand),"historical tier must not be advertised as current");
   console.log(
     "PASS: public HTML, navigation, fees, escaped filters, fail-closed owner/tenant routes, old-route removal, health, indexing headers and robots; no provider or DB access.",
