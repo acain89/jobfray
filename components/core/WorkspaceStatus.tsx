@@ -1,0 +1,3 @@
+const labels:Record<string,string>={SUBMITTED:"New request",RESPONDED:"Awaiting booking",CONVERTED:"Booked",DECLINED:"Declined",EXPIRED:"Expired",CONFIRMED:"Confirmed",COMPLETED:"Completed",CUSTOMER_CANCELLED:"Customer cancelled",WORKER_CANCELLED:"Business cancelled",NO_SHOW_REPORTED:"No-show review",NO_SHOW_VERIFIED:"Verified no-show",LEGACY_RELEASED:"Closed",RELEASED:"Closed",DELIVERED:"Completed",REFUND_REQUIRED:"Payment review"};
+export function workspaceStatusLabel(status:string){return labels[status]??"Details unavailable";}
+export function WorkspaceStatus({status}:{status:string}){return <span className={"workspace-status status-"+status.toLowerCase()}>{workspaceStatusLabel(status)}</span>;}

@@ -1,3 +1,4 @@
+import {markQuoteWorkflow} from "./quote-workflow";
 import { randomUUID } from "node:crypto";
 import type { Repository,Transaction } from "./repository";
 import type { Operation } from "./model";
@@ -65,6 +66,7 @@ export class AbuseProtection {
    if(action!=="report"&&!request.browserHash)throw new AppError("Browser identification is unavailable for this historical request");
    const id=action==="report"?"areport:"+randomUUID():this.blockId(business,request.browserHash!);
    await tx.put("operations",operation(id,business,action==="report"?"ABUSE_REPORT":"ABUSE_BLOCK",{requestId,reason,actor:scope.accountId,createdAt:now.toISOString(),...(action!=="report"?{active:action==="block"}:{})},expiry));
+   if(quote?.kind==="FREE_QUOTE"&&action==="report")await markQuoteWorkflow(tx,business,requestId,"REPORT",scope.accountId,now);
    await audit(tx,business,"CUSTOMER_"+action.toUpperCase()+"_"+String(reason),scope.accountId,now,booking?requestId:null,booking?undefined:requestId);return {saved:true};});
  }
  async list(token:string|undefined,business:string,now:Date,after?:string){return this.repo.transaction([],async tx=>{await ownerScope(tx,token,business,now);const rows=await tx.find("operations",{businessId:business,kind:"ABUSE_BLOCK"},{limit:100,afterId:after,ranges:[{field:"availableAt",operator:"gt",value:now.toISOString()}]});return {items:rows.map(r=>({id:r.id,requestId:String(r.payload.requestId),active:r.payload.active===true,reason:String(r.payload.reason),expiresAt:r.availableAt})),next:rows.length===100?rows.at(-1)!.id:null};});}

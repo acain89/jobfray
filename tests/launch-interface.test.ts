@@ -18,6 +18,6 @@ test("concise quote terms preserve the quoted price, estimate reasons, and labor
  const range=renderToStaticMarkup(createElement(QuoteTerms,{concise:true,response:{price:{kind:"ESTIMATED",minimumCents:20000,maximumCents:25000},included:"LABOR_ONLY",reasons:["MATERIALS"]}}));
  for(const text of ["Estimated price range:","$200.00","$250.00","Labor only; materials are not included.","Estimate may vary with:"])assert.ok(range.includes(text));
  assert.match(range,/<li>/);assert.doesNotMatch(range,/agreed fixed price|booking fee/);
- const unchanged=renderToStaticMarkup(createElement(QuoteTerms,{response:{price:{kind:"FIXED",cents:25000},included:"LABOR_MATERIALS",reasons:[]}}));
- assert.match(unchanged,/Fixed worker quote\./);assert.match(unchanged,/Your total is shown before Checkout\./);
+ const preview=renderToStaticMarkup(createElement(QuoteTerms,{response:{price:{kind:"FIXED",cents:25000},included:"LABOR_MATERIALS",reasons:[]}}));
+ assert.match(preview,/\$250\.00/);assert.match(preview,/Labor and materials included\./);assert.doesNotMatch(preview,/booking fee|Your total is shown before Checkout|Fixed worker quote/);
 });

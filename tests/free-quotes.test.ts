@@ -1,3 +1,5 @@
+import {markQuoteWorkflow} from "../lib/core/quote-workflow";
+import {workerJobs} from "../lib/core/worker-dashboard";
 import {bookingAcceptance} from "../lib/policies/booking-consent";
 import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
@@ -106,7 +108,7 @@ test("quoted mobile, storefront, and combined fulfillment remains locked to the 
 });
 test("actual quote API and POST handoffs enforce host, origin, CSRF, replay, and disabled Checkout",async(t)=>{
  t.mock.timers.enable({apis:["Date"],now});
- const f=await journeyFixture(),q=await issued(f),{POST}=await import("../app/api/core/route"),{POST:receive}=await import("../app/api/quote-appointment/route"),{POST:dispatch}=await import("../app/api/quote-appointment/dispatch/route"),{CSRF,QUOTE_COOKIE}=await import("../lib/core/http"),state=globalThis as typeof globalThis&{jobfrayRuntime?:Promise<import("../lib/core/runtime").Runtime>},previous=state.jobfrayRuntime,env={...process.env},csrf="a".repeat(43),main="https://jobfray.com",business="https://quote-worker.jobfray.com";
+ const f=await journeyFixture(),q=await issued(f),{POST}=await import("../app/api/core/route"),{POST:receive}=await import("../app/api/quote-appointment/route"),{POST:dispatch}=await import("../app/api/quote-appointment/dispatch/route"),{CSRF,QUOTE_COOKIE,COOKIE}=await import("../lib/core/http"),state=globalThis as typeof globalThis&{jobfrayRuntime?:Promise<import("../lib/core/runtime").Runtime>},previous=state.jobfrayRuntime,env={...process.env},csrf="a".repeat(43),main="https://jobfray.com",business="https://quote-worker.jobfray.com";
  try{Object.assign(process.env,{JOBFRAY_PUBLIC_ORIGIN:main,JOBFRAY_EDGE_SECRET:"synthetic-edge-secret-12345678901234567890",JOBFRAY_CHECKOUT_ENABLED:"0",JOBFRAY_PROVIDER_OPERATIONS_ENABLED:"0",JOBFRAY_RELEASE_PROVIDERS_VERIFIED:"0"});state.jobfrayRuntime=Promise.resolve({repo:f.repo,quotes:f.quotes,abuse:f.abuse,booking:f.booking,geocoder:new MockGeocoder(),payments:f.payments,notifications:new MockNotificationTransport(),sandbox:false});
  const headers=(origin:string)=>({host:new URL(origin).host,origin,"content-type":"application/json","x-jf-edge-secret":process.env.JOBFRAY_EDGE_SECRET!,"x-jf-client-ip":"203.0.113.72",cookie:CSRF+"="+csrf+"; "+QUOTE_COOKIE+"="+q.capability,"x-csrf-token":csrf});
  const post=(origin:string,op:string,data:unknown,h=headers(origin))=>POST(new Request(origin+"/api/core",{method:"POST",headers:h,body:JSON.stringify({op,data})}));
@@ -119,6 +121,9 @@ test("actual quote API and POST handoffs enforce host, origin, CSRF, replay, and
  const bridge=await dispatch(form(main+"/api/quote-appointment/dispatch",main,transfer.ticket));assert.equal(bridge.status,200);assert.ok(bridge.headers.get("content-security-policy")!.includes("form-action "+business));assert.ok(!(await bridge.text()).includes(q.capability));
  assert.equal((await receive(form("https://another-worker.jobfray.com/api/quote-appointment",main,transfer.ticket))).status,403);const accepted=await receive(form(transfer.action,main,transfer.ticket));assert.equal(accepted.status,303);assert.equal(accepted.headers.get("location"),business+"/#quote-appointments");const cookie=accepted.headers.get("set-cookie")!;assert.ok(cookie.includes("HttpOnly"));assert.ok(cookie.includes("SameSite=strict"));assert.ok(!/domain=/i.test(cookie));assert.equal((await receive(form(transfer.action,main,transfer.ticket))).status,403);
  assert.equal((await post(main,"quote-convert",{quoteId:q.id})).status,503);Object.assign(process.env,{JOBFRAY_CHECKOUT_ENABLED:"1",JOBFRAY_PROVIDER_OPERATIONS_ENABLED:"1",JOBFRAY_RELEASE_PROVIDERS_VERIFIED:"1"});for(const policyAcceptance of [undefined,{...bookingAcceptance(),accepted:false}])assert.equal((await post(main,"quote-convert",{quoteId:q.id,policyAcceptance})).status,400);assert.equal((await post(main,"quote-convert",{quoteId:q.id,policyAcceptance:{...bookingAcceptance(),terms:"stale"}})).status,409);assert.equal((await post(business,"quote-appointment-select",{businessId:"other-business",selection:{}})).status,403);assert.equal(f.payments.calls,0);assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,0);
+ const ownerHeaders={...headers(main),cookie:headers(main).cookie+"; "+COOKIE+"="+f.owner.token},organize={businessId:f.b.id,quoteId:q.id,action:"COMPLETE"};
+ assert.equal((await post(main,"quote-organize",organize)).status,401);assert.equal((await post(main,"quote-organize",organize,{...ownerHeaders,"x-csrf-token":"wrong"})).status,403);assert.equal((await post(business,"quote-organize",organize,{...ownerHeaders,host:new URL(business).host,origin:business})).status,403);
+ assert.equal((await post(main,"quote-organize",{...organize,extra:"not allowed"},ownerHeaders)).status,400);assert.equal((await post(main,"quote-organize",{...organize,action:"PURGE"},ownerHeaders)).status,400);assert.equal((await post(main,"quote-organize",organize,ownerHeaders)).status,200);assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"COMPLETED")).items.length,1);assert.equal((await f.quotes.view(q.capability,now)).state,"RESPONDED");
  }finally{if(previous)state.jobfrayRuntime=previous;else delete state.jobfrayRuntime;for(const k of Object.keys(process.env))if(!(k in env))delete process.env[k];Object.assign(process.env,env);}
 });
 
@@ -131,4 +136,45 @@ test("protected quote access opens an existing pending booking without repeating
  await assert.rejects(f.quotes.receipt(q.capability,"another-quote",now));await assert.rejects(f.quotes.receipt("invalid",q.id,now));
  const later=new Date(now.getTime()+16*60000);await f.booking.reconcile(later);const view=await f.quotes.view(q.capability,later);assert.ok("pendingBookingResolvedUnpaid" in view);assert.equal(view.pendingBookingResolvedUnpaid,false);
  assert.equal((await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!.expiresAt,before.expiresAt);
+});
+
+test("manual quote completion is idempotent organization, not a booking or customer quote acceptance",async()=>{
+ const f=await fixture(),q=await issued(f),before=await f.repo.transaction([],async tx=>({quote:await tx.get("operations",q.id),requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),snapshots:await tx.find("snapshots",{}),outbox:await tx.find("outbox",{})}));
+ await f.quotes.organize(f.owner.token,f.b.id,q.id,"COMPLETE",now);await f.quotes.organize(f.owner.token,f.b.id,q.id,"COMPLETE",now);
+ assert.deepEqual(await f.repo.transaction([],async tx=>({quote:await tx.get("operations",q.id),requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),snapshots:await tx.find("snapshots",{}),outbox:await tx.find("outbox",{})})),before);
+ assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"ACTIVE")).items.length,0);const complete=await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"COMPLETED");assert.equal(complete.items[0]!.state,"RESPONDED");assert.equal((await f.quotes.view(q.capability,now)).state,"RESPONDED");assert.equal(f.payments.calls,0);
+ assert.equal((await f.repo.transaction([],tx=>tx.find("audits",{action:"FREE_QUOTE_MANUALLY_COMPLETED"}))).length,1);
+ const feed=await workerJobs(f.repo,f.owner.token,f.b.id,{view:"upcoming"},now);assert.equal(feed.counts.upcoming,0);
+});
+
+test("deleting a converted quote archives it without changing payment, allocation, media, or customer access",async()=>{
+ const f=await fixture(),q=await issued(f),booking=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now);await pay(f,booking);
+ const snapshot=()=>f.repo.transaction([],async tx=>({quote:await tx.get("operations",q.id),requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),snapshots:await tx.find("snapshots",{}),events:await tx.find("events",{}),refunds:await tx.find("refunds",{}),media:await tx.find("media",{})})),before=await snapshot();
+ await f.quotes.organize(f.owner.token,f.b.id,q.id,"ARCHIVE",now);await f.quotes.organize(f.owner.token,f.b.id,q.id,"ARCHIVE",now);assert.deepEqual(await snapshot(),before);
+ const archived=await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"DELETED");assert.equal(archived.items[0]!.state,"CONVERTED");assert.equal((await f.quotes.view(q.capability,now)).state,"CONVERTED");assert.equal((await f.quotes.receipt(q.capability,q.id,now)).requestId,booking.requestId);assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"CONVERTED")).items.length,1);
+});
+
+test("reporting a quote preserves its lifecycle and adds tenant-scoped reported history and existing abuse evidence",async()=>{
+ const f=await fixture(),q=await f.quotes.submit(f.browser,"ip",f.input,now),before=await f.repo.transaction([],tx=>tx.get("operations",q.id));
+ await f.abuse.manage(f.owner.token,f.b.id,q.id,"report","HARASSMENT",now);assert.deepEqual(await f.repo.transaction([],tx=>tx.get("operations",q.id)),before);
+ assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"REPORTED")).items.length,1);assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"ACTIVE")).items.length,0);assert.equal((await f.repo.transaction([],tx=>tx.find("operations",{businessId:f.b.id,kind:"ABUSE_REPORT"}))).length,1);
+ const feed=await workerJobs(f.repo,f.owner.token,f.b.id,{view:"upcoming"},now);assert.equal(feed.counts.unanswered,0);assert.equal((await f.quotes.view(q.capability,now)).state,"SUBMITTED");
+});
+
+test("quote history actions reject missing authentication, cross-tenant access, and unsupported actions",async()=>{
+ const f=await fixture(),q=await issued(f),other=await fixture(f.repo,"other-quote-owner@example.test","other-quote-owner");
+ await assert.rejects(f.quotes.organize(undefined,f.b.id,q.id,"COMPLETE",now));await assert.rejects(f.quotes.organize(other.owner.token,f.b.id,q.id,"ARCHIVE",now));await assert.rejects(f.quotes.organize(f.owner.token,other.b.id,q.id,"ARCHIVE",now));await assert.rejects(f.quotes.organize(f.owner.token,f.b.id,q.id,"PURGE",now));
+ assert.equal((await f.repo.transaction([],tx=>tx.find("operations",{kind:"QUOTE_WORKFLOW"}))).length,0);
+});
+
+test("quote histories paginate without losing active, expired, or converted lifecycle records",async()=>{
+ const f=await fixture(),q=await issued(f);await f.repo.transaction([],async tx=>{const original=(await tx.get("operations",q.id))!;for(let i=0;i<23;i++){const id="fq:history-"+String(i).padStart(3,"0");await tx.put("operations",{...original,id,payload:{...original.payload,id}});await markQuoteWorkflow(tx,f.b.id,id,"ARCHIVE","synthetic-owner",now);}});
+ const first=await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"DELETED");assert.equal(first.items.length,20);assert.ok(first.next);const second=await f.quotes.workerList(f.owner.token,f.b.id,now,first.next,"DELETED");assert.equal(second.items.length,3);assert.equal(new Set([...first.items,...second.items].map(row=>row.id)).size,23);assert.equal((await f.quotes.workerList(f.owner.token,f.b.id,now,undefined,"ACTIVE")).items.length,1);
+ const later=new Date(now.getTime()+8*86400000),renewed=await login(f.repo,"quote-owner@example.test",password,later);assert.equal((await f.quotes.workerList(renewed.token,f.b.id,later,undefined,"CLOSED")).items.length,20);const closed=await f.quotes.workerList(renewed.token,f.b.id,later,undefined,"CLOSED");assert.ok(closed.next);assert.equal((await f.quotes.workerList(renewed.token,f.b.id,later,closed.next,"CLOSED")).items.length,4);
+});
+
+test("archiving a quote with an unpaid hold neither releases nor extends the original payment attempt",async()=>{
+ const f=await fixture(),q=await issued(f),booking=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now),snapshot=()=>f.repo.transaction([],async tx=>({quote:await tx.get("operations",q.id),requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),snapshots:await tx.find("snapshots",{}),outbox:await tx.find("outbox",{})})),before=await snapshot();
+ await f.quotes.organize(f.owner.token,f.b.id,q.id,"ARCHIVE",now);assert.deepEqual(await snapshot(),before);
+ const repeated=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),new Date(now.getTime()+60000));assert.equal(repeated.requestId,booking.requestId);assert.equal(f.payments.calls,0);assert.equal((await f.booking.confirmation(booking.confirmationToken,now)).paymentResolution,"VERIFYING");
 });
