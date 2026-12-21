@@ -29,6 +29,7 @@ export function Dashboard() {
     const change=async(name:string)=>{if(navigationLock.current)return;navigationLock.current=true;setNavigating(true);try{await flushDraft();if(!await load())return;setTab(name);setMessage("");setError("");}catch(e){setError((e as Error).message);}finally{navigationLock.current=false;setNavigating(false);}};
     const [guided,setGuided] = useState<boolean | null>(null);
     const [notificationBusy,setNotificationBusy]=useState(false);
+    const [safetyOpen,setSafetyOpen]=useState(false);
     const [data, setData] = useState<Workspace | null>(null), [tab, setTab] = useState("Upcoming Jobs"), [error, setError] = useState(""), [message, setMessage] = useState(""), [editing, setEditing] = useState<Offering | null>(null), [pool, setPool] = useState<Resource | null|undefined>(undefined), [sandbox, setSandbox] = useState(false), [origin, setOrigin] = useState(""), [ready, setReady] = useState<string[] | null>(null);
     const load = async () => {
         try {
@@ -48,7 +49,7 @@ export function Dashboard() {
             setSandbox(s.sandbox);
             setOrigin(window.location.origin);
             if (!s.available) {
-                setError("Application persistence is not connected. Use the documented local sandbox to review the working application.");
+                setError(s.sandbox?"Application persistence is not connected. Use the documented local sandbox to review the working application.":"Your workspace is temporarily unavailable. Please try again.");
                 return;
             }
             await load();
@@ -83,11 +84,11 @@ export function Dashboard() {
       {tab==="Job History"&&<><WorkerJobs businessId={b.id} history={true} offerings={data.offerings} onCounts={setCounts}/><WorkerReviews businessId={b.id}/></>}
       {tab==="Quote Requests"&&<QuoteDashboard businessId={b.id} onChanged={()=>{void query<import("./WorkerJobs").WorkerFeed>("worker-jobs",{businessId:b.id}).then(v=>setCounts(v.counts)).catch(e=>setError((e as Error).message));}}/>}
       {tab==="Edit Website"&&<section className="stack"><h2>Edit Website</h2><div className="actions"><button aria-pressed={!design} onClick={()=>setDesign(false)}>Content</button><button aria-pressed={design} onClick={()=>setDesign(true)}>Design</button><button onClick={()=>void change("Business Settings")}>Manage services</button></div><Builder key={b.id} business={b} offerings={data.offerings} design={design}/></section>}
-      <section hidden={tab!=="Business Settings"} className="stack"><h2>Business Settings</h2><PublicGeography key={"geo-"+b.revision} business={b} offerings={data.offerings} onSaved={()=>void load()}/><details><summary>Private business information and declarations</summary><ProfileForm key={b.revision} business={b} onSaved={()=>void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></details>
+      <section hidden={tab!=="Business Settings"} className="stack"><h2>Business Settings</h2><PublicGeography key={"geo-"+b.revision} business={b} offerings={data.offerings} onSaved={()=>{setMessage("Service area saved.");void load();}}/><details><summary>Private business information and declarations</summary><ProfileForm business={b} onSaved={()=>void load()}/><WorkerDetails key={"worker-"+b.revision} business={b} onSaved={()=>void load()}/></details>
       <details><summary>Services, pricing and fulfillment</summary><div className="pills">{data.offerings.map(o=><button key={o.id} onClick={()=>setEditing(o)}>{o.name}{o.active?"":" (inactive)"}</button>)}</div><button onClick={()=>setEditing(null)}>New service</button><OfferingForm key={editing?.id??"new"} business={b} resources={data.resources} offering={editing} onSaved={()=>{setEditing(null);void load();}}/></details>
       <details><summary>{b.schedulingResourceId?"Appointment schedule and business hours":"Hours, buffers and appointment capacity"}</summary>{!b.schedulingResourceId&&<div className="pills">{data.resources.map(r=><button key={r.id} onClick={()=>setPool(r)}>{r.name} / capacity {r.capacity}</button>)}</div>}{!b.schedulingResourceId&&<button onClick={()=>setPool(null)}>New shared resource</button>}<ResourceForm key={pool?.id??(pool===null?"new":b.schedulingResourceId??data.resources[0]?.id??"new")} business={b} offerings={data.offerings} hasStorefront={data.offerings.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))} resource={pool===undefined?data.resources.find(r=>r.id===b.schedulingResourceId)??data.resources[0]??null:pool} onSaved={()=>{setPool(undefined);void load();}}/></details>
       <details className="card stack"><summary>Notifications</summary><p>Booking and quote emails: {data.account.email}</p><label className="check"><input type="checkbox" checked={b.pushEnabled} disabled={notificationBusy} onChange={async e => {const enabled=e.target.checked,previous=data;setNotificationBusy(true);setData({...data,business:{...b,pushEnabled:enabled}});try{await api("notification-settings",{businessId:b.id,pushEnabled:enabled});await load();}catch(error){setData(previous);setError((error as Error).message);}finally{setNotificationBusy(false);}}}/>Push notifications for this business</label><PushControls businessId={b.id} publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}/></details>
-      <details><summary>Blocked customers</summary><CustomerSafety businessId={b.id} requests={[]}/></details>
+      <details onToggle={event=>setSafetyOpen(event.currentTarget.open)}><summary>Blocked customers</summary>{tab==="Business Settings"&&safetyOpen&&<CustomerSafety businessId={b.id} requests={[]}/>}</details>
       <details className="card stack"><summary>Publication controls</summary><p role="status">{b.status === "PUBLISHED" ? (JSON.stringify(b.draft) === JSON.stringify(b.published) ? "Your saved website is published." : "You have saved draft changes that are not published.") : "Your website is a saved draft and is not published."}</p><button onClick={async () => {
                 try {
                     const result = await query<{

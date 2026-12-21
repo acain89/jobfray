@@ -1,11 +1,14 @@
 "use client";
+import {TimeZoneSelect} from "./TimeZoneSelect";
+import {ServiceTypeSelect} from "./ServiceTypeSelect";
+import {readablePhone} from "@/lib/domain/readable";
 import {GeneratedSchedule} from "./GeneratedSchedule";
 import {DurationInput} from "./ScheduleInputs";
 import {emptyOnboarding,type OnboardingDraft} from "@/lib/domain/onboarding";
 import { WeeklySchedule } from "./SetupFields";
 import { NumericInput } from "@/components/core/NumericInput";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
-import { useState } from "react";
+import { useRef,useState } from "react";
 import type { Business, Offering, Resource, ModeConfig } from "@/lib/core/model";
 import { api, imageUpload } from "./api";
 import { localInstant, localParts } from "@/lib/core/time";
@@ -23,31 +26,29 @@ export function ProfileForm({ business, onSaved }: {
     business: Business | null;
     onSaved: () => void;
 }) {
-    const [error, setError] = useState(""), [busy, setBusy] = useState(false);
-    return <form className="card stack" onSubmit={async (e) => {
+    const [error,setError]=useState(""),[saveState,setSaveState]=useState<"idle"|"saving"|"saved">("idle"),[copied,setCopied]=useState(false),[busy,setBusy]=useState(false),generation=useRef(0);
+    return <form className="card stack" onChange={()=>{generation.current++;if(!busy)setSaveState("idle");}} onSubmit={async (e) => {
             e.preventDefault();
-            setBusy(true);
+            if(busy)return;const ticket=generation.current;setBusy(true);setSaveState("saving");
             setError("");
             const f = new FormData(e.currentTarget);
             try {
                 await api("save-profile", { name: f.get("name"), slug: business?.published?business.slug:f.get("slug"), category: f.get("category"), description: f.get("description"), email: f.get("email"), phone: f.get("phone"), address: f.get("address"), addressPublic: f.has("addressPublic"), city: f.get("city"), zip: f.get("zip"), latitude: 0, longitude: 0, timeZone: f.get("timeZone"), modes: [...new Set([...(business?.modes ?? []), "SERVICE"])], directory: f.has("directory") });
-                onSaved();
+                setSaveState(ticket===generation.current?"saved":"idle");onSaved();
             }
             catch (err) {
-                setError((err as Error).message);
+                setSaveState("idle");setError((err as Error).message);
             }
-            finally {
-                setBusy(false);
-            }
+            finally{setBusy(false);}
         }}>
-    <h2>{business ? "Business information" : "1. Tell us about your business"}</h2><p>Your website is free. Banking information is never required.</p>
-    <div className="form-grid"><label>Business name<input name="name" defaultValue={business?.name} maxLength={120} required/></label><label>Website address{business?.published?<input readOnly value={"https://"+business.slug+".jobfray.com"}/>:<><input name="slug" defaultValue={business?.slug} pattern="[a-z][a-z0-9\-]{1,38}[a-z0-9]" maxLength={40} required/><small>3-40 lowercase letters, numbers or hyphens.</small></>}</label><label>Category<input name="category" defaultValue={business?.category} maxLength={100} required/></label><label>Business email<input name="email" type="email" defaultValue={business?.email} required/></label><label>Business phone<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(936) 555-0123" defaultValue={business?.phone} required/></label><label>Time zone<input name="timeZone" defaultValue={business?.timeZone ?? "America/Chicago"} required/></label></div>
-    <label>Slogan<textarea name="description" defaultValue={business?.description} rows={3} maxLength={2000}/></label>
+    <h2>{business ? "Business information" : "1. Tell us about your business"}</h2>
+    <fieldset disabled={busy} className="stack profile-fields" aria-label="Business information fields"><div className="form-grid"><label>Business name<input name="name" defaultValue={business?.name} maxLength={120} required/></label><label>Website address{business?.published?<input readOnly value={"https://"+business.slug+".jobfray.com"}/>:<><input name="slug" defaultValue={business?.slug} pattern="[a-z][a-z0-9\-]{1,38}[a-z0-9]" maxLength={40} required/><small>3-40 lowercase letters, numbers or hyphens.</small></>}</label><ServiceTypeSelect value={business?.category??""}/><label>Business email<input name="email" type="email" defaultValue={business?.email} required/></label><label>Business phone<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(936) 555-0123" defaultValue={business?.phone?readablePhone(business.phone):""} required/></label><TimeZoneSelect value={business?.timeZone??"America/Chicago"}/></div>
+    <label>Slogan<textarea aria-label="Slogan" name="description" defaultValue={business?.description} rows={3} maxLength={2000}/></label>
 
-    <div className="form-grid"><label>Operating address (private by default)<input name="address" defaultValue={business?.address} placeholder="100 Test Lane, Austin, TX 78701" required/></label><label>City<input name="city" defaultValue={business?.city ?? "Austin"} required/></label><label>ZIP<input name="zip" defaultValue={business?.zip ?? "78701"} pattern="[0-9]{5}" required/></label></div>
+    <div className="form-grid"><label>Operating address (private by default)<input name="address" defaultValue={business?.address} autoComplete="street-address" required/></label><label>City<input name="city" defaultValue={business?.city ?? ""} required/></label><label>ZIP<input name="zip" defaultValue={business?.zip ?? ""} pattern="[0-9]{5}" required/></label></div>
     {business&&business.workerOnboardingVersion!==2&&<label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business.addressPublic}/>Show operating address publicly</label>}<label className="check"><input type="checkbox" name="directory" defaultChecked={business?.directory ?? true}/>Include my published business in the directory</label>
-    <small>In the local sandbox, exact-address geocoding uses synthetic fixtures, including 100 Test Lane, Austin, TX 78701.</small>
-    <button className="button" disabled={busy}>{busy ? "Saving..." : "Save business information"}</button>{error && <p className="error-text" role="alert">{error}</p>}
+    {business?.published&&<button type="button" onClick={async()=>{try{await navigator.clipboard.writeText("https://"+business.slug+".jobfray.com");setCopied(true);}catch{setError("Unable to copy. Select and copy the website address above.");}}}>{copied?"Copied!":"Copy website address"}</button>}
+    </fieldset><button className="button" disabled={busy} aria-live="polite">{busy?"Saving...":saveState==="saved"?"Saved!":"Save Changes"}</button>{error && <p className="error-text" role="alert">{error}</p>}
   </form>;
 }
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

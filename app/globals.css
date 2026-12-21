@@ -869,3 +869,40 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 .customer-quote-request{gap:.65rem}.customer-quote-request>form{gap:.75rem;padding:1rem}.customer-quote-request .request-fields{gap:.75rem}.customer-quote-request :where(p,legend){margin:.25rem 0}.customer-quote-request textarea{min-height:105px}
 @media(max-width:520px){.workspace-ui{border-radius:18px;padding:.8rem}.workspace-ui .dashboard-heading .actions button span{display:none}.workspace-ui .dashboard-heading .actions button{width:44px;padding:.55rem}.workspace-ui .dashboard-heading .actions button{font-size:0}.workspace-ui .dashboard-tabs{gap:.6rem}.workspace-ui .dashboard-tabs button.workspace-tile{grid-template-columns:1fr;grid-template-rows:30px auto;gap:.45rem;min-height:108px;padding:.9rem}.workspace-tile-label{font-size:.85rem}.workspace-tile-icon{height:30px;width:30px}.workspace-tile-icon svg{width:21px;height:21px}.workspace-quote-card{padding:.8rem}.workspace-quote-history button{flex-direction:column;font-size:.78rem!important;padding:.5rem .15rem!important}.workspace-quote-card header{flex-wrap:wrap;gap:.4rem}.workspace-section-heading{align-items:flex-start}.workspace-filter{font-size:.8rem}.workspace-dialog{padding:1rem}}
 @media(prefers-reduced-motion:reduce){.workspace-ui button:not(.business-site *){transition:none!important;transform:none!important}}
+
+/* Theme foregrounds are derived from the actual selected surfaces. */
+.business-site,.business-site .service-panel{--site-current-ink:var(--site-ink);--site-current-heading:var(--site-heading);color:var(--site-current-ink)}
+.business-site :is(h1,h2,h3){color:var(--site-current-heading)}
+.business-site :is(.business-mast,.business-card,.appointment-duration,.business-hours,blockquote,.notice){--site-current-ink:var(--site-component-ink);--site-current-heading:var(--site-component-heading);color:var(--site-current-ink)}
+.business-site a:not(.site-button):not(.button){color:var(--site-current-ink)}
+.business-site .service-panel .card{--site-current-ink:#172331;--site-current-heading:#172331;color:var(--site-current-ink)}
+.business-site :is(.site-button,.site-button:hover),.business-site .business-initials{color:var(--site-button-ink)}
+.business-site .appointment-calendar select{color:var(--site-component-ink);border-color:var(--site-component-ink)}
+.business-site :is(input,textarea){background:#fff;color:#172331}
+.business-site .service-panel>p,.business-site>.business-section>p{color:var(--site-ink)}
+
+/* Shared premium spacing and controls; public website colors remain theme-owned. */
+:root{--space-1:8px;--space-2:12px;--space-3:16px;--space-4:24px;--control-height:48px;--card-radius:16px;--surface-shadow:0 4px 16px #20324b0a}
+button,input,select,textarea{font:inherit}button,input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select{min-height:var(--control-height)}
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea{border-radius:8px;padding:12px;border:1px solid #7d8b9a}
+.workspace-ui{padding:24px}.workspace-ui .dashboard-heading h1{font-size:clamp(26px,4vw,36px)}
+.workspace-ui :where(.card,.stack):not(.business-site *){gap:12px}.workspace-ui>section:not(.business-site){padding:16px;margin-top:16px}
+.workspace-ui button.action-delete{background:#eef1f5;color:#36454f;border-color:#d2d9e2}.workspace-ui button.action-block{background:#fbe9e9;color:#a02f3f;border-color:#edccd0}
+.quote-secondary-actions,.job-secondary-actions{display:flex;gap:8px;flex-wrap:wrap;flex-basis:100%}.workspace-ui :is(.quote-secondary-actions,.job-secondary-actions) button{padding:8px 12px;font-size:13px;min-height:44px}
+.job-card{border:1px solid var(--workspace-line);border-radius:16px;background:#fff;box-shadow:var(--surface-shadow);overflow:hidden;min-width:0}
+.job-card-time{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#e7edf9;border-bottom:1px solid #d6e0f0;color:#243b60}.job-card-time>div{display:grid;gap:0}.job-card-time>div>span{font-size:14px}.job-card-time>.workspace-status{margin-left:auto}
+.job-card-body{display:grid;gap:12px;padding:16px;min-width:0;overflow-wrap:anywhere}.workspace-ui .job-card-body :is(h3,p){margin:0}.job-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}.job-card-heading h3{font-size:19px}
+.job-customer,.job-location{display:flex;align-items:flex-start;gap:8px;font-size:14px;overflow-wrap:anywhere}.job-card-body svg{width:20px;height:20px}.job-price{font-size:17px;font-weight:700}.job-price small{display:block;font-size:13px;font-weight:400;color:var(--workspace-muted)}
+.job-contact-actions{display:flex;gap:8px;flex-wrap:wrap;border-block:1px solid var(--workspace-line);padding-block:12px}.job-contact-actions a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 12px;background:#f2f5fa;border-radius:8px;text-decoration:none;font-size:14px;color:#243b60}.job-contact-actions a:hover{text-decoration:underline}
+.job-management{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--workspace-line);padding-top:12px}.job-management>.workspace-quote-actions{margin-left:0}.job-notes{font-size:14px;color:var(--workspace-muted)}
+.generated-week{display:grid;border:1px solid var(--workspace-line,#dce3ef);border-radius:12px;overflow:hidden}.generated-day-row{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:start;gap:12px;padding:12px 16px;border-bottom:1px solid var(--workspace-line,#dce3ef);background:#fff}.generated-day-row:last-child{border-bottom:0}.workspace-ui .generated-day-row h3{font-size:14px;margin:4px 0}.generated-day-row .generated-times{margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px;list-style:none}.generated-day-row .generated-times li{padding:4px 8px;background:#e7edf9;color:#243b60;border:1px solid #cfdaed;border-radius:6px;font-size:13px;font-weight:600}.appointment-day-fields{margin-bottom:12px}
+.premium-directory .discovery-form{display:grid;grid-template-columns:minmax(160px,360px) auto;justify-content:start;align-items:end;gap:12px;padding:16px;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--surface-shadow)}
+.directory-category{margin-top:24px}.directory-category>h2{font-size:22px;margin:0 0 12px}.directory-category .grid{gap:12px}.directory-category .discovery-card{padding:16px;border-radius:12px;box-shadow:var(--surface-shadow)}.directory-category h3{font-size:18px;margin:0}.directory-eligibility{font-size:13px;color:#52627a;margin-top:16px}.directory-skeleton{height:80px;border-radius:12px;background:#e4e9ef;margin:12px 0}
+.business-site .calendar-times .site-button[aria-pressed="true"],.business-site button:focus-visible,.business-site a:focus-visible{outline-color:var(--site-current-ink)}
+.business-site :is(input,select,textarea):focus-visible{outline:3px solid var(--site-current-ink);outline-offset:3px}
+.business-site .business-logo-placeholder{color:#172331}
+.job-card-body .workspace-icon-action svg{width:24px;height:24px}
+.profile-fields{border:0;padding:0;margin:0;min-width:0}
+.workspace-ui button.button.button-danger:not(.business-site *){background:#a02f3f;border-color:#a02f3f;color:#fff}.workspace-ui button.button.button-danger:not(.business-site *):hover{background:#842636;color:#fff}
+.workspace-ui button.button.button-success:not(.business-site *){background:#195c49;border-color:#195c49;color:#fff}.workspace-ui button.button.button-success:not(.business-site *):hover{background:#124737;color:#fff}
+@media(max-width:520px){.workspace-ui{padding:12px}.job-card-time{padding:12px;gap:8px}.job-card-time strong{font-size:14px}.job-card-time .workspace-status{font-size:11px}.job-card-body{padding:12px}.generated-day-row{grid-template-columns:80px minmax(0,1fr);padding:12px;gap:8px}.premium-directory .discovery-form{grid-template-columns:minmax(0,1fr) auto}.premium-directory .discovery-form .button{padding-inline:16px}.job-management .job-secondary-actions{gap:8px}}

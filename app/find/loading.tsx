@@ -1,0 +1,1 @@
+export default function DirectoryLoading(){return <section className="premium-directory" aria-busy="true" aria-label="Loading businesses"><p role="status">Finding businesses...</p><div className="directory-skeleton" aria-hidden="true"/><div className="directory-skeleton" aria-hidden="true"/></section>;}

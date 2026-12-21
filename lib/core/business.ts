@@ -1,4 +1,5 @@
 import {publicCoverageRadius} from "../domain/public-coverage";
+import {isServiceCategory,serviceCategory} from "../domain/service-categories";
 import { publicAnchor, geographyProblem } from "./public-geography";
 import { reviewSummaries,publicReviewItems } from "./reviews";
 import { nextAvailability } from "./discovery-availability";
@@ -55,6 +56,9 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
 /** Minimal authenticated profile read for QR/readiness operations; never loads customer history. */
 export async function ownerBusiness(repo: Repository, rawSession: string | undefined, now: Date): Promise<Business | null> {
     return repo.transaction([], async (tx) => { const { account } = await session(tx, rawSession, now); return (await tx.find("businesses", { ownerId: account.id }))[0] ?? null; });
+}
+export async function saveServiceCategory(repo:Repository,token:string|undefined,businessId:string,value:unknown,now:Date){
+ const category=serviceCategory(value);return repo.transaction(["tenant:"+businessId],async tx=>{const scope=await ownerScope(tx,token,businessId,now),business=(await tx.get("businesses",businessId))!;if(business.category!==category){await tx.put("businesses",{...business,category,revision:business.revision+1});await audit(tx,businessId,"SERVICE_CATEGORY_CHANGED",scope.accountId,now);}return {saved:true,category};});
 }
 /** Paginate storage reads rather than imposing a service-count ceiling on owners. */
 export async function businessOfferings(tx: Transaction, businessId: string): Promise<Offering[]> {
@@ -192,6 +196,7 @@ export async function readiness(tx: Transaction, business: Business): Promise<st
         if(progress?.businessId===business.id&&!progress.completedAt&&progress.preparedInputHash!==hash(preparationInput(progress.draft)))errors.push("Prepare the latest saved services and availability before publishing.");
         if(business.addressPublic)errors.push("Your operating address must remain private.");
     }
+    if(!isServiceCategory(business.category))errors.push("Choose a service type before publishing.");
     if (!business.name || !business.category || !business.phone || !business.email || !business.address || !business.zip)
         errors.push("Complete your business information and location.");
 
@@ -270,19 +275,20 @@ export async function publishedSite(repo: Repository, slug: string) {
     });
     if(!site)return null;return {...site.site,reviewSummary:(await reviewSummaries(repo,[site.site.id]))[site.site.id]??{count:0,average:null},reviews:await publicReviewItems(repo,site.site.id,site.privateAddress)};
 }
-export async function directory(repo:Repository,query:{text:string;mode:string;fulfillment:string;zip:string;point?:Point;after?:string;licensed?:boolean;insured?:boolean;available?:boolean;now?:Date},geocoder:Geocoder){
+export async function directory(repo:Repository,query:{zipOnly?:boolean;text:string;mode:string;fulfillment:string;zip:string;point?:Point;after?:string;licensed?:boolean;insured?:boolean;available?:boolean;now?:Date},geocoder:Geocoder){
+ if(query.zipOnly&&!query.zip)throw new AppError("Enter a five-digit ZIP code.");
  if(query.zip&&!/^\d{5}$/.test(query.zip))throw new AppError("Enter a valid five-digit ZIP code");
- const sourcePoint=query.point??(query.zip?await geocoder.zip(query.zip):null);if(sourcePoint&&(!Number.isFinite(sourcePoint.latitude)||!Number.isFinite(sourcePoint.longitude)||Math.abs(sourcePoint.latitude)>90||Math.abs(sourcePoint.longitude)>180))throw new AppError("Choose a valid location");const point=sourcePoint?{latitude:Math.round(sourcePoint.latitude*100)/100,longitude:Math.round(sourcePoint.longitude*100)/100}:null,q={...query,point};validateDirectoryQuery(q);
+ const sourcePoint=query.point??(query.zip?await geocoder.zip(query.zip):null);if(sourcePoint&&(!Number.isFinite(sourcePoint.latitude)||!Number.isFinite(sourcePoint.longitude)||Math.abs(sourcePoint.latitude)>90||Math.abs(sourcePoint.longitude)>180))throw new AppError("Choose a valid location");const point=sourcePoint?{latitude:Math.round(sourcePoint.latitude*100)/100,longitude:Math.round(sourcePoint.longitude*100)/100}:null,q={...query,...(query.zipOnly?{text:"",fulfillment:"",licensed:false,insured:false,available:false}:{}),point};validateDirectoryQuery(q);
  if(repo.searchDirectory)return repo.searchDirectory(q);
  const budget={remaining:6000},cursor=readDirectoryCursor(q),result:{rank:number;id:string;row:DirectoryRow}[]=[];let afterId:string|undefined;
  // Only the isolated file/memory adapters use this bounded-page fallback. Production uses indexed SQL.
  while(true){const page=await repo.transaction([],async tx=>{
  const businesses=await tx.find("businesses",{status:"PUBLISHED",directory:true},{limit:100,afterId}),ids=businesses.map(b=>b.id);if(!ids.length)return {businesses,offerings:[],resources:[],allocations:[],serviceIds:new Set<string>()};
- const oneOf={field:"businessId",values:ids},offerings=await tx.find("offerings",{active:true},{oneOf}),resources=await tx.find("resources",{},{oneOf}),allocations=[...await tx.find("allocations",{},{oneOf}),...await tx.find("appointmentSlots",{},{oneOf})];const foreign=allocations.filter(a=>businesses.some(b=>b.schedulingResourceId&&b.id===a.businessId&&b.schedulingResourceId!==a.resourceId)),references=[...new Set(foreign.map(a=>a.requestId))];if(references.length>=10000)throw new AppError("Availability is temporarily unavailable",503);const requests=references.length?await tx.find("requests",{mode:"SERVICE"},{oneOf:{field:"id",values:references}}):[];return {businesses,offerings,resources,allocations,serviceIds:new Set(requests.map(r=>r.id))};});
+ const oneOf={field:"businessId",values:ids},offerings=await tx.find("offerings",{active:true},{oneOf});if(q.zipOnly)return {businesses,offerings,resources:[],allocations:[],serviceIds:new Set<string>()};const resources=await tx.find("resources",{},{oneOf}),allocations=[...await tx.find("allocations",{},{oneOf}),...await tx.find("appointmentSlots",{},{oneOf})];const foreign=allocations.filter(a=>businesses.some(b=>b.schedulingResourceId&&b.id===a.businessId&&b.schedulingResourceId!==a.resourceId)),references=[...new Set(foreign.map(a=>a.requestId))];if(references.length>=10000)throw new AppError("Availability is temporarily unavailable",503);const requests=references.length?await tx.find("requests",{mode:"SERVICE"},{oneOf:{field:"id",values:references}}):[];return {businesses,offerings,resources,allocations,serviceIds:new Set(requests.map(r=>r.id))};});
  for(const b of page.businesses){const location=publicAnchor(b);
  const rank=point&&location?distanceMiles(point,location):0;if(cursor&&(rank<cursor.rank||rank===cursor.rank&&b.id<=cursor.id))continue;
  const offers=page.offerings.filter(o=>o.businessId===b.id),row=directoryRow(b,offers,q,location);if(!row)continue;
- const availability=nextAvailability(b,offers,page.resources,page.allocations,row,q,budget,page.serviceIds);if(q.available&&!availability)continue;if(availability)row.availability=availability;row.offerings=row.offerings.slice(0,3);
+ const availability=q.zipOnly?undefined:nextAvailability(b,offers,page.resources,page.allocations,row,q,budget,page.serviceIds);if(q.available&&!availability)continue;if(availability)row.availability=availability;if(!q.zipOnly)row.offerings=row.offerings.slice(0,3);
  row.cursor=directoryCursor(q,rank,b.id);result.push({rank,id:b.id,row});result.sort((a,b)=>a.rank-b.rank||(a.id<b.id?-1:a.id>b.id?1:0));result.splice(DIRECTORY_PAGE_SIZE);
  }if(page.businesses.length<100)break;afterId=page.businesses.at(-1)!.id;}
  const sums=await reviewSummaries(repo,result.map(r=>r.id));return result.map(r=>({...r.row,reviewSummary:sums[r.id]??{count:0,average:null}}));

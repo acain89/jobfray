@@ -1,3 +1,4 @@
+import {isolatedLocalServer} from "./isolated-local-server.mjs";
 import {confirmBrowserGeography} from "./public-geography-http-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -11,7 +12,8 @@ let server;
 let origin=external;
 if(!origin){const probe=net.createServer();await new Promise(r=>probe.listen(0,"127.0.0.1",r));const port=probe.address().port;await new Promise(r=>probe.close(r));origin=`http://127.0.0.1:${port}`;
   const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>["PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(k.toUpperCase())));
-  server=spawn(process.execPath,["--import","./scripts/verification-network-guard.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{env:{...env,JOBFRAY_SANDBOX:"1",JOBFRAY_LOCAL_TEST:"1",JOBFRAY_PUBLIC_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"},stdio:["ignore","ignore","pipe"]});
+  const output=resolve("artifacts/premium-dec20/application-fixture");await mkdir(output,{recursive:true});const fixture=await isolatedLocalServer(output,"premium-dec20-http");
+  server=spawn(process.execPath,["--import","./scripts/verification-network-guard.mjs","node_modules/next/dist/bin/next","start","--hostname","127.0.0.1","--port",String(port)],{cwd:fixture.root,env:{...env,JOBFRAY_SANDBOX:"1",JOBFRAY_LOCAL_TEST:"1",JOBFRAY_PUBLIC_ORIGIN:origin,NEXT_TELEMETRY_DISABLED:"1"},stdio:["ignore","ignore","pipe"]});
 }
 const jar=new Map();let csrf="";
 async function call(path,options={}){const r=await fetch(origin+path,{...options,headers:{Cookie:[...jar].map(([k,v])=>k+"="+v).join(";"),...options.headers}});for(const value of r.headers.getSetCookie()){const pair=value.split(";")[0],i=pair.indexOf("=");jar.set(pair.slice(0,i),pair.slice(i+1));}return r;}
@@ -24,7 +26,7 @@ try{
   const id=randomUUID().slice(0,8),email=`smoke-${id}@example.test`,password="Synthetic smoke password 2026!";
   await post("register",{email,password});let inbox=await get("sandbox-inbox");const verification=inbox.items.find(v=>v.destination===email&&v.kind==="VERIFY_EMAIL").body;
   await post("verify-email",{token:verification});await post("login",{email,password});
-  const profile={name:"Willow & Field "+id,slug:"willow-field-"+id,category:"Local rentals and services",description:"Thoughtful local help, useful rentals and welcoming spaces.",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true};
+  const profile={name:"Willow & Field "+id,slug:"willow-field-"+id,category:"other",description:"Thoughtful local help, useful rentals and welcoming spaces.",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:0,longitude:0,timeZone:"America/Chicago",modes:["SERVICE"],directory:true};
   const business=await post("save-profile",profile),hours={weekly:Object.fromEntries(Array.from({length:7},(_,i)=>[String(i),[{start:0,end:1440}]])),exceptions:{},blocked:[]};
   const resource=await post("save-resource",{businessId:business.id,resource:{name:"Shared local capacity",capacity:20,hours,businessHours:hours}});
   const common={fulfillments:["MOBILE","STOREFRONT"],radiusMiles:10};

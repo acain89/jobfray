@@ -15,7 +15,7 @@ export async function screenLogo(bytes:Buffer):Promise<{version:1;elapsedMs:numb
   let code:string|undefined;
   // No provider credentials, images, OCR text, or customer data in arguments/environment/logs.
   const env={...Object.fromEntries(Object.entries(process.env).filter(([key])=>["PATH","SYSTEMROOT","WINDIR","TEMP","TMP"].includes(key.toUpperCase()))),NODE_ENV:process.env.NODE_ENV??"production"};
-  child=fork(resolve(process.cwd(),"scripts/logo-screening-child.cjs"),[],{serialization:"advanced",stdio:["ignore","ignore","ignore","ipc"],execArgv:["--max-old-space-size=96"],env,windowsHide:true});
+  child=fork(resolve(process.cwd(),"scripts/logo-screening-child.cjs"),[],{serialization:"advanced",stdio:["ignore","ignore","ignore","ipc"],execArgv:["--max-old-space-size=96","--max-semi-space-size=4"],env,windowsHide:true});
   child.on("error",()=>{reason="spawn_or_ipc";child?.kill("SIGKILL");});
   child.on("message",(message:unknown)=>{
    if(!message||typeof message!=="object")return;const v=message as Record<string,unknown>;

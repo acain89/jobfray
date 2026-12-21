@@ -1,4 +1,5 @@
 import {randomUUID} from "node:crypto";
+import {isServiceCategory} from "../domain/service-categories";
 import {locationFingerprint,onboardingPublicArea,resolveOnboardingLocation} from "./onboarding-location";
 import { availableSlug, normalizeSlug } from "../domain/website";
 import { confirmDeclarations, declarationChoice } from "../domain/declarations";
@@ -15,6 +16,7 @@ export async function readOnboarding(repo:Repository, token:string|undefined, no
 }
 export async function saveOnboarding(repo:Repository,token:string|undefined,input:unknown,now:Date) {
  const v=record(input);keys(v,["revision","draft"]);const revision=whole(v.revision,0,2147483647),draft=onboardingDraft(v.draft);
+ if(draft.profile.category&&!isServiceCategory(draft.profile.category))throw new AppError("Choose a service type.");
  const identity=await repo.transaction([],async tx=>(await session(tx,token,now)).account.id);
  return repo.transaction(["account:"+identity],async tx=>{
   const {account}=await session(tx,token,now);const current=account.onboarding??emptyOnboarding();

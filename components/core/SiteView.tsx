@@ -1,14 +1,13 @@
 import {servicePrice} from "@/lib/domain/service-catalog";
 import {BusinessMark} from "../BusinessMark";
+import {PAGE_COLORS,COMPONENT_COLORS,TRIM_COLORS,foreground,headingColor} from "@/lib/domain/website-colors";
 import {durationLabel,fulfillmentLabel,serviceCardPrice} from "@/lib/domain/website-presentation";
 import {QuoteAppointmentEntry} from "./QuoteAppointmentEntry";
 import {ServiceActions} from "./ServiceActions";
 import type { CSSProperties } from "react";
 import type { PublicConfiguration } from "@/lib/core/public-geography";
 import type { WebsiteContent } from "@/lib/core/model";
-export const PAGE_COLORS = ["#faf9f6", "#f2f6f4", "#f2f5fa", "#fff8ef", "#f7f3f8", "#fdf5f4", "#eff7f7", "#f6f5ed", "#f4f4f4", "#ffffff"];
-export const COMPONENT_COLORS = ["#ffffff", "#e8f0ea", "#e8edf6", "#f5e9d9", "#eee6f2", "#f5e4e2", "#e0efef", "#eeeddc", "#e9e9e9", "#f7f8fa"];
-export const TRIM_COLORS = ["#204e40", "#243f63", "#5c354d", "#663f23", "#334d4d", "#4a4167", "#563d32", "#303e35", "#39414b", "#1f2428"];
+export {PAGE_COLORS,COMPONENT_COLORS,TRIM_COLORS} from "@/lib/domain/website-colors";
 export {CURATED_COMPONENT_COLORS} from "@/lib/domain/website-presentation";
 const FONTS = ["Arial, sans-serif", "Georgia, serif", "Verdana, sans-serif", "Trebuchet MS, sans-serif", "Palatino Linotype, Georgia, serif"];
 export interface SiteData {
@@ -41,7 +40,8 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     preview?: boolean;
     platformOrigin?: string;
 }) {
-    const t = site.content.theme, style = { "--site-page": PAGE_COLORS[t.page], "--site-component": t.componentColor??COMPONENT_COLORS[t.components], "--site-trim": TRIM_COLORS[t.trim], "--site-font": FONTS[t.letters],"--site-tracking":["0em",".005em",".025em",".015em",".02em"][t.letters],"--site-leading":[1.6,1.75,1.6,1.7,1.65][t.letters],"--site-heading-weight":[700,600,700,600,700][t.letters], "--site-radius": t.button === "ROUND" ? "2rem" : t.button === "SQUARE" ? "0" : "0.6rem" } as CSSProperties;
+    const t=site.content.theme,page=PAGE_COLORS[t.page]??PAGE_COLORS[0]!,component=t.componentColor??COMPONENT_COLORS[t.components]??COMPONENT_COLORS[0]!,trim=TRIM_COLORS[t.trim]??TRIM_COLORS[0]!;
+    const style = { "--site-page":page,"--site-component":component,"--site-trim":trim,"--site-ink":foreground(page),"--site-component-ink":foreground(component),"--site-heading":headingColor(page,trim),"--site-component-heading":headingColor(component,trim),"--site-button-ink":foreground(trim), "--site-font": FONTS[t.letters],"--site-tracking":["0em",".005em",".025em",".015em",".02em"][t.letters],"--site-leading":[1.6,1.75,1.6,1.7,1.65][t.letters],"--site-heading-weight":[700,600,700,600,700][t.letters], "--site-radius": t.button === "ROUND" ? "2rem" : t.button === "SQUARE" ? "0" : "0.6rem" } as CSSProperties;
     return <QuoteAppointmentEntry businessId={site.id} preview={preview}><article className="business-site" style={style} aria-label={preview ? "Live website preview" : site.name}>
     <header className="business-mast"><div><strong>{site.name}</strong>{site.content.description&&<p>{site.content.description}</p>}</div><BusinessMark name={site.name} image={site.content.logo?"/media/"+site.content.logo:null} preview={preview}/></header>
     <section className="business-section"><p>Serving area code {site.serviceAreaZip??""}</p></section>

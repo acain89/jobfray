@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
 import { chromium } from "@playwright/test";
+import { localBrowserOptions } from "./local-browser-options.mjs";
 const pkg = JSON.parse(await readFile("package.json", "utf8")), jf = pkg.name === "jobfray", rf = pkg.name === "rent-platform";
 const name = jf ? "JobFray" : rf ? "RentFray" : "RentFrayLite", worker = jf ? "/jobfray-sw.js" : rf ? "/sw.js" : "/manager-sw.js";
 const probe = net.createServer(); await new Promise(r => probe.listen(0, "127.0.0.1", r)); const port = probe.address().port; await new Promise(r => probe.close(r));
@@ -20,7 +21,7 @@ try {
     let up = false;
     for (let i = 0; i < 120; i++) { try { if ((await fetch(origin + "/manifest.webmanifest")).ok) { up = true; break; } } catch {} if (server.exitCode !== null) throw Error("Local server exited: " + logs); await new Promise(r => setTimeout(r, 250)); }
     assert.ok(up, "Local app ready");
-    browser = await chromium.launch({ channel: "chrome", headless: true });
+    browser = await chromium.launch(localBrowserOptions());
     const artifacts = process.env.PWA_ARTIFACT_DIR ?? "artifacts/pwa"; await mkdir(artifacts, { recursive: true });
     const context = await browser.newContext();
     await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
@@ -52,7 +53,7 @@ try {
     assert.ok(await page.locator('link[rel="apple-touch-icon"]').count()); assert.ok(await page.locator('meta[name="mobile-web-app-capable"][content="yes"],meta[name="apple-mobile-web-app-capable"][content="yes"]').count());
     await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.state === "activated");
     // Installation eligibility must use a fresh non-incognito profile; simulation cases stay isolated below.
-    eligibilityContext = await chromium.launchPersistentContext(resolve(artifacts, "eligibility-profile-" + Date.now()), { channel: "chrome", headless: true });
+    eligibilityContext = await chromium.launchPersistentContext(resolve(artifacts, "eligibility-profile-" + Date.now()), localBrowserOptions());
     await eligibilityContext.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     const eligibilityPage = await eligibilityContext.newPage(); await eligibilityPage.goto(origin + "/"); await eligibilityPage.waitForFunction(async () => (await navigator.serviceWorker.getRegistration("/"))?.active?.state === "activated");
     // Chromium's installability API evaluates the activated scope; it does not require
@@ -62,7 +63,7 @@ try {
     assert.equal(eligibility.installabilityErrors.length, 0, "Chromium installation eligibility: " + JSON.stringify(eligibility));
     await eligibilityContext.close(); eligibilityContext = undefined;
     results.checks.push("manifest, Apple metadata, worker headers and real Chromium eligibility");
-    for (const width of [320, 390, 768, 1280]) {
+    for (const width of [320, 390, 430, 768, 1280]) {
         await page.setViewportSize({ width, height: 850 }); await page.getByRole("button", { name: "Install App", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "Install " + name }); await dialog.waitFor(); const box = await dialog.boundingBox();
         assert.ok(box.x >= 0 && box.x + box.width <= width + 1); assert.ok(box.y >= 0 && box.y + box.height <= 851);

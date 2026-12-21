@@ -1,4 +1,6 @@
 import {CURATED_COMPONENT_COLORS} from "../domain/website-presentation";
+import {HISTORICAL_COMPONENT_COLORS} from "../domain/website-colors";
+import {serviceCategory} from "../domain/service-categories";
 import { normalizeSlug } from "../domain/website";
 import { servicePrice } from "../domain/service-catalog";
 import { businessMode, fulfillment, integer, keys, parseBusinessModes, parseFulfillments, record } from "../domain/validation";
@@ -49,7 +51,7 @@ export function content(input: unknown): WebsiteContent {
     keys(t, ["page", "components", "trim", "button", "letters", "componentColor"]);
     if (!["ROUND", "SOFT", "SQUARE"].includes(String(t.button)))
         throw new AppError("Invalid button style");
-    if(t.componentColor!==undefined&&!CURATED_COMPONENT_COLORS.includes(String(t.componentColor)))throw new AppError("Invalid component color");
+    if(t.componentColor!==undefined&&![...CURATED_COMPONENT_COLORS,...HISTORICAL_COMPONENT_COLORS].includes(String(t.componentColor)))throw new AppError("Invalid component color");
     return { ...(v.logoScreening===1?{logoScreening:1 as const}:{}), ...(v.logo!==undefined?{logo:v.logo===null?null:string(v.logo,80)}:{}), headline: string(v.headline, 120, false), description: string(v.description, 3000, false), gallery: ids(v.gallery),
         testimonials: list(v.testimonials, 6).map(item => {
             const r = record(item);
@@ -58,7 +60,7 @@ export function content(input: unknown): WebsiteContent {
                 throw new AppError("Only genuine testimonials may be published");
             return { name: string(r.name, 80), text: string(r.text, 500), genuine: true };
         }),
-        theme: { ...(t.componentColor!==undefined?{componentColor:String(t.componentColor)}:{}), page: whole(t.page, 0, 9), components: whole(t.components, 0, 9), trim: whole(t.trim, 0, 9), letters: whole(t.letters, 0, 4), button: t.button as WebsiteContent["theme"]["button"] } };
+        theme: { ...(t.componentColor!==undefined?{componentColor:String(t.componentColor)}:{}), page: whole(t.page, 0, 19), components: whole(t.components, 0, 19), trim: whole(t.trim, 0, 19), letters: whole(t.letters, 0, 4), button: t.button as WebsiteContent["theme"]["button"] } };
 }
 export function hours(input: unknown): Hours {
     const v = record(input);
@@ -153,7 +155,7 @@ export function offering(input: unknown, businessId: string, id: string): Offeri
     }
     return { ...(v.catalogVersion === 2 ? { catalogVersion: 2 as const } : {}), id, businessId, name: string(v.name, 120,true,"a service name"), description: string(v.description??"", 2000, false), photos: ids(v.photos, 8), active: bool(v.active), resourceId: v.resourceId === null ? null : string(v.resourceId, 80), configurations };
 }
-export function profile(input: unknown): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
+export function profile(input: unknown,historical=false): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);
     keys(v, ["name", "slug", "category", "description", "email", "phone", "address", "addressPublic", "city", "zip", "latitude", "longitude", "timeZone", "modes", "directory"]);
     const slug = normalizeSlug(string(v.slug,40,true,"your website address"));
@@ -162,7 +164,7 @@ export function profile(input: unknown): Pick<Business, "name" | "slug" | "categ
     const zip = string(v.zip,5,true,"a five-digit ZIP code");
     if (!/^\d{5}$/.test(zip))
         throw new AppError("Enter a five-digit ZIP code");
-    return { name: string(v.name, 120,true,"your business name"), slug, category: string(v.category, 100,true,"a business category"), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
+    return { name: string(v.name, 120,true,"your business name"), slug, category: historical?string(v.category,100):serviceCategory(v.category), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
 }
 export function selection(input: unknown): Selection {
     const v = record(input);

@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import type { Repository } from "./repository";
 import { AppError } from "./validation";
 import { hash, ownerScope, rateLimit } from "./security";
+// Keep native decode caches/threads bounded before starting the isolated OCR process.
+sharp.cache({memory:8,files:0,items:16});sharp.concurrency(1);
 let decoding = 0;
 export async function uploadImage(repo: Repository, input: {
     purpose?:"LOGO";

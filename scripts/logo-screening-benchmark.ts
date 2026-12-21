@@ -23,6 +23,7 @@ const fixtures=[
  {name:"cursive-address",bytes:svg("123 Maple Street","Pristina"),prohibited:true},
  {name:"inverse-sideways-qr",bytes:await sharp(Buffer.from(qrSvg("https://example.com/book"))).negate({alpha:false}).rotate(90).png().toBuffer(),prohibited:true},
  {name:"qr",bytes:Buffer.from(qrSvg("https://example.com/book")),prohibited:true},
+ {name:"transparent-business-name",bytes:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="360"><text x="40" y="180" font-family="Arial" font-size="64" fill="white">Oak Garden Studio</text></svg>'),prohibited:false},
  {name:"business-name",bytes:svg("Maple Street Studio"),prohibited:false},
  {name:"ordinary-text",bytes:svg("Route 66 Garden Care"),prohibited:false},
 ];

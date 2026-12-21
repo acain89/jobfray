@@ -24,7 +24,7 @@ async function owner(repo = new MemoryRepository(), email = "setup@example.test"
 }
 function details(mode: BusinessMode = "SERVICE", slug = "setup-business"): OnboardingDraft {
   const d = emptyOnboarding("start").draft;delete d.schedule.hours;delete d.schedule.travelRadius; d.workerName="Synthetic worker";d.declarations={licensed:"NO",insured:"NOT_APPLICABLE"};
-  d.profile = { name: "Synthetic workshop", slug, category: "Local work", description: "A synthetic business for isolated acceptance", email: "public@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", city: "Austin", zip: "78701", timeZone: "America/Chicago", addressPublic: false, directory: true };
+  d.profile = { name: "Synthetic workshop", slug, category: "other", description: "A synthetic business for isolated acceptance", email: "public@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", city: "Austin", zip: "78701", timeZone: "America/Chicago", addressPublic: false, directory: true };
   d.item = { ...d.item, mode, name: "First offering", description: "Synthetic offering description", amount: "12.34", priceKind: mode === "RENTAL" ? "HOURLY" : mode === "QUOTE" ? "VARIABLE" : "FIXED" };
   d.serving = mode === "RENTAL" ? ["DELIVERY", "PICKUP"] : ["VISIT", "TRAVEL"];
   d.schedule.storefrontHours={weekly:{"1":[{start:540,end:1020}]},exceptions:{},blocked:[]};

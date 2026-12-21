@@ -79,11 +79,12 @@ test("public header is only home, sign in and existing canonical installation co
   assert.doesNotMatch(source,/Differnt/);
 });
 
-test("Discover labels preserve query names while fee disclosures stay at booking", () => {
+test("ZIP-only discovery keeps fee disclosures at booking", () => {
   const source=readFileSync("app/find/page.tsx","utf8");
-  for(const label of ["What service do you need?","ZIP code","Find Local Workers"]) assert.ok(source.includes(label));
-  for(const placeholder of ["Haircuts, lawn care, home cleaning...","Enter ZIP code"]) assert.ok(source.includes(`placeholder="${placeholder}"`));
-  for(const name of ["q","zip"]) assert.ok(source.includes(`name="${name}"`));
+  for(const label of ["ZIP code","Search","Find local businesses"]) assert.ok(source.includes(label));
+  assert.ok(source.includes('placeholder="Enter ZIP code"'));
+  assert.ok(source.includes('name="zip"'));
+  assert.doesNotMatch(source,/name="q"|What service do you need\?|Haircuts, lawn care/);
   assert.doesNotMatch(source,/<LocateButton|Filter results|details className="discovery-filters"/);
   assert.doesNotMatch(source,/All modes|<option value="RENTAL"|<option value="RESERVATION"/);
   assert.doesNotMatch(source,/<PaymentDisclosures/);assert.match(readFileSync("components/core/RequestForm.tsx","utf8"),/\$3 booking fee/);

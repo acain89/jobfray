@@ -1,40 +1,36 @@
-import { headers } from "next/headers";
+import {headers} from "next/headers";
 import Link from "next/link";
-import { siteOrigin,pageMetadata } from "@/lib/site";
-import { websiteUrl } from "@/lib/domain/website";
-import { discoveryCriteria } from "@/lib/domain/discovery-navigation";
-import { CUSTOMER_COPY } from "@/lib/public-copy";
-import { trustedPrincipal } from "@/lib/core/edge";
-import { rateLimit } from "@/lib/core/security";
-import { directory } from "@/lib/core/business";
-import { DIRECTORY_PAGE_SIZE } from "@/lib/core/discovery-contract";
-import { AppError } from "@/lib/core/validation";
-import { runtime,applicationEnabled } from "@/lib/core/runtime";
-import { LocationError } from "@/lib/domain/location";
+import {siteOrigin,pageMetadata} from "@/lib/site";
+import {websiteUrl} from "@/lib/domain/website";
+import {SERVICE_CATEGORIES} from "@/lib/domain/service-categories";
+import {CUSTOMER_COPY} from "@/lib/public-copy";
+import {trustedPrincipal} from "@/lib/core/edge";
+import {rateLimit} from "@/lib/core/security";
+import {directory} from "@/lib/core/business";
+import {DIRECTORY_PAGE_SIZE} from "@/lib/core/discovery-contract";
+import {AppError} from "@/lib/core/validation";
+import {runtime,applicationEnabled} from "@/lib/core/runtime";
+import {LocationError} from "@/lib/domain/location";
 export const dynamic="force-dynamic";
-export const metadata=pageMetadata("Find local workers","Find independent local service providers. Search and quote requests are free. Book an appointment for $3; pay workers directly for services.","/find");
+export const metadata=pageMetadata("Find local workers","Browse independent local businesses by ZIP code and service type.","/find");
 export default async function FindPage({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}){
- const p=await searchParams,get=(key:string)=>typeof p[key]==="string"?p[key].slice(0,key==="after"?1000:120):"",text=get("q"),zip=get("zip").normalize("NFKC").trim(),fulfillment=get("fulfillment"),licensed=get("licensed")==="1",insured=get("insured")==="1",available=get("available")==="1";
- const lat=get("lat"),lon=get("lon"),searched=Boolean(zip||lat||lon),criteria=new URLSearchParams({q:text,zip,fulfillment,...(licensed?{licensed:"1"}:{}),...(insured?{insured:"1"}:{}),...(available?{available:"1"}:{}),...(lat||lon?{lat,lon}:{})});
- if(zip){criteria.delete("lat");criteria.delete("lon");}
+ const params=await searchParams,zip=typeof params.zip==="string"?params.zip.slice(0,120).normalize("NFKC").trim():"",after=typeof params.after==="string"?params.after.slice(0,1000):"",searched=params.zip!==undefined;
  let results:Awaited<ReturnType<typeof directory>>=[],error="";
- if(applicationEnabled()&&searched)try{
- if((lat||lon)&&(!lat||!lon))throw new AppError("Choose a valid location or enter a ZIP code");
- const app=await runtime(),point=!zip&&lat&&lon?{latitude:Number(lat),longitude:Number(lon)}:undefined;
- if(!app.sandbox)await rateLimit(app.repo,"directory-edge:"+trustedPrincipal(new Request("https://jobfray.com/find",{headers:await headers()})),60,new Date(),1);
- results=await directory(app.repo,{text,mode:"",fulfillment,zip,licensed,insured,available,...(point?{point}:{}),...(get("after")?{after:get("after")}: {})},app.geocoder);
- }catch(e){
- const rawCode=e&&typeof e==="object"&&"code" in e&&typeof e.code==="string"?e.code:"";
- const meta=rawCode==="P2010"&&e&&typeof e==="object"&&"meta" in e?e.meta:null;
- const sqlState=meta&&typeof meta==="object"&&"code" in meta&&typeof meta.code==="string"&&/^[A-Z0-9]{5}$/.test(meta.code)?meta.code:undefined;
- console.error(JSON.stringify({event:"jobfray.discovery.failure",code:/^(?:P\d{4}|LOCATION_[A-Z_]+|PROVIDER_[A-Z_]+)$/.test(rawCode)?rawCode:"DISCOVERY_UNAVAILABLE",...(sqlState?{sqlState}:{})}));
- error=e instanceof LocationError?e.message:e instanceof AppError&&(e.status===400||e.status===503&&/^(Availability check limit|No available matches|Availability is temporarily)/.test(e.message))?e.message:"Search is temporarily unavailable. Please retry later.";
+ if(searched)try{
+  if(!/^\d{5}$/.test(zip))throw new AppError("Enter a five-digit ZIP code.");
+  if(!applicationEnabled())throw new AppError("Search is temporarily unavailable. Please try again.",503);
+  const app=await runtime();if(!app.sandbox)await rateLimit(app.repo,"directory-edge:"+trustedPrincipal(new Request("https://jobfray.com/find",{headers:await headers()})),60,new Date(),1);
+  results=await directory(app.repo,{zipOnly:true,text:"",mode:"",fulfillment:"",zip,...(after?{after}: {})},app.geocoder);
+ }catch(failure){
+  const code=failure&&typeof failure==="object"&&"code" in failure&&typeof failure.code==="string"?failure.code:"";
+  const meta=code==="P2010"&&failure&&typeof failure==="object"&&"meta" in failure?failure.meta:null;
+  const sqlState=meta&&typeof meta==="object"&&"code" in meta&&typeof meta.code==="string"&&/^[A-Z0-9]{5}$/.test(meta.code)?meta.code:undefined;
+  console.error(JSON.stringify({event:"jobfray.discovery.failure",code:/^(?:P\d{4}|LOCATION_[A-Z_]+|PROVIDER_[A-Z_]+)$/.test(code)?code:"DISCOVERY_UNAVAILABLE",...(sqlState?{sqlState}: {})}));
+  error=failure instanceof LocationError?failure.message:failure instanceof AppError&&failure.status===400?failure.message:"Search is temporarily unavailable. Please try again.";
  }
- if(searched&&!applicationEnabled())error="Search is temporarily unavailable. Please retry later.";
- const cursor=results.length===DIRECTORY_PAGE_SIZE?results.at(-1)?.cursor:undefined,next=new URLSearchParams(criteria);if(cursor)next.set("after",cursor);
- return <div className="discovery-search"><div className="page-intro"><p className="eyebrow">Local independent services</p><h1>{CUSTOMER_COPY.heading}</h1><p className="lede">Find the right service, close to home.</p></div>
- <form className="filter-form discovery-form" action="/find" method="get" role="search" aria-label="Find Local Workers"><label>What service do you need?<input placeholder="Haircuts, lawn care, home cleaning..." name="q" defaultValue={text} maxLength={120}/></label><label>ZIP code<input placeholder="Enter ZIP code" name="zip" defaultValue={zip} inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}" maxLength={5}/></label><button className="button">Find Local Workers</button></form>
-
- {error?<p role="alert">{error}</p>:!searched?<section className="empty-state"><h2>Where do you need a service?</h2><p>Enter a ZIP code.</p></section>:!results.length?<section className="empty-state"><h2>No matching workers found in this area.</h2><p>Try another service or a nearby ZIP code.</p></section>:<section className="grid two section" aria-label="Search results">{results.map(b=>{const url=new URL(websiteUrl(b.slug,siteOrigin));url.searchParams.set("discovery",discoveryCriteria(criteria));return <article className="card discovery-card discovery-card-compact" key={b.slug}><h2><Link href={url.toString()}>{b.name}</Link></h2><p>ZIP {b.zip}{b.distance!==null?` / about ${b.distance} miles`:""}</p><ul>{b.offerings.map((o,i)=><li key={i}>{o.name}</li>)}</ul></article>;})}</section>}
- {cursor&&<Link className="button" href={"/find?"+next}>More businesses</Link>}</div>;
+ const cursor=results.length===DIRECTORY_PAGE_SIZE?results.at(-1)?.cursor:undefined;
+ return <div className="discovery-search premium-directory"><header className="page-intro"><h1>{CUSTOMER_COPY.heading}</h1></header>
+ <form className="filter-form discovery-form" action="/find" method="get" role="search" aria-label="Find local businesses"><label>ZIP code<input placeholder="Enter ZIP code" name="zip" defaultValue={zip} required inputMode="numeric" autoComplete="postal-code" pattern="[0-9]{5}" maxLength={5}/></label><button className="button">Search</button></form>
+ {error?<p role="alert">{error}</p>:!searched?<section className="empty-state"><h2>Start with your ZIP code</h2></section>:!results.length?<section className="empty-state"><h2>No businesses found for this ZIP code.</h2><p>Try a nearby ZIP code.</p></section>:<div aria-label="Search results"><p className="directory-eligibility">Approximate service areas. Your service address is checked when booking.</p>{SERVICE_CATEGORIES.map(category=>{const businesses=results.filter(b=>b.category===category.id);return businesses.length?<section className="directory-category" key={category.id} aria-labelledby={"category-"+category.id}><h2 id={"category-"+category.id}>{category.label}</h2><div className="grid two">{businesses.map(b=>{const url=new URL(websiteUrl(b.slug,siteOrigin));url.searchParams.set("discovery",new URLSearchParams({zip}).toString());return <article className="card discovery-card discovery-card-compact" key={b.slug}><h3><Link href={url.toString()}>{b.name}</Link></h3><p>ZIP {b.zip}{b.distance!==null?` · About ${b.distance} miles`:""}</p><ul>{b.offerings.map((service,index)=><li key={index}>{service.name}</li>)}</ul></article>;})}</div></section>:null;})}</div>}
+ {cursor&&<Link className="button" href={"/find?"+new URLSearchParams({zip,after:cursor})}>More businesses</Link>}</div>;
 }

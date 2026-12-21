@@ -3,8 +3,8 @@ import {keys} from "@/lib/domain/validation";
 import {completeEmailVerification} from "@/lib/core/email-verification";
 import {resendVerification} from "@/lib/core/security";
 import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
-import {automaticPublicArea} from "@/lib/core/geography-management";
-import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule} from "@/lib/core/business";
+import {automaticPublicArea,saveServiceArea} from "@/lib/core/geography-management";
+import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule,saveServiceCategory} from "@/lib/core/business";
 import {siteCalendar} from "@/lib/core/site-calendar";
 import {validateOnboardingLocation,locationRateOperation} from "@/lib/core/onboarding-location";
 import { customerResult } from "@/lib/core/customer-snapshot";
@@ -12,7 +12,7 @@ import { manageReceipt, receiptAccess, revokeReceiptVersion } from "@/lib/core/r
 import { confirmPublicGeography } from "@/lib/core/geography-management";
 import {financialReport,operationalIssues,retryOperational,retentionPlan} from "@/lib/core/operational-admin";
 import { Reviews } from "@/lib/core/reviews";
-import { workerJobs } from "@/lib/core/worker-dashboard";
+import { workerJobs,archiveJob } from "@/lib/core/worker-dashboard";
 import { Appointments } from "@/lib/core/appointments";
 import { customerCookieOptions } from "@/lib/core/customer-identity";
 import { abuseReports } from "@/lib/core/abuse";
@@ -179,12 +179,14 @@ export async function POST(request: Request) {
         if(op==="automatic-public-area"){if(v.confirmed!==true)throw new AppError("Confirm your public area");return response(await automaticPublicArea(app.repo,token,string(v.businessId,80),now,{revision:whole(v.revision,0,2147483647),fingerprint:string(v.fingerprint,64)}));}
         if(op==="adopt-simplified-schedule")return response(await adoptSimplifiedSchedule(app.repo,token,string(v.businessId,80),v.schedule,now));
         if(op==="save-simplified-schedule")return response(await saveSimplifiedSchedule(app.repo,token,string(v.businessId,80),string(v.resourceId,80),v.schedule,now));
+        if(op==="business-category"){keys(v,["businessId","category"]);return response(await saveServiceCategory(app.repo,token,string(v.businessId,80),v.category,now));}
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));
             const point = await app.geocoder.address(string(v.address, 250),{city:string(v.city,100),zip:string(v.zip,5)});
             const discoveryPoint = await app.geocoder.zip(string(v.zip, 5));
             return response(await saveProfile(app.repo, token, { ...v, ...point }, now, discoveryPoint));
         }
+        if(op==="service-area"){const {businessId,...area}=v;return response(await saveServiceArea(app.repo,token,string(businessId,80),area,app.geocoder,now));}
         if(op === "public-geography"){const {businessId,...geo}=v;return response(await confirmPublicGeography(app.repo,token,string(businessId,80),geo,app.geocoder,now));}
         if(op === "receipt-key-revoke")return response(await revokeReceiptVersion(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.version,40),string(v.evidence,500),now));
         if(op === "receipt-manage"){if(v.action!=="revoke"&&v.action!=="reissue")throw new AppError("Choose a receipt action");return response(await manageReceipt(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.action,string(v.evidence,500),now));}
@@ -224,6 +226,7 @@ export async function POST(request: Request) {
         if(op==="appointment-worker"){if(v.action!=="cancel"&&v.action!=="complete"&&v.action!=="reschedule")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).worker(token,string(v.businessId,80),string(v.requestId,80),v.action,v.details,now));}
         if(op==="appointment-review")return response(await new Appointments(app.repo,app.geocoder).review(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.details,now));
         if(op==="quote-open"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const raw=string(v.token,100);await rateLimit(app.repo,"quote-open:"+hash(raw)+":"+principal,10,now,1);await rateLimit(app.repo,"quote-open-ip:"+principal,90,now,1);await app.quotes.view(raw,now);const r=response({opened:true});r.cookies.set(QUOTE_COOKIE,raw,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
+        if(op==="job-archive"){keys(v,["businessId","requestId","version"]);return response(await archiveJob(app.repo,token,string(v.businessId,80),string(v.requestId,100),v.version,now));}
         if(op==="quote-organize"){if(!app.quotes)throw new AppError("Quotes unavailable",503);keys(v,["businessId","quoteId","action"]);return response(await app.quotes.organize(token,string(v.businessId,80),string(v.quoteId,100),v.action,now));}
         if(["quote-submit","quote-respond","quote-decline"].includes(op)){if(!app.quotes||!app.abuse||!app.sandbox&&!freeQuotesEnabled())throw new AppError("Free quotes are not open yet",503);if(op==="quote-respond")return response(await app.quotes.respond(token,string(v.businessId,80),string(v.quoteId,100),v.response,now));if(op==="quote-decline")return response(await app.quotes.decline(token,string(v.businessId,80),string(v.quoteId,100),now));const quoteOrigin=app.sandbox?undefined:await tenantQuoteOrigin(request,app.repo,string(v.businessId,80));const result=await app.quotes.submit(app.abuse.identity.read(cookieValue(request,REQUEST_BROWSER),now),principal,data,now,quoteOrigin?new URL(quoteOrigin).hostname:undefined),r=response({submitted:true});r.cookies.set(QUOTE_COOKIE,result.capability,{httpOnly:true,secure:secure(),sameSite:"strict",path:"/",maxAge:14*86400});return r;}
         if(op==="quote-appointment-navigate"||op==="quote-appointment-select"){

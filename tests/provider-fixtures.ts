@@ -10,7 +10,7 @@ import { MockGeocoder, MockPaymentAdapter } from "../lib/core/providers";
 import { EMPTY_CONTENT, type BusinessMode, type ModeConfig, type Selection } from "../lib/core/model";
 const now = new Date("2026-11-23T12:00:00Z");
 const password = "A synthetic secure password 42";
-const profile = { name: "Synthetic business", slug: "synthetic-business", category: "Local offerings", description: "Synthetic fixtures only", email: "owner@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", addressPublic: false, city: "Austin", zip: "78701", latitude: 30.271, longitude: -97.743, timeZone: "America/Chicago", modes: ["RENTAL", "SERVICE", "QUOTE", "RESERVATION"], directory: true };
+const profile = { name: "Synthetic business", slug: "synthetic-business", category: "other", description: "Synthetic fixtures only", email: "owner@example.test", phone: "+15125550123", address: "100 Test Lane, Austin, TX 78701", addressPublic: false, city: "Austin", zip: "78701", latitude: 30.271, longitude: -97.743, timeZone: "America/Chicago", modes: ["RENTAL", "SERVICE", "QUOTE", "RESERVATION"], directory: true };
 const openHours = { weekly: Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i), [{ start: 0, end: 1440 }]])), exceptions: {}, blocked: [] };
 function config(mode: BusinessMode): ModeConfig {
     const base = { fulfillments: ["MOBILE", "STOREFRONT"] as ("MOBILE" | "STOREFRONT")[], radiusMiles: 10 };

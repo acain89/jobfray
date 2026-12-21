@@ -1,4 +1,5 @@
 import {locationValidation,type LocationValidation} from "./location";
+import {serviceCategory} from "./service-categories";
 import {normalizeSlug,publicText} from "./website";
 import { declarationChoice, declarations, type DeclarationChoice, type Declarations } from "./declarations";
 import { record, keys } from "./validation";
@@ -39,7 +40,7 @@ export function legacyEmptyOnboarding(entry: BusinessEntryContext | null = null)
  return {version:1,revision:0,businessId:null,resourceId:null,offeringId:null,completedAt:null,draft:{step:0,entry,profile:{name:"",slug:"",category:"",description:"",email:"",phone:"",address:"",city:"",zip:"",timeZone:"America/Chicago",addressPublic:false,directory:true},item:{mode:"SERVICE",name:"",description:"",priceKind:"FIXED",amount:"",maximumAmount:"",radius:"10",duration:"60",before:"0",after:"0",notice:"60",minimum:"1",turnaround:"0",capacityUnit:"SPACE",interval:"SLOT",slot:"60",minParty:"1",maxParty:"10",instructions:""},serving:[],schedule:{name:"Main availability",capacity:"1",days:[1,2,3,4,5],open:"09:00",close:"17:00"}}};
 }
 export function emptyOnboarding(entry:BusinessEntryContext|null=null):OnboardingRecord {
- const old=legacyEmptyOnboarding(entry);old.draft={...old.draft,flowVersion:2,workerName:"",declarations:{licensed:null,insured:null},additionalServices:[],profile:{...old.draft.profile,category:"Local services"},schedule:{...old.draft.schedule,travelRadius:"10",hours:{weekly:Object.fromEntries([1,2,3,4,5].map(d=>[d,[{start:0,end:1440}]])),exceptions:{},blocked:[],appointments:{version:1,noticeMinutes:60,weekly:Object.fromEntries([1,2,3,4,5].map(d=>[d,{first:540,count:8,spacing:75}]))}}}};return old;
+ const old=legacyEmptyOnboarding(entry);old.draft={...old.draft,flowVersion:2,workerName:"",declarations:{licensed:null,insured:null},additionalServices:[],profile:{...old.draft.profile,category:""},schedule:{...old.draft.schedule,travelRadius:"10",hours:{weekly:Object.fromEntries([1,2,3,4,5].map(d=>[d,[{start:0,end:1440}]])),exceptions:{},blocked:[],appointments:{version:1,noticeMinutes:60,weekly:Object.fromEntries([1,2,3,4,5].map(d=>[d,{first:540,count:8,spacing:75}]))}}}};return old;
 }
 const text = (value:unknown,max:number) => { string(value,max,false); return value as string; };
 function serviceKey(value:unknown):string { const key=string(value,80);if(!/^[a-z0-9][a-z0-9_-]*$/i.test(key)||["__proto__","constructor","prototype"].includes(key))throw new AppError("Invalid service identifier");return key; }
@@ -102,7 +103,7 @@ export function chooseServicePricing(s:SetupService,kind:import("./service-catal
 
 /** Validate completed answers without making partial autosaves require future steps. */
 export function validateSetupStep(d:OnboardingDraft,step:number):void {
- if(step===0){normalizeSlug(d.profile.slug);publicText(d.profile.name,d.profile.address);publicText(d.profile.description,d.profile.address);string(d.workerName,120,true,"your name");string(d.profile.name,120,true,"your business name");string(d.profile.description,2000,false);email(d.profile.email);phone(d.profile.phone);}
+ if(step===0){serviceCategory(d.profile.category);normalizeSlug(d.profile.slug);publicText(d.profile.name,d.profile.address);publicText(d.profile.description,d.profile.address);string(d.workerName,120,true,"your name");string(d.profile.name,120,true,"your business name");string(d.profile.description,2000,false);email(d.profile.email);phone(d.profile.phone);}
  if(step===1)for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])]){string(s.item.name,120,true,"a service name");string(s.item.description,2000,false);publicText(s.item.name,d.profile.address);publicText(s.item.description,d.profile.address);setupConfiguration({...d,...s,item:{...s.item,radius:"10",before:"0",after:"0",notice:"60"}});}
  if(step===2){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])if(s.serving.includes("TRAVEL"))number(Number(d.schedule.travelRadius??s.item.radius),0.01,500);publicText(d.profile.city,d.profile.address);string(d.profile.address,250,true,"your operating address");string(d.profile.city,100,true,"your city");if(!/^\d{5}$/.test(d.profile.zip))throw new AppError("Enter a five-digit ZIP code");new Intl.DateTimeFormat("en-US",{timeZone:d.profile.timeZone}).format(0);}
  if(step===3){declarationChoice(d.declarations?.licensed);declarationChoice(d.declarations?.insured);}

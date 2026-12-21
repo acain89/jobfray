@@ -15,7 +15,7 @@ export function groupedHours(hours:Hours):{days:string;hours:string}[] {
  return groups.map(g=>({days:g.first===g.last?names[g.first]!:names[g.first]+"\u2013"+names[g.last],hours:g.text}));
 }
 
-export const CURATED_COMPONENT_COLORS=["#ACE1AF","#A9CBE8","#E9BC8C","#D1B4DF","#E5A8AB","#90C9C5","#E8D58B","#AEB9CC","#D1B8A0","#FFFFFF"];
+export {COMPONENT_COLORS as CURATED_COMPONENT_COLORS} from "./website-colors";
 
 /** Concise public service cards; transaction disclosures remain in booking/payment renderers. */
 export function serviceCardPrice(price:ServicePrice):string {

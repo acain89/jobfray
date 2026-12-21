@@ -143,13 +143,16 @@ try {
         "/find?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E&mode=RENTAL&fulfillment=MOBILE",
     )
   ).text();
-  assert.ok(search.includes("&lt;script&gt;"));
+  assert.ok(!search.includes('name="q"'),"obsolete keyword input is absent");
   assert.ok(!search.includes("<script>alert(1)</script>"));
   assert.ok(!search.includes('value="MOBILE"'));
   assert.ok(!search.includes('value="STOREFRONT"'));
   assert.ok(!search.includes("Filter results"));
   assert.ok(!search.includes("Use my location"));
-  assert.ok(search.includes('name="q"')&&search.includes('name="zip"'));
+  assert.ok(search.includes('name="zip"'));
+  const invalidZIP=await (await fetch(origin+"/find?zip=%3Cscript%3Ealert(1)%3C%2Fscript%3E")).text();
+  assert.ok(!invalidZIP.includes("<script>alert(1)</script>"));
+  assert.ok(invalidZIP.includes("five-digit ZIP"));
   assert.ok(!/<select[^>]*name="mode"/.test(search),"retired commerce mode selector stays removed");
   for(const retired of ["RENTAL","QUOTE","RESERVATION"])assert.ok(!search.includes('value="'+retired+'"'),"retired option absent: "+retired);
   const how = await (await fetch(origin + "/booking-fee")).text(),disclosures=how.replace(/<[^>]+>/g,"");
