@@ -110,7 +110,7 @@ export async function login(repo: Repository, address: unknown, password: unknow
     const valid = await verifyPassword(pwd, encoded);
     // Legacy verification remains exact; pad its lower work factor to the current failed-login cost.
     if(encoded.startsWith("scrypt-32768:")) await scrypt(pwd,"legacy-login-cost-padding",2);
-    if (!valid || !account)
+    if (!valid || !account || account.deletedAt)
         throw new AppError("Incorrect email or password.", 401);
     if (!account.verifiedAt)
         throw new AppError("Please verify your email address.", 403);
@@ -118,7 +118,7 @@ export async function login(repo: Repository, address: unknown, password: unknow
     const token = secret(), csrf = secret();
     await repo.transaction(["account:" + account.id], async (tx) => {
         const current = await tx.get("accounts", account.id);
-        if (!current || current.passwordHash !== encoded)
+        if (!current || current.deletedAt || current.passwordHash !== encoded)
             throw new AppError("Sign in again", 401);
         if (upgraded) await tx.put("accounts", { ...current, passwordHash: upgraded });
         await tx.put("sessions", { id: randomUUID(), accountId: account.id, tokenHash: hash(token), csrf, expiresAt: new Date(now.getTime() + 7 * 86400000).toISOString() });
@@ -132,7 +132,7 @@ export async function session(tx: Transaction, raw: string | undefined, now: Dat
     if (!stored || Date.parse(stored.expiresAt) <= now.getTime())
         throw new AppError("Sign in to continue", 401);
     const account = await tx.get("accounts", stored.accountId);
-    if (!account?.verifiedAt)
+    if (!account?.verifiedAt || account.deletedAt)
         throw new AppError("Verify your email", 401);
     return { session: stored, account };
 }
@@ -147,7 +147,7 @@ export async function recover(repo: Repository, address: unknown, now: Date) {
     await rateLimit(repo, "recover:" + normalized, 4, now, 60);
     await repo.transaction(["account:" + normalized], async (tx) => {
         const account = (await tx.find("accounts", { email: normalized }))[0];
-        if (!account)
+        if (!account || account.deletedAt)
             return;
         const token = await issue(tx, "RESET_PASSWORD", account.id, now, 20);
         await enqueue(tx, { businessId: null, destination: normalized, channel: "EMAIL", kind: "RESET_PASSWORD", body: token, key: "reset:" + hash(token) }, now);
@@ -167,7 +167,7 @@ export async function consumeAccountToken(repo: Repository, raw: unknown, purpos
         if (!token || token.usedAt || Date.parse(token.expiresAt) <= now.getTime())
             throw new AppError("This verification link is invalid or expired");
         const account = await tx.get("accounts", token.subject);
-        if (!account)
+        if (!account || account.deletedAt)
             throw new AppError("Invalid account");
         if (purpose === "VERIFY_EMAIL" && (account.verifiedAt || token.context.split("|")[0] !== hash(account.passwordHash)))
             throw new AppError("This verification link is invalid or expired");
@@ -211,5 +211,5 @@ export async function verificationCredentials(repo:Repository,address:unknown,pa
  if(typeof password!=="string"||!password.length)throw new AppError("Enter your password.");if(password.length>128)throw new AppError("Use a password of no more than 128 characters.");
  const normalized=email(address);try{await rateLimit(repo,"login:"+normalized,10,now);}catch(error){if(error instanceof AppError&&error.status===429)throw new AppError("Too many login attempts. Please try again later.",429);throw error;}
  const account=await repo.transaction([],async tx=>(await tx.find("accounts",{email:normalized}))[0]),encoded=account?.passwordHash??PASSWORD_PROFILE+":dummy-salt:"+"0".repeat(128),valid=await verifyPassword(password,encoded);if(encoded.startsWith("scrypt-32768:"))await scrypt(password,"legacy-login-cost-padding",2);
- if(!valid||!account)throw new AppError("Incorrect email or password.",401);return account;
+ if(!valid||!account||account.deletedAt)throw new AppError("Incorrect email or password.",401);return account;
 }

@@ -1,3 +1,4 @@
+import {capacity} from "./allocation-capacity";
 import {paymentProgress} from "./payment-progress";
 import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment} from "./policy-consent";
 import { customerSnapshot } from "./customer-snapshot";
@@ -19,25 +20,15 @@ import { requestCapability } from "./request-capability";
 import { randomUUID, createHmac } from "node:crypto";
 import type { Repository, Transaction } from "./repository";
 import type { Allocation, RequestRecord, Selection, Snapshot } from "./model";
-import type { BusinessId, OfferingId, OwnerId, ResourceId } from "../domain/types";
+import type { BusinessId, OfferingId } from "../domain/types";
 import type { Geocoder, PaymentAdapter } from "./providers";
 import { AppError, selection, string } from "./validation";
 import { hash, rateLimit, enqueue, audit, ownerScope } from "./security";
 import { checkSchedule, localParts, startOfDay, addDays } from "./time";
 import { calculatePlatformFee, PRICING_POLICY_VERSION } from "../server/fees";
-import { assertCapacity } from "../domain/capacity";
 import { integer } from "../domain/validation";
 function requireAppointment(mode: string) { if (mode === "QUOTE") throw new AppError(QUOTE_UNAVAILABLE, 503); }
-export function capacity(existing: Allocation[], candidate: Allocation, limit: number, now: Date) {
-    const project = (a: Allocation) => ({ id: a.id, businessId: a.businessId as BusinessId, requestId: a.requestId, resourceId: a.resourceId as ResourceId, startsAt: a.start, endsAt: a.end, units: a.units, status: a.status, holdExpiresAt: a.expiresAt });
-    const overlapping = existing.filter(a => Date.parse(a.end) > Date.parse(candidate.start) && Date.parse(a.start) < Date.parse(candidate.end));
-    try {
-        assertCapacity({ businessId: candidate.businessId as BusinessId, ownerId: "verified-public-allocation" as OwnerId }, { id: candidate.resourceId as ResourceId, businessId: candidate.businessId as BusinessId, name: "Shared capacity", capacity: limit, timeZone: "UTC" }, overlapping.map(project), project(candidate), now);
-    }
-    catch {
-        throw new AppError("That capacity is no longer available. Choose another period.", 409);
-    }
-}
+export {capacity} from "./allocation-capacity";
 function selectionPrice(s: Selection, config: import("./model").ModeConfig, timing: ReturnType<typeof checkSchedule> | null) {
     let subtotal: number | null = null, priceLabel = "Variable price - arrange the underlying price directly with the business";
     if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);

@@ -1,7 +1,7 @@
 import {remainingCapacity} from "./remaining-capacity";
 import { AppError } from "./validation";
 import type { Allocation, Business, ModeConfig, Resource, Selection } from "./model";
-import { capacity } from "./booking";
+import { capacity } from "./allocation-capacity";
 import { assertBusinessHours, checkSchedule, localInstant, localParts, operatingWindows } from "./time";
 export interface AvailabilityBudget {remaining:number;instants?:Map<string,number>}
 export function eligibleSlots(b: Pick<Business,"id"|"timeZone"|"storefrontHours">, offeringId:string, c:Exclude<ModeConfig,{mode:"QUOTE"}|{mode:"RENTAL"}>, r:Resource, fulfillment:string, date:string, now:Date, allocations:Allocation[], partySize?:number, firstOnly=false,budget?:AvailabilityBudget,includeFull=false) {

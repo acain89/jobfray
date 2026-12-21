@@ -906,3 +906,23 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,tex
 .workspace-ui button.button.button-danger:not(.business-site *){background:#a02f3f;border-color:#a02f3f;color:#fff}.workspace-ui button.button.button-danger:not(.business-site *):hover{background:#842636;color:#fff}
 .workspace-ui button.button.button-success:not(.business-site *){background:#195c49;border-color:#195c49;color:#fff}.workspace-ui button.button.button-success:not(.business-site *):hover{background:#124737;color:#fff}
 @media(max-width:520px){.workspace-ui{padding:12px}.job-card-time{padding:12px;gap:8px}.job-card-time strong{font-size:14px}.job-card-time .workspace-status{font-size:11px}.job-card-body{padding:12px}.generated-day-row{grid-template-columns:80px minmax(0,1fr);padding:12px;gap:8px}.premium-directory .discovery-form{grid-template-columns:minmax(0,1fr) auto}.premium-directory .discovery-form .button{padding-inline:16px}.job-management .job-secondary-actions{gap:8px}}
+
+/* Targeted production refinements: preserve the approved dashboard identity. */
+.day-selector .weekday-button{padding:0;min-width:0;min-height:44px;white-space:nowrap;border:1px solid #879196;border-radius:8px;background:#edf0f4;color:#243b60;font-size:13px;font-weight:700}
+.day-selector .weekday-button[aria-pressed="true"]{background:#233c60;color:#fff;border-color:#233c60}
+.generated-day-row{display:block;padding:12px;min-width:0}.workspace-ui .generated-day-row h3{margin:0 0 8px}
+.generated-day-row .generated-times{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:6px;width:100%}.generated-day-row .generated-times li{padding:6px 2px;text-align:center;white-space:nowrap}
+@media(max-width:520px){.generated-day-row{padding:8px}.generated-day-row .generated-times{grid-template-columns:repeat(3,minmax(0,1fr));font-size:12px}}
+.save-state-button:disabled{background:#e6e9ee;color:#536070;opacity:1;border-color:#c5ccd5}.save-state-button.is-saved:disabled{background:#185c49;color:#fff;border-color:#185c49}.account-delete{color:#a02727;background:transparent;font-size:.875rem}
+
+.save-form-fields{border:0;padding:0;margin:0;min-width:0;display:grid;gap:1rem}
+
+.day-selector{grid-template-columns:repeat(auto-fit,minmax(44px,1fr))}.day-selector .weekday-button{min-width:44px}
+
+.workspace-ui button.button.save-state-button:disabled:not(.business-site *){background:#e6e9ee;color:#536070;opacity:1;border-color:#c5ccd5}
+.workspace-ui button.button.save-state-button.is-saved:disabled:not(.business-site *){background:#185c49;color:#fff;border-color:#185c49}
+.workspace-ui button.account-delete:not(.business-site *){color:#a02727;background:transparent;border-color:transparent;font-size:.875rem;padding-inline:0}
+
+.workspace-ui .appointment-settings-form{padding:0;border:0;box-shadow:none;background:transparent}
+.workspace-ui .appointment-settings-form .clock-controls select{padding-inline:6px;min-width:0}
+@media(max-width:520px){.workspace-ui .appointment-settings-form .generated-times li{font-size:12px;padding:6px 2px}}

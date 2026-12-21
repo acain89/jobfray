@@ -1,3 +1,4 @@
+import {deleteAccount} from "@/lib/core/account-deletion";
 import {requirePolicyAcceptance} from "@/lib/core/policy-consent";
 import {keys} from "@/lib/domain/validation";
 import {completeEmailVerification} from "@/lib/core/email-verification";
@@ -179,6 +180,7 @@ export async function POST(request: Request) {
         if(op==="automatic-public-area"){if(v.confirmed!==true)throw new AppError("Confirm your public area");return response(await automaticPublicArea(app.repo,token,string(v.businessId,80),now,{revision:whole(v.revision,0,2147483647),fingerprint:string(v.fingerprint,64)}));}
         if(op==="adopt-simplified-schedule")return response(await adoptSimplifiedSchedule(app.repo,token,string(v.businessId,80),v.schedule,now));
         if(op==="save-simplified-schedule")return response(await saveSimplifiedSchedule(app.repo,token,string(v.businessId,80),string(v.resourceId,80),v.schedule,now));
+        if(op==="delete-account"){keys(v,["businessId","password","confirmation"]);await deleteAccount(app.repo,token,string(v.businessId,80),v.password,v.confirmation,now);const r=response({deleted:true});r.cookies.set(COOKIE,"",{httpOnly:true,secure:secure(),sameSite:"lax",path:"/",maxAge:0});return r;}
         if(op==="business-category"){keys(v,["businessId","category"]);return response(await saveServiceCategory(app.repo,token,string(v.businessId,80),v.category,now));}
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));

@@ -1,8 +1,13 @@
 "use client";
-import {NumericInput} from "./NumericInput";
-export function DurationInput({label,value,onChange,max=1440}:{label:string;value:number;onChange:(n:number)=>void;max?:number}){
- const valid=Number.isFinite(value)?value:0;
- return <fieldset className="duration-input"><legend>{label}</legend><div className="form-grid"><label>Hours<NumericInput aria-label={label+" hours"} min={0} max={Math.floor(max/60)} step={1} value={Math.floor(valid/60)} onChange={e=>onChange(Number(e.target.value)*60+valid%60)}/></label><label>Minutes<NumericInput aria-label={label+" minutes"} min={0} max={59} step={1} value={valid%60} onChange={e=>onChange(Math.floor(valid/60)*60+Number(e.target.value))}/></label></div></fieldset>;
+import {useRef,useState} from "react";
+import {durationMinutes} from "@/lib/domain/duration";
+export function DurationInput({label,value,onChange,max=1440,min=0}:{label:string;value:number;onChange:(n:number)=>void;max?:number;min?:number}){
+ const root=useRef<HTMLFieldSetElement>(null);
+ const [parts,setParts]=useState<{hours:string;minutes:string}|null>(null),[error,setError]=useState("");
+ const valid=Number.isSafeInteger(value)?value:0;
+ const shown=parts??{hours:String(Math.floor(valid/60)),minutes:String(valid%60)};
+ const commit=()=>{try{const total=durationMinutes(shown.hours,shown.minutes,max);if(total<min)throw Error("Choose at least "+min+" minutes.");root.current?.querySelectorAll("input").forEach(e=>e.setCustomValidity(""));onChange(total);setParts(null);setError("");}catch(e){const message=(e as Error).message;setError(message);root.current?.querySelectorAll("input").forEach(e=>e.setCustomValidity(message));}};
+ return <fieldset ref={root} className="duration-input" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))commit();}}><legend>{label}</legend><div className="form-grid">{(["hours","minutes"] as const).map(part=><label key={part}>{part==="hours"?"Hours":"Minutes"}<input type="text" inputMode="numeric" pattern="[0-9]*" aria-label={label+" "+part} aria-invalid={!!error} value={shown[part]} onChange={e=>{setParts({...shown,[part]:e.target.value});root.current?.querySelectorAll("input").forEach(e=>e.setCustomValidity(""));setError("");}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();commit();e.currentTarget.blur();}}}/></label>)}</div>{error&&<p role="alert">{error}</p>}</fieldset>;
 }
 export function CompactTime({label,value,onChange,end=false}:{label:string;value:number;onChange:(n:number)=>void;end?:boolean}){
  const minute=value===1440?0:value,hour=Math.floor(minute/60),period=hour>=12?"PM":"AM";
