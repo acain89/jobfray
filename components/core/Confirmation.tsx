@@ -43,7 +43,7 @@ export function Confirmation(){
  {r.instructions&&<p>{r.instructions}</p>}
  <div className="actions confirmation-actions">{r.start&&!closed&&<a className="button" href="/api/calendar">Add to Calendar</a>}<button onClick={()=>window.print()}>Print Confirmation</button><button onClick={async()=>{try{await navigator.clipboard.writeText(link);setCopied("Confirmation link copied.");setShowLink(false);}catch{setShowLink(true);setCopied("Copy the confirmation link below.");}}}>Copy Confirmation Link</button></div>
  {showLink&&<label>Confirmation link<input readOnly value={link} onFocus={e=>e.currentTarget.select()}/></label>}{copied&&<p role="status">{copied}</p>}
- {!closed&&<p>To reschedule, contact the business. Rescheduling has no additional booking fee.</p>}
+ {!closed&&<p>Arrange any date or time changes directly with the business. JobFray charges no additional fee.</p>}
  {appointment&&<CustomerAppointmentControls requestId={r.id} appointment={appointment} onSaved={retry}/>}
  {appointment?.state==="COMPLETED"&&<BookingReview key={r.id} requestId={r.id}/>}
  </>}

@@ -1,13 +1,12 @@
 "use client";
+import {NumericInput} from "./NumericInput";
 import {WeekdayButtons} from "./WeekdayButtons";
 import {CompactTime,DurationInput} from "./ScheduleInputs";
 import {GeneratedSchedule} from "./GeneratedSchedule";
-import { NumericInput } from "@/components/core/NumericInput";
 import { useState } from "react";
 import type { OnboardingDraft, SetupService } from "@/lib/domain/onboarding";
-import { setupHours, setupTimeZoneLabel, chooseServicePricing } from "@/lib/domain/onboarding";
+import { setupHours, chooseServicePricing } from "@/lib/domain/onboarding";
 import type { Hours } from "@/lib/core/model";
-import { localInstant } from "@/lib/core/time";
 export function SetupServiceFields({service,index,onChange,onRemove}:{service:SetupService;index:number;onChange:(next:SetupService)=>void;onRemove?:()=>void}) {
  const i=service.item,change=(key:keyof typeof i,value:string)=>onChange({...service,item:{...i,[key]:value}});
  const prices=["FIXED","ESTIMATED","QUOTE_REQUIRED"] as const;
@@ -21,9 +20,6 @@ export function SetupServiceFields({service,index,onChange,onRemove}:{service:Se
 }
 const days=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 export const timeLabel=(n:number)=>`${Math.floor(n/60)%12||12}:${String(n%60).padStart(2,"0")} ${n<720||n===1440?"AM":"PM"}${n===1440?" (next day)":""}`;
-function TimeSelect({value,label,onChange}:{value:number;label:string;onChange:(n:number)=>void}) {
- return <CompactTime label={label} value={value} onChange={onChange} end={/closes$/.test(label)}/>;
-}
 export function WeeklySchedule({hours,onChange,prefix=""}:{hours:Hours;onChange:(h:Hours)=>void;prefix?:string}) {
  const selected=[1,2,3,4,5,6,0].filter(d=>hours.weekly[d]?.length),first=hours.weekly[selected[0]??1]??[{start:540,end:1020}];
  const [shared,setShared]=useState(()=>new Set(selected.map(d=>JSON.stringify(hours.weekly[d]))).size<=1&&first.length===1);
@@ -35,20 +31,4 @@ export function WeeklySchedule({hours,onChange,prefix=""}:{hours:Hours;onChange:
  {selected.length>0&&(shared?fields(selected[0]!):selected.map(day=><section className="day-schedule" key={day}><h3>{days[day]}</h3>{fields(day)}</section>))}</div>;
 
 }
-export function LegacyAvailability({draft,onChange}:{draft:OnboardingDraft;onChange:(next:OnboardingDraft)=>void}) {
- const [exception,setException]=useState(""),[start,setStart]=useState(""),[end,setEnd]=useState(""),[error,setError]=useState(""),[storefrontExpanded,setStorefrontExpanded]=useState(!draft.schedule.storefrontHours);
- let h:Hours;try{h=draft.schedule.hours??setupHours(draft);}catch{h={weekly:{},exceptions:{},blocked:[]};}
- const update=(value:Hours)=>onChange({...draft,schedule:{...draft.schedule,hours:value}});
- const windows=(key:string,values:Hours["weekly"][string])=><div className="stack">{values.map((w,index)=><div className="form-grid" key={index}><TimeSelect label={key+" opens"} value={w.start} onChange={start=>update({...h,exceptions:{...h.exceptions,[key]:values.map((v,i)=>i===index?{...v,start}:v)}})}/><TimeSelect label={key+" closes"} value={w.end} onChange={end=>update({...h,exceptions:{...h.exceptions,[key]:values.map((v,i)=>i===index?{...v,end}:v)}})}/></div>)}<button type="button" onClick={()=>update({...h,exceptions:{...h.exceptions,[key]:values.length?[]:[{start:540,end:1020}]}})}>{values.length?"Close this date":"Set custom hours"}</button></div>;
- return <div className="stack"><label>Appointments at the same time<NumericInput type="number" min={1} max={10000} required value={draft.schedule.capacity} onChange={e=>onChange({...draft,schedule:{...draft.schedule,capacity:e.target.value}})}/></label><p>Times use {setupTimeZoneLabel(draft.profile.timeZone)}.</p>
- <h2>Appointment availability</h2><WeeklySchedule hours={h} onChange={update}/>
- {<section className="stack"><h2>Business hours</h2><p>All appointments must fit within business hours.</p><button type="button" onClick={()=>{if(!draft.schedule.storefrontHours||window.confirm("Replace storefront hours with the current appointment hours?"))onChange({...draft,schedule:{...draft.schedule,storefrontHours:structuredClone(h)}});setStorefrontExpanded(false);}}>Use appointment hours for business hours</button><details open={storefrontExpanded} onToggle={e=>setStorefrontExpanded(e.currentTarget.open)}><summary>Review public opening hours</summary><WeeklySchedule prefix="Business " hours={draft.schedule.storefrontHours??{weekly:{},exceptions:{},blocked:[]}} onChange={storefrontHours=>onChange({...draft,schedule:{...draft.schedule,storefrontHours}})}/></details></section>}
- <details><summary>Exceptions and blocked time</summary><div className="stack"><label>Exception date<input type="date" value={exception} onChange={e=>setException(e.target.value)}/></label><button type="button" onClick={()=>{if(exception)update({...h,exceptions:{...h.exceptions,[exception]:h.exceptions[exception]??[]}});}}>Add date exception</button>{Object.entries(h.exceptions).map(([day,w])=><fieldset key={day}><legend>{day} - {w.length?"custom hours":"closed"}</legend>{windows(day,w)}<button type="button" onClick={()=>{const next={...h.exceptions};delete next[day];update({...h,exceptions:next});}}>Remove exception</button></fieldset>)}
- <label>Blocked time starts<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label><label>Blocked time ends<input type="datetime-local" value={end} onChange={e=>setEnd(e.target.value)}/></label><button type="button" onClick={()=>{try{const a=localInstant(start,draft.profile.timeZone,"REJECT"),b=localInstant(end,draft.profile.timeZone,"REJECT");if(b<=a)throw Error("End must follow start");update({...h,blocked:[...h.blocked,{start:new Date(a).toISOString(),end:new Date(b).toISOString()}]});setError("");}catch(e){setError((e as Error).message);}}}>Add blocked time</button>{h.blocked.map((b,index)=><div key={index}><span>{new Date(b.start).toLocaleString("en-US",{timeZone:draft.profile.timeZone})} - {new Date(b.end).toLocaleString("en-US",{timeZone:draft.profile.timeZone})}</span><button type="button" onClick={()=>update({...h,blocked:h.blocked.filter((_,i)=>i!==index)})}>Remove blocked time</button></div>)}{error&&<p role="alert">{error}</p>}</div></details>
- </div>;
-}
-
-export function SetupAvailability({draft,onChange}:{draft:OnboardingDraft;onChange:(next:OnboardingDraft)=>void}){
- if(draft.schedule.hours?.appointments)return <GeneratedSchedule draft={draft} onChange={onChange}/>;
- return <div className="stack"><section className="notice"><h2>Your saved schedule is preserved</h2><p>Keep your existing hours and buffers, or explicitly replace them with appointment start times. Confirmed appointments and their original commitments stay unchanged.</p><button type="button" onClick={()=>{if(window.confirm("Replace future scheduling with generated appointment starts and total service durations? Existing appointments stay unchanged. Review each service duration to include its full commitment.")){const old=draft.schedule.hours??setupHours(draft);onChange({...draft,schedule:{...draft.schedule,hours:{...old,weekly:Object.fromEntries(draft.schedule.days.map(d=>[d,[{start:0,end:1440}]])),appointments:{version:1,noticeMinutes:Number(draft.item.notice),weekly:Object.fromEntries(draft.schedule.days.map(d=>[d,{first:540,count:8,spacing:75}]))}}}});}}}>Use appointment start times</button></section><LegacyAvailability draft={draft} onChange={onChange}/></div>;
-}
+export function SetupAvailability({draft,onChange}:{draft:OnboardingDraft;onChange:(next:OnboardingDraft)=>void}){return <GeneratedSchedule draft={{...draft,schedule:{...draft.schedule,hours:draft.schedule.hours??setupHours(draft)}}} onChange={onChange}/>;}

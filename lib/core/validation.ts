@@ -64,7 +64,7 @@ export function content(input: unknown): WebsiteContent {
 }
 export function hours(input: unknown): Hours {
     const v = record(input);
-    keys(v, ["weekly", "exceptions", "blocked", "appointments"]);
+    keys(v, ["weekly", "exceptions", "blocked", "appointments", "startIntervalMinutes"]);
     const parse = (input: unknown, dates: boolean) => {
         const obj = record(input);
         if (Object.keys(obj).length > (dates ? 60 : 7))
@@ -85,7 +85,7 @@ export function hours(input: unknown): Hours {
             return [key, windows];
         }));
     };
-    return { ...(v.appointments===undefined?{}:{appointments:appointmentStarts(v.appointments)}), weekly: parse(v.weekly, false), exceptions: parse(v.exceptions, true), blocked: list(v.blocked, 100).map(item => {
+    return { ...(v.startIntervalMinutes===undefined?{}:{startIntervalMinutes:whole(v.startIntervalMinutes,1,1440)}),...(v.appointments===undefined?{}:{appointments:appointmentStarts(v.appointments)}), weekly: parse(v.weekly, false), exceptions: parse(v.exceptions, true), blocked: list(v.blocked, 100).map(item => {
             const b = record(item);
             keys(b, ["start", "end"]);
             const start = string(b.start, 30), end = string(b.end, 30);
@@ -164,7 +164,7 @@ export function profile(input: unknown,historical=false): Pick<Business, "name" 
     const zip = string(v.zip,5,true,"a five-digit ZIP code");
     if (!/^\d{5}$/.test(zip))
         throw new AppError("Enter a five-digit ZIP code");
-    return { name: string(v.name, 120,true,"your business name"), slug, category: historical?string(v.category,100):serviceCategory(v.category), description: string(v.description??"", 2000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
+    return { name: string(v.name, 120,true,"your business name"), slug, category: historical?string(v.category,100):serviceCategory(v.category), description: string(v.description??"", 3000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
 }
 export function selection(input: unknown): Selection {
     const v = record(input);

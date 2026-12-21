@@ -48,7 +48,7 @@ type State = {
 };
 export const TABLES: Table[] = ["appointmentSlots", "operations", "push", "accounts", "sessions", "tokens", "businesses", "offerings", "resources", "requests", "allocations", "snapshots", "events", "outbox", "media", "audits", "refunds", "rates"];
 function empty(): State { return Object.fromEntries(TABLES.map(t => [t, {}])) as State; }
-function transactionFor(state: State): Transaction {
+function transactionFor(state: State,onWrite:()=>void=()=>{}): Transaction {
     return {
         async count(table, filter) { return Object.values(state[table]).filter(row => Object.entries(filter).every(([key, value]) => (row as unknown as Record<string, unknown>)[key] === value)).length; },
         async get(table, id) { return state[table][id] ? storedDocument(table, structuredClone(state[table][id])) : null; },
@@ -82,14 +82,14 @@ function transactionFor(state: State): Transaction {
             if(table==="operations"&&state.operations[row.id]){reviewMutation(state.operations[row.id],row);immutableFinancialOperation(state.operations[row.id],row);}
             if ((table === "snapshots" || table === "events" || table === "audits") && state[table][row.id])
                 throw new AppError("Immutable record", 409);
-            (state[table] as Record<string, Tables[typeof table]>)[row.id] = structuredClone(row);
+            (state[table] as Record<string, Tables[typeof table]>)[row.id] = structuredClone(row);onWrite();
         },
         async remove(table, id) {
             if(table==="operations"&&["RECEIPT_KEY_REVOCATION","RECEIPT_STATE"].includes(state.operations[id]?.kind??""))throw new AppError("Receipt revocation evidence cannot be deleted",409);
             if(table==="operations"&&["VERIFIED_REVIEW","REVIEW_REPORT","FINANCIAL_FACT","PAYMENT_ATTEMPT"].includes(state.operations[id]?.kind??""))throw new AppError("Review evidence cannot be deleted",409);
             if (["snapshots", "events", "audits", "requests", "refunds"].includes(table))
                 throw new AppError("Historical record cannot be deleted", 409);
-            delete state[table][id];
+            delete state[table][id];onWrite();
         },
     };
 }
@@ -127,12 +127,12 @@ export class FileRepository implements Repository {
             try {
                 await mkdir(lock);
                 acquired = true;
-                await writeFile(join(lock, "owner"), String(process.pid));
                 break;
             }
             catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== "EEXIST")
-                    throw error;
+                const code=(error as NodeJS.ErrnoException).code;
+                if(["EPERM","EACCES","EBUSY"].includes(code??"")){await new Promise(r=>setTimeout(r,25));continue;}
+                if(code!=="EEXIST")throw error;
                 try {
                     const pid = Number(await readFile(join(lock, "owner"), "utf8"));
                     if (Number.isInteger(pid) && pid > 0) {
@@ -141,7 +141,7 @@ export class FileRepository implements Repository {
                         }
                         catch (e) {
                             if ((e as NodeJS.ErrnoException).code === "ESRCH")
-                                await rm(lock, { recursive: true });
+                                await rm(lock, { recursive: true,maxRetries:5,retryDelay:25 });
                         }
                     }
                 }
@@ -155,6 +155,7 @@ export class FileRepository implements Repository {
         if (!acquired)
             throw new AppError("Storage busy; retry shortly", 503);
         try {
+            await writeFile(join(lock,"owner"),String(process.pid));
             let state: State;
             try {
                 state = { ...empty(), ...JSON.parse(await readFile(file, "utf8")) } as State;
@@ -164,7 +165,7 @@ export class FileRepository implements Repository {
                     throw e;
                 state = empty();
             }
-            const result = await fn(transactionFor(state)), temp = join(this.directory, randomUUID() + ".tmp");
+            let dirty=false;const result = await fn(transactionFor(state,()=>{dirty=true;}));if(!dirty)return result;const temp = join(this.directory, randomUUID() + ".tmp");
             const handle = await open(temp, "wx", 0o600);
             try {
                 await handle.writeFile(JSON.stringify(state));
@@ -173,11 +174,14 @@ export class FileRepository implements Repository {
             finally {
                 await handle.close();
             }
-            await rename(temp, file);
+            for(let attempt=0;attempt<8;attempt++){
+                try{await rename(temp,file);break;}
+                catch(error){if(!["EPERM","EACCES","EBUSY"].includes((error as NodeJS.ErrnoException).code??"")||attempt===7){await rm(temp,{force:true}).catch(()=>{});throw error;}await new Promise(r=>setTimeout(r,25*(attempt+1)));}
+            }
             return result;
         }
         finally {
-            await rm(lock, { recursive: true });
+            await rm(lock, { recursive: true,maxRetries:5,retryDelay:25 });
         }
     }
 }

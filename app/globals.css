@@ -926,3 +926,15 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,tex
 .workspace-ui .appointment-settings-form{padding:0;border:0;box-shadow:none;background:transparent}
 .workspace-ui .appointment-settings-form .clock-controls select{padding-inline:6px;min-width:0}
 @media(max-width:520px){.workspace-ui .appointment-settings-form .generated-times li{font-size:12px;padding:6px 2px}}
+
+/* Dec 21: explicit touch/hover precedence, centered labels, seven across when 44px fits. */
+.day-selector{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:4px}
+.workspace-ui button.weekday-button:not(.business-site *){display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;line-height:1;background:#edf0f4;color:#243b60;border-color:#879196;touch-action:manipulation;transition:none;-webkit-tap-highlight-color:transparent}
+.workspace-ui button.weekday-button[aria-pressed="true"]:not(.business-site *),.workspace-ui button.weekday-button[aria-pressed="true"]:is(:hover,:active,:focus):not(.business-site *){background:#233c60;color:#fff;border-color:#233c60}
+.workspace-ui button.weekday-button[aria-pressed="false"]:is(:hover,:active,:focus):not(.business-site *){background:#edf0f4;color:#243b60;border-color:#879196}
+.workspace-ui button.weekday-button:focus-visible:not(.business-site *){outline:3px solid #1e64c8;outline-offset:2px}
+.workspace-dialog .stack{gap:12px}.workspace-dialog p{margin-block:8px}
+
+.workspace-dialog .routine-confirm-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.workspace-dialog .routine-confirm-actions>button{width:100%;min-width:0;margin:0}
+
+.schedule-preview-selection{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 16px;min-width:0}.schedule-preview-selection>label{flex:1 1 160px;min-width:0}.schedule-preview-selection>span{padding-block:10px;max-width:100%}

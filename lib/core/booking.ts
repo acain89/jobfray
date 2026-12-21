@@ -1,3 +1,5 @@
+import {serviceSchedulingResource} from "./appointment-capacity";
+import {reconcileClosureRefunds} from "./appointments";
 import {capacity} from "./allocation-capacity";
 import {paymentProgress} from "./payment-progress";
 import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment} from "./policy-consent";
@@ -7,7 +9,7 @@ import { GeographicAdmission } from "./geographic-admission";
 import {financialFacts,financialTotals} from "../domain/financial-facts";
 import { ProviderFailure } from "../integrations/provider-failure";
 import { eligibleSlots } from "./availability";
-import { APPOINTMENT_DISCLOSURE_VERSION } from "./model";
+import { CURRENT_APPOINTMENT_DISCLOSURE_VERSION } from "./model";
 import { schedulingCapacity } from "./appointment-capacity";
 import { appointmentView } from "./appointments";
 import { getFreeQuote, confirmQuote } from "./quotes";
@@ -131,13 +133,13 @@ export class BookingService {
             if(quote){await quote.claim(tx,id);for(const photo of quote.photos){const image=await tx.get("media",photo);if(!image||image.businessId!==s.businessId||image.quoteId!==quote.id||image.kind!=="QUOTE")throw new AppError("Quote photo unavailable",409);}}
             let timing: ReturnType<typeof checkSchedule> | null = null;
             if (config.mode !== "QUOTE") {
-                const resourceId=config.mode==="SERVICE"?business.schedulingResourceId??offering.resourceId:offering.resourceId,resource=resourceId?await tx.get("resources",resourceId):null;
+                const shared=config.mode==="SERVICE"?await serviceSchedulingResource(tx,business):null,resourceId=shared?.resource.id??offering.resourceId,resource=shared?.resource??(resourceId?await tx.get("resources",resourceId):null);
                 if (!resource || resource.businessId !== business.id)
                     throw new AppError("Capacity settings are unavailable");
                 timing = checkSchedule(s, config, resource.hours, business.timeZone, now,business.storefrontHours);
                 const allocation: Allocation = { id: randomUUID(), businessId: business.id, requestId: id, resourceId: resource.id, start: timing.occupiedStart, end: timing.occupiedEnd,
                     units: config.mode === "RENTAL" ? s.quantity : config.mode === "RESERVATION" && config.capacityUnit === "PERSON" ? s.partySize : 1, status: "HELD", expiresAt };
-                capacity(await schedulingCapacity(tx, business, resource.id, { ranges: [{ field: "end", operator: "gt", value: allocation.start }, { field: "start", operator: "lt", value: allocation.end }] }), allocation, resource.capacity, now);
+                capacity(await schedulingCapacity(tx, shared?.business??business, resource.id, { ranges: [{ field: "end", operator: "gt", value: allocation.start }, { field: "start", operator: "lt", value: allocation.end }] }), allocation, resource.capacity, now);
                 // Request is inserted before its allocation below to satisfy database foreign keys.
                 const request = this.request(s, id, expiresAt, hash(token), business, timing, offering.name, now, config.mode === "RESERVATION" ? config.arrivalInstructions : "");
                 await tx.put("requests", { ...request,...(retryOf?{retryOf}:{}),...(quote?{quoteId:quote.id,offeringName:quote.serviceName,photos:quote.photos}:{}), browserHash: hash(browser), idempotencyKey: key, payloadHash });
@@ -151,7 +153,7 @@ export class BookingService {
             const snapshot: Snapshot = Object.freeze({...(quoteFacts?{acceptedQuote:quoteFacts}:{}), id: randomUUID(), businessId: business.id as BusinessId, offeringId: offering.id as OfferingId, requestId: id, mode: s.mode, fulfillment: s.fulfillment, quantity: s.quantity, partySize: s.partySize, durationUnits: timing?.durationUnits ?? null,
                 durationUnit: config.price.kind === "DAILY" || config.price.kind === "PER_NIGHT" ? "DAY" : config.price.kind === "HOURLY" ? "HOUR" : null,
                 priceKind: subtotal === null ? "UNKNOWN" : "KNOWN", priceBasis: subtotal === null ? null : config.mode === "RENTAL" || config.price.kind === "PER_NIGHT" ? "QUANTITY_DURATION" : config.price.kind === "PER_PERSON" ? "QUANTITY" : "FIXED", unitAmountCents: "cents" in config.price ? config.price.cents : null,
-                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: s.mode==="SERVICE"?APPOINTMENT_DISCLOSURE_VERSION:"jf-booking-v3-2026-11-27" });
+                underlyingSubtotalCents: subtotal, platformFeeCents: calculatePlatformFee(s.mode, subtotal), pricingPolicyVersion: PRICING_POLICY_VERSION, currency: "USD", recipient: "JOBFRAY", processingCostPayer: "JOBFRAY", createdAt: now.toISOString(), priceLabel, customerPhone: s.contact.phone, ...(servicePrice ? { servicePrice } : {}), policyDisclosureVersion: s.mode==="SERVICE"?CURRENT_APPOINTMENT_DISCLOSURE_VERSION:"jf-booking-v3-2026-11-27" });
             assertAcceptedReview(acceptedReview,snapshot);
             await tx.put("snapshots", snapshot);
             await audit(tx, business.id, "CHECKOUT_HELD", "BROWSER_CAPABILITY", now, id);
@@ -175,7 +177,7 @@ export class BookingService {
             if (config.price.kind === "QUOTE_REQUIRED") throw new AppError(QUOTE_UNAVAILABLE, 503);
             let timing: ReturnType<typeof checkSchedule> | null = null;
             if (config.mode !== "QUOTE") {
-                const resourceId=config.mode==="SERVICE"?business.schedulingResourceId??offering.resourceId:offering.resourceId,resource=resourceId?await tx.get("resources",resourceId):null;
+                const shared=config.mode==="SERVICE"?await serviceSchedulingResource(tx,business):null,resourceId=shared?.resource.id??offering.resourceId,resource=shared?.resource??(resourceId?await tx.get("resources",resourceId):null);
                 if (!resource || resource.businessId !== business.id)
                     throw new AppError("Capacity unavailable");
                 timing = checkSchedule(s, config, resource.hours, business.timeZone, now,business.storefrontHours);
@@ -201,7 +203,7 @@ export class BookingService {
                 throw new AppError("Offering not available", 404);
             if (c.mode === "RENTAL" || c.mode === "RESERVATION" && c.interval === "MULTIDAY")
                 return { slots: [], range: true };
-            const resourceId=c.mode==="SERVICE"?b.schedulingResourceId??o.resourceId:o.resourceId,r=resourceId?await tx.get("resources",resourceId):null;
+            const shared=c.mode==="SERVICE"?await serviceSchedulingResource(tx,b):null,resourceId=shared?.resource.id??o.resourceId,r=shared?.resource??(resourceId?await tx.get("resources",resourceId):null);
             if (!r || r.businessId !== businessId)
                 throw new AppError("Capacity not available", 404);
             if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
@@ -216,7 +218,7 @@ export class BookingService {
                 throw new AppError("Choose a date within the appointment booking window");
             const dayStart = startOfDay(date, b.timeZone), dayEnd = startOfDay(addDays(date, 1), b.timeZone);
             const before = c.mode === "SERVICE" ? c.bufferBefore : 0, after = c.mode === "SERVICE" ? c.durationMinutes + c.bufferAfter : c.slotMinutes;
-            const allocations = await schedulingCapacity(tx, b, r.id, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] });
+            const allocations = await schedulingCapacity(tx, shared?.business??b, r.id, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] });
             if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
                 throw new AppError("Choose a date");
             return { slots: eligibleSlots(b,offeringId,c,r,fulfillment,date,now,allocations,partySize), range:false };
@@ -388,6 +390,7 @@ export class BookingService {
     }
     async reconcile(now: Date, limit = 100) {
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new AppError("Invalid expired-hold batch limit");
+        await reconcileClosureRefunds(this.repo,now,limit);
         const tenants = await this.repo.transaction([], async (tx) => [...new Set((await tx.find("requests", { status: "PENDING_PAYMENT" }, { limit, ranges: [{ field: "expiresAt", operator: "lte", value: now.toISOString() }] })).map(r => r.businessId))]);
         let count = 0;
         for (const businessId of tenants) {

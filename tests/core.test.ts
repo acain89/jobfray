@@ -18,7 +18,7 @@ import { uploadImage, readImage } from "../lib/core/media";
 import { EMPTY_CONTENT } from "../lib/core/model";
 import type { BusinessMode, ModeConfig, Selection } from "../lib/core/model";
 import { resolve } from "node:path";
-import { rm } from "node:fs/promises";
+import { rm,stat,utimes } from "node:fs/promises";
 import { qrSvg } from "../lib/core/qr";
 const now = new Date("2026-11-23T12:00:00Z");
 const password = "A synthetic secure password 42";
@@ -92,12 +92,12 @@ test("private owner boundaries reject cross-tenant reads, writes, media and oper
     assert.equal(w.business, null);
     assert.deepEqual(w.requests, []);
 });
-test("publication readiness, draft isolation, revision conflicts and public projection privacy", async () => {
+test("initial publication readiness, automatic live saves, revision conflicts and public projection privacy", async () => {
     const f = await fixture(), before = await publishedSite(f.repo, f.business.slug);
     assert.ok(before);
     const b = (await workspace(f.repo, f.owner.token, now)).business!;
-    await autosave(f.repo, f.owner.token, b.id, b.revision, { ...b.draft, headline: "Unpublished changed headline" }, now);
-    assert.equal((await publishedSite(f.repo, b.slug))!.content.headline, before.content.headline);
+    await autosave(f.repo, f.owner.token, b.id, b.revision, { ...b.draft, headline: "Automatically published headline" }, now);
+    assert.equal((await publishedSite(f.repo, b.slug))!.content.headline, "Automatically published headline");
     await assert.rejects(autosave(f.repo, f.owner.token, b.id, b.revision, b.draft, now), /another tab/);
     const json = JSON.stringify(before);
     for (const privateValue of [profile.email, profile.phone, profile.address, "passwordHash", "latitude", "longitude", "ownerId"])
@@ -264,7 +264,8 @@ test("transaction rollback, rate limits, file durability and independent reposit
     const directory = resolve("artifacts", "phase3-test-" + randomUUID()), a = new FileRepository(directory), b = new FileRepository(directory);
     try {
         await a.transaction([], tx => tx.put("rates", { id: "durable", count: 1, expiresAt: now.toISOString() }));
-        assert.equal((await b.transaction([], tx => tx.get("rates", "durable")))!.count, 1);
+        const stateFile=resolve(directory,"state.json"),sentinel=new Date("2020-01-01T00:00:00Z");await utimes(stateFile,sentinel,sentinel);const beforeRead=(await stat(stateFile)).mtimeMs;
+        assert.equal((await b.transaction([], tx => tx.get("rates", "durable")))!.count, 1);assert.equal((await stat(stateFile)).mtimeMs,beforeRead,"Read-only transactions must not replace sandbox state");
         await assert.rejects(a.transaction([], async (tx) => { await tx.put("rates", { id: "rollback", count: 1, expiresAt: now.toISOString() }); throw new Error("interrupted"); }));
         assert.equal(await b.transaction([], tx => tx.get("rates", "rollback")), null);
         await Promise.all(Array.from({ length: 5 }, () => a.transaction([], async (tx) => { const row = (await tx.get("rates", "durable"))!; await tx.put("rates", { ...row, count: row.count + 1 }); })));

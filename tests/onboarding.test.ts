@@ -172,12 +172,14 @@ test("cross-business resource tampering fails atomically and read access stays s
   assert.equal((await slugAvailability(b.repo, b.token, "setup-business", now)).available, false);
   await assert.rejects(readOnboarding(b.repo, undefined, now));
 });
-test("setup cannot complete before publication, while suspended, or with unsaved published content", async () => {
+test("setup accepts automatic live saves but rejects initial, suspended or mismatched publication", async () => {
   const f = await prepared(); await assert.rejects(finishOnboarding(f.repo, f.token, now));
   await confirmFixtureGeography(f.repo,f.token,f.business.id,now);await publish(f.repo, f.token, f.business.id, now); await finishOnboarding(f.repo, f.token, now); await finishOnboarding(f.repo, f.token, now);
   const done = await readOnboarding(f.repo, f.token, now); assert.equal(done.progress.completedAt, now.toISOString());
   await assert.rejects(saveOnboarding(f.repo, f.token, { revision: done.progress.revision, draft: done.progress.draft }, now));
   const business = done.business!; await autosave(f.repo, f.token, business.id, business.revision, { ...business.draft, headline: "Changed saved draft" }, now);
+  await finishOnboarding(f.repo, f.token, now);
+  await f.repo.transaction([],async tx=>{const row=(await tx.get("businesses",business.id))!;await tx.put("businesses",{...row,draft:{...row.draft,headline:"Bypassed unsaved publication"}});});
   await assert.rejects(finishOnboarding(f.repo, f.token, now));
   await f.repo.transaction([], async tx => { const row = (await tx.get("businesses", business.id))!; row.status = "SUSPENDED"; await tx.put("businesses", row); });
   await assert.rejects(finishOnboarding(f.repo, f.token, now));
@@ -256,7 +258,7 @@ async function generatedPrepared(repo=new MemoryRepository(),storefrontOnly=fals
 test("generated setup confirms safe geography once, zeroes new buffers, and persists a shared start schedule",async()=>{
  const f=await generatedPrepared(),w=await workspace(f.repo,f.token,now),c=w.offerings[0]!.configurations[0]!;
  assert.equal(c.mode,"SERVICE");if(c.mode!=="SERVICE")throw Error();assert.equal(c.bufferBefore,0);assert.equal(c.bufferAfter,0);assert.equal(c.durationMinutes,60);assert.equal(c.noticeMinutes,60);
- assert.equal(w.resources[0]!.hours.appointments!.weekly[1]!.spacing,75);assert.equal(f.business.publicGeography!.anchor.latitude,30.271);assert.ok(f.business.publicGeography!.coverage[f.progress.offeringId!]!<10);
+ assert.equal(w.resources[0]!.hours.startIntervalMinutes,60);assert.equal(f.business.publicGeography!.anchor.latitude,30.271);assert.ok(f.business.publicGeography!.coverage[f.progress.offeringId!]!<10);
  const before=JSON.stringify(f.business.publicGeography),old=await readOnboarding(f.repo,f.token,now);await saveOnboarding(f.repo,f.token,{revision:old.progress.revision,draft:{...old.progress.draft,profile:{...old.progress.draft.profile,address:"200 Customer Lane, Austin, TX 78701"},step:4}},now);
  await assert.rejects(prepareOnboarding(f.repo,f.token,old.progress.revision+1,new MockGeocoder(),now),/Step 3: Review and confirm/);assert.equal(JSON.stringify((await workspace(f.repo,f.token,now)).business!.publicGeography),before);
 });
@@ -274,12 +276,12 @@ test("new start eligibility enforces full duration, storefront hours, notice, bl
  assert.ok(!eligibleSlots(b,"o",c,r,"MOBILE",day,now,allocations).some(s=>s.startLocal.endsWith("10:15")));
  assert.deepEqual(eligibleSlots(b,"o",c,r,"STOREFRONT",day,now,[]).map(s=>s.startLocal),[day+"T09:00"]);
  const s={businessId:"b",offeringId:"o",mode:"SERVICE" as const,fulfillment:"MOBILE" as const,quantity:1,partySize:1,startLocal:day+"T09:15",endLocal:day+"T12:15",ambiguity:"REJECT" as const,contact:{name:"",phone:"",address:"",notes:""},photos:[]};
- assert.throws(()=>checkSchedule(s,c,schedule,b.timeZone,now,schedule),/generated/);
+ assert.throws(()=>checkSchedule(s,c,schedule,b.timeZone,now,schedule),/start time/);
  assert.throws(()=>checkSchedule({...s,startLocal:day+"T23:00",endLocal:"2026-11-29T02:00"},c,{...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:1380,count:1,spacing:60}}}},b.timeZone,now,schedule),/business hours/);
  const noon={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:720,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T12:00",endLocal:day+"T15:00"},c,noon,b.timeZone,now,schedule));
  const zero={...schedule,appointments:{...schedule.appointments,weekly:{"6":{first:0,count:1,spacing:60}}}};assert.ok(checkSchedule({...s,startLocal:day+"T00:00",endLocal:day+"T03:00"},c,zero,b.timeZone,now,schedule));
- const spring=new Date("2027-03-13T00:00Z"),dst={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:150,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:dst},"MOBILE","2027-03-14",spring,[]).length,0);
- const fall=new Date("2027-11-06T00:00Z"),repeat={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:90,count:1,spacing:60}}}};assert.equal(eligibleSlots({...b,storefrontHours:schedule},"o",{...c,durationMinutes:60},{...r,hours:repeat},"MOBILE","2027-11-07",fall,[]).length,1);
+ assert.throws(()=>localInstant("2027-03-14T02:30",b.timeZone,"EARLIER"),/does not exist/);const spring=new Date("2027-03-13T00:00Z"),dst={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:150,count:1,spacing:60}}}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:dst},"MOBILE","2027-03-14",spring,[]).length,1);
+ const fall=new Date("2027-11-06T00:00Z"),repeat={...schedule,appointments:{...schedule.appointments,weekly:{"0":{first:90,count:1,spacing:60}}}};assert.equal(eligibleSlots({...b,storefrontHours:schedule},"o",{...c,durationMinutes:60},{...r,hours:repeat},"MOBILE","2027-11-07",fall,[]).length,25);
  const blocked={...schedule,blocked:[{start:allocations[0]!.start,end:allocations[0]!.end}]};assert.ok(!eligibleSlots(b,"o",c,{...r,hours:blocked},"MOBILE",day,now,[]).some(s=>s.startLocal.endsWith("09:00")));
  const notice={...schedule,appointments:{...schedule.appointments,noticeMinutes:43200}};assert.equal(eligibleSlots(b,"o",c,{...r,hours:notice},"MOBILE",day,now,[]).length,0);
 });
@@ -300,9 +302,9 @@ test("fourteen-day calendar consumes the existing slot budget atomically",async(
 });
 test("shared schedule dashboard edits and automatic coverage retain the confirmed anchor and service durations",async()=>{
  const {saveSimplifiedSchedule}=await import("../lib/core/business"),{automaticPublicArea}=await import("../lib/core/geography-management"),f=await generatedPrepared(),before=await workspace(f.repo,f.token,now),resource=before.resources[0]!,c=before.offerings[0]!.configurations[0]!;
- const edited={...resource.hours,appointments:{...resource.hours.appointments!,noticeMinutes:120}};
+ const edited={...resource.hours,startIntervalMinutes:90};
  await saveSimplifiedSchedule(f.repo,f.token,f.business.id,resource.id,{capacity:2,hours:edited,storefrontHours:before.business!.storefrontHours},now);
- const after=await workspace(f.repo,f.token,now);assert.equal(after.resources[0]!.hours.appointments!.noticeMinutes,120);assert.deepEqual(after.offerings[0]!.configurations[0],{...c,noticeMinutes:120});
+ const after=await workspace(f.repo,f.token,now);assert.equal(after.resources[0]!.hours.startIntervalMinutes,90);assert.deepEqual(after.offerings[0]!.configurations[0],c);
  const proposal=await automaticPublicArea(f.repo,f.token,f.business.id,now);await assert.rejects(automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:"invalid"}),/changed/);
  await automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:proposal.fingerprint});const latest=(await workspace(f.repo,f.token,now)).business!;assert.deepEqual(latest.publicGeography!.anchor,f.business.publicGeography!.anchor);
  await assert.rejects(automaticPublicArea(f.repo,undefined,f.business.id,now));

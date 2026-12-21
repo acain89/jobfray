@@ -1,7 +1,10 @@
 import type { Hours, ModeConfig, Selection } from "./model";
 import { AppError } from "./validation";
 const formatters = new Map<string, Intl.DateTimeFormat>();
-export function localParts(time: number, zone: string) {
+interface LocalTimeParts {date:string;minute:number;local:string}
+const partsCache=new Map<string,Readonly<LocalTimeParts>>();
+export function localParts(time: number, zone: string):Readonly<LocalTimeParts> {
+    const key=zone+"|"+time,cached=partsCache.get(key);if(cached)return cached;
     let f = formatters.get(zone);
     if (!f) {
         f = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -10,7 +13,8 @@ export function localParts(time: number, zone: string) {
     }
     const parts = Object.fromEntries(f.formatToParts(time).map(p => [p.type, p.value]));
     const date = `${parts.year}-${parts.month}-${parts.day}`;
-    return { date, minute: Number(parts.hour) * 60 + Number(parts.minute), local: `${date}T${parts.hour}:${parts.minute}` };
+    const result=Object.freeze({ date, minute: Number(parts.hour) * 60 + Number(parts.minute), local: `${date}T${parts.hour}:${parts.minute}` });
+    if(partsCache.size>=4096)partsCache.delete(partsCache.keys().next().value!);partsCache.set(key,result);return result;
 }
 export function addDays(date: string, days: number): string { return new Date(Date.parse(date + "T12:00:00Z") + days * 86400000).toISOString().slice(0, 10); }
 export function localInstant(local: string, zone: string, ambiguity: "REJECT" | "EARLIER" | "LATER" = "REJECT"): number {
@@ -42,6 +46,10 @@ export function startOfDay(date: string, zone: string): number {
 }
 export function rollingWindow(now: Date, zone: string, days=30) { const today = localParts(now.getTime(), zone).date; return { start: startOfDay(today, zone), end: startOfDay(addDays(today, days), zone), today, lastDate: addDays(today, days-1) }; }
 export function operatingWindows(date:string,hours:Hours){const weekday=new Date(date+"T12:00Z").getUTCDay();return hours.exceptions[date]??hours.weekly[String(weekday)]??[];}
+/** Legacy counts/first starts are historical only. One deterministic interval per business. */
+export function serviceStartInterval(hours:Hours):number{return hours.startIntervalMinutes??[1,2,3,4,5,6,0].map(d=>hours.appointments?.weekly[d]?.spacing).find((n):n is number=>n!==undefined)??15;}
+export function simplifiedServiceHours(hours:Hours,opening:Hours):Hours{const {appointments:_legacy,...rest}=hours;void _legacy;return {...rest,weekly:opening.weekly,startIntervalMinutes:serviceStartInterval(hours)};}
+export function serviceStarts(date:string,hours:Hours,opening:Hours):number[]{const step=serviceStartInterval(hours);return [...new Set(operatingWindows(date,opening).flatMap(w=>Array.from({length:Math.ceil((w.end-w.start)/step)},(_,i)=>w.start+i*step)))];}
 function openAt(time:number,hours:Hours,zone:string,end=false):boolean {const p=localParts(time,zone);return operatingWindows(p.date,hours).some(w=>p.minute>=w.start&&(end?p.minute<=w.end:p.minute<w.end));}
 /** One business-hours boundary for every service and fulfillment method. */
 export function assertBusinessHours(start:number,end:number,opening:Hours|undefined,zone:string){
@@ -61,11 +69,10 @@ export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
     let occupiedStart = start, occupiedEnd = end, durationUnits: number | null = null;
     if (config.mode === "SERVICE") {
         assertBusinessHours(start,end,storefrontHours,zone);
-        if(hours.appointments&&start!==localInstant(s.startLocal,zone,"EARLIER"))throw new AppError("Choose the first occurrence of this generated appointment time");
-        if(hours.appointments){const p=localParts(start,zone),day=hours.appointments.weekly[String(new Date(p.date+"T12:00Z").getUTCDay())];
-         if(!day||p.minute<day.first||(p.minute-day.first)%day.spacing!==0||(p.minute-day.first)/day.spacing>=day.count)throw new AppError("Choose a generated appointment start time");
-         if(localParts(end-1,zone).date!==p.date)throw new AppError("Appointment must finish within its starting day");
-        }
+        const p=localParts(start,zone);
+        if(!operatingWindows(p.date,storefrontHours!).some(w=>p.minute>=w.start&&p.minute<w.end&&(p.minute-w.start)%serviceStartInterval(hours)===0))throw new AppError("Choose an available appointment start time");
+        // Weekly service windows are derived from business hours; date exceptions and blocks survive.
+        hours={...hours,weekly:storefrontHours!.weekly};
 
 
         if (end - start !== config.durationMinutes * 60000)

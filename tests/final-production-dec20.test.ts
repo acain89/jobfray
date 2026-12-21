@@ -65,10 +65,10 @@ test("9-to-5 sixty-minute services and intervals generate eight starts through 4
  const {f,draft}=await scheduled();assert.deepEqual(schedulePreview(draft,2,now),[540,600,660,720,780,840,900,960]);
  const publicCalendar=await siteCalendar(f.repo,undefined,f.business.id,f.offering.id,"STOREFRONT",false,now),manager=await siteCalendar(f.repo,f.owner.token,f.business.id,f.offering.id,"STOREFRONT",true,now);
  const day=publicCalendar.days.find(d=>d.date==="2026-11-24")!;assert.equal(day.slots.length,8);assert.equal(day.slots.at(-1)!.startLocal,"2026-11-24T16:00");assert.deepEqual(publicCalendar.days,manager.days);
- const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!,r=(await f.repo.transaction([],tx=>tx.get("resources",b.schedulingResourceId!)))!;assert.equal(r.hours.appointments!.weekly[2]!.spacing,60);
+ const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!,r=(await f.repo.transaction([],tx=>tx.get("resources",b.schedulingResourceId!)))!;assert.equal(r.hours.startIntervalMinutes,60);
  const shorter=structuredClone(draft);shorter.schedule.storefrontHours!.weekly[2]=[{start:540,end:900}];assert.equal(schedulePreview(shorter,2,now).length,6);
  const longer=structuredClone(draft);longer.item.duration="180";assert.equal(schedulePreview(longer,2,now).length,6);
- const limited=structuredClone(draft);limited.schedule.hours!.appointments!.weekly[2]!.count=4;assert.equal(schedulePreview(limited,2,now).length,4);
+ const limited=structuredClone(draft);limited.schedule.hours!.appointments!.weekly[2]!.count=4;assert.equal(schedulePreview(limited,2,now).length,8);
  const blocked=structuredClone(draft);blocked.schedule.hours!.exceptions["2026-11-24"]=[];assert.equal(schedulePreview(blocked,2,now).length,0);
  await saveSimplifiedSchedule(f.repo,f.owner.token,b.id,r.id,{capacity:1,hours:blocked.schedule.hours,storefrontHours:blocked.schedule.storefrontHours},now);
  assert.equal((await siteCalendar(f.repo,undefined,b.id,f.offering.id,"STOREFRONT",false,now)).days.find(d=>d.date==="2026-11-24")!.slots.length,0);
@@ -92,8 +92,8 @@ test("service area failure rolls back, successful changes survive reload and pre
 test("publication controls show only authoritative current or changed publication actions",async()=>{
  const f=await fixture(),b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!;
  const render=(business:typeof b)=>renderToStaticMarkup(createElement(PublicationPanel,{business,url:"/b/fixture",onSaved:()=>{}}));
- assert.match(render(b),/Published!/);assert.match(render(b),/disabled/);assert.doesNotMatch(render(b),/Check publication|Unpublish/);
- assert.match(render({...b,draft:{...b.draft,description:"Changed slogan"}}),/Publish Changes/);assert.match(render({...b,status:"DRAFT"}),/Publish Website/);
+ assert.match(render(b),/Published!/);assert.doesNotMatch(render(b),/<button/);assert.doesNotMatch(render(b),/Check publication|Unpublish/);
+ assert.match(render({...b,draft:{...b.draft,description:"Changed slogan"}}),/Published!/);assert.match(render({...b,status:"DRAFT"}),/Publish Website/);
 });
 
 test("account deletion requires owner password, revokes all sessions and retires site and slug without erasing history",async()=>{
@@ -107,11 +107,11 @@ test("account deletion requires owner password, revokes all sessions and retires
  const mails=await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"}));await recover(f.repo,"owner@example.test",now);assert.equal(await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"})),mails);
 });
 
-test("unresolved confirmed appointments prevent account deletion and all financial records remain unchanged",async()=>{
+test("account closure cancels confirmed appointments and preserves immutable financial facts",async()=>{
  const f=await fixture(),r=await f.service.checkout(input(f),f.capability,"deletion-obligation",now,"synthetic-browser-capability-binding");await paid(f,r);
  const before=await f.repo.transaction([],async tx=>({requests:await tx.find("requests",{businessId:f.business.id}),snapshots:await tx.find("snapshots",{businessId:f.business.id}),events:await tx.find("events",{businessId:f.business.id})}));
- await assert.rejects(deleteAccount(f.repo,f.owner.token,f.business.id,password,"DELETE",now),/appointments/);
- const after=await f.repo.transaction([],async tx=>({requests:await tx.find("requests",{businessId:f.business.id}),snapshots:await tx.find("snapshots",{businessId:f.business.id}),events:await tx.find("events",{businessId:f.business.id})}));assert.deepEqual(after,before);
+ await deleteAccount(f.repo,f.owner.token,f.business.id,password,"DELETE",now);
+ const after=await f.repo.transaction([],async tx=>({requests:await tx.find("requests",{businessId:f.business.id}),snapshots:await tx.find("snapshots",{businessId:f.business.id}),events:await tx.find("events",{businessId:f.business.id})}));assert.deepEqual(after.snapshots,before.snapshots);assert.deepEqual(after.events,before.events);assert.equal(after.requests[0]!.payment,"REFUND_REQUIRED");
 });
 
 
@@ -122,11 +122,11 @@ test("permanently retired subdomains cannot be registered by another verified ow
  await assert.rejects(saveProfile(f.repo,other.token,{name:"Other business",slug:b.slug,category:"other",description:"",email:"second@example.test",phone:b.phone,address:b.address,addressPublic:false,city:b.city,zip:b.zip,latitude:b.latitude,longitude:b.longitude,timeZone:b.timeZone,modes:["SERVICE"],directory:true},now),/address|slug|taken|already|available/i);
 });
 
-test("refund-required cancellation blocks deletion without changing the refund ledger",async()=>{
+test("refund-required cancellation permits closure without changing the refund ledger",async()=>{
  const f=await fixture(),r=await f.service.checkout(input(f),f.capability,"delete-refund-pending",now,"synthetic-browser-capability-binding");await paid(f,r);
  await new Appointments(f.repo,f.geo).worker(f.owner.token,f.business.id,r.requestId,"cancel",{version:0},now);
  const before=await f.repo.transaction([],tx=>tx.find("refunds",{businessId:f.business.id}));assert.equal(before[0]!.state,"REQUIRED");
- await assert.rejects(deleteAccount(f.repo,f.owner.token,f.business.id,password,"DELETE",now),/refund/);assert.deepEqual(await f.repo.transaction([],tx=>tx.find("refunds",{businessId:f.business.id})),before);
+ await deleteAccount(f.repo,f.owner.token,f.business.id,password,"DELETE",now);assert.deepEqual(await f.repo.transaction([],tx=>tx.find("refunds",{businessId:f.business.id})),before);
 });
 
 test("last 4 PM slot respects shared capacity and a 5 PM finish rather than bypassing business hours",async()=>{
@@ -144,7 +144,7 @@ test("editing service duration refreshes manager previews without resetting unsa
  const current=await f.repo.transaction([],tx=>tx.find("offerings",{businessId:f.business.id}));
  const refreshed=offeringPreviewDraft(stale,current);assert.equal(schedulePreview(refreshed,2,now).length,8);assert.deepEqual(refreshed.schedule,stale.schedule);
  stale.schedule.hours!.appointments!.weekly[2]!.count=7;
- assert.equal(schedulePreview(offeringPreviewDraft(stale,current),2,now).length,7);
+ assert.equal(schedulePreview(offeringPreviewDraft(stale,current),2,now).length,8);
 });
 
 

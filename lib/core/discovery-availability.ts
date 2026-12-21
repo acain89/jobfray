@@ -6,6 +6,7 @@ import { eligibleSlots,type AvailabilityBudget } from "./availability";
 import { addDays,localParts,startOfDay } from "./time";
 /** Bounded 14-day evaluation of the same slot generator used by booking. No capacity is reserved. */
 export function nextAvailability(b:Business,offerings:Offering[],resources:Resource[],allocations:Allocation[],row:DirectoryRow,q:DirectoryQuery,budget:AvailabilityBudget={remaining:6000},serviceIds:ReadonlySet<string>=new Set()):string|undefined{
+ const canonical=b.schedulingResourceId??resources.filter(r=>r.businessId===b.id).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)[0]?.id;if(canonical)b={...b,schedulingResourceId:canonical};
  const now=q.now??new Date(),today=localParts(now.getTime(),b.timeZone).date;
  for(let day=0;day<14;day++){const date=addDays(today,day);
  for(const o of offerings){const match=row.offerings.find(m=>m.name===o.name);const c=o.configurations.find(c=>c.mode==="SERVICE"),r=resources.find(r=>r.id===(b.schedulingResourceId??o.resourceId)&&r.businessId===b.id);if(!match||!c||!r)continue;

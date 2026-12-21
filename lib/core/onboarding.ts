@@ -75,7 +75,7 @@ export async function prepareOnboarding(repo:Repository,token:string|undefined,e
   }
   for(const[key,id]of Object.entries(serviceIds))if(!services.some(s=>s.key===key)){const old=await tenantRecord(tx,"offerings",id,business.id);if(old.active){const{businessId:ignoredBusiness,id:ignoredId,...fields}=old;void ignoredBusiness;void ignoredId;await saveOffering(within,token,business.id,id,{...fields,active:false},now);}}
   business=(await tx.get("businesses",business.id))!;
-  if(d.schedule.hours?.appointments)business.schedulingResourceId=resource.id;
+  if(d.schedule.hours?.appointments||d.schedule.hours?.startIntervalMinutes!==undefined)business.schedulingResourceId=resource.id;
   if(d.schedule.travelRadius!==undefined){if(services.some(s=>s.serving.includes("TRAVEL")))business.maximumTravelMiles=Number(d.schedule.travelRadius);business.publicGeography={version:2,revision:randomUUID(),zip:projection.zip,label:projection.label,anchor:{...validated.zipPoint},confirmedAt:current.locationConfirmation!.confirmedAt,coverage:Object.fromEntries(Object.entries(projection.coverage).map(([key,r])=>[serviceIds[key]!,r]))};}
   if(d.schedule.storefrontHours)business.storefrontHours=d.schedule.storefrontHours;business.workerOnboardingVersion=2;business.workerName=workerName;
   business.declarations=confirmDeclarations(licensed,insured,now,current.declarationConfirmations??business.declarations);business.addressPublic=false;await tx.put("businesses",business);

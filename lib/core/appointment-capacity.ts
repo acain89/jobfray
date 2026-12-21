@@ -15,3 +15,10 @@ export async function schedulingCapacity(tx:Transaction,b:Pick<Business,"id"|"sc
  const requests=ids.length?await tx.find("requests",{businessId:b.id,mode:"SERVICE"},{oneOf:{field:"id",values:ids}}):[];
  return projectSchedulingCapacity(b,resourceId,allocations,new Set(requests.map(r=>r.id)));
 }
+
+/** One canonical pool for all service offerings, including businesses not yet saved in the new UI. */
+export async function serviceSchedulingResource(tx:Transaction,b:Business){
+ const resource=b.schedulingResourceId?await tx.get("resources",b.schedulingResourceId):(await tx.find("resources",{businessId:b.id},{limit:1}))[0];
+ if(!resource||resource.businessId!==b.id)throw new AppError("Appointment schedule unavailable",409);
+ return {business:{...b,schedulingResourceId:resource.id},resource};
+}

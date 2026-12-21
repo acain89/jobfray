@@ -1,8 +1,10 @@
 import type {Repository,Transaction} from "./repository";
 import {ownerScope,session,verifyPassword,rateLimit,audit} from "./security";
 import {AppError} from "./validation";
-import {paymentProgress} from "./payment-progress";
-import {appointmentRecord} from "./appointments";
+import {releaseAppointmentCapacity} from "./appointment-capacity";
+import {freeQuote} from "../domain/quotes";
+import {markQuoteWorkflow} from "./quote-workflow";
+import {cancelOnAccountClosure} from "./appointments";
 /** Retire access and the unique slug; preserve history, without physical cascade deletion. */
 export async function deleteAccount(repo:Repository,token:string|undefined,businessId:string,password:unknown,confirmation:unknown,now:Date){
  if(confirmation!=="DELETE")throw new AppError("Type DELETE to confirm account deletion.");
@@ -14,11 +16,11 @@ export async function deleteAccount(repo:Repository,token:string|undefined,busin
   if(current.passwordHash!==owner.passwordHash)throw new AppError("Sign in again before deleting your account.",409);
   let afterId:string|undefined;
   do{const rows=await tx.find("requests",{businessId},{limit:100,afterId});for(const r of rows){
-   if(r.status==="PENDING_PAYMENT"||r.payment==="REFUND_REQUIRED")throw new AppError("Resolve pending checkouts or refunds before deleting your account.",409);
-   if(!r.confirmedAt&&r.payment==="CREATED"){const creation=await tx.get("operations","checkout-create:"+r.id);if(r.paymentIntentId&&await paymentProgress(tx,r)!=="UNPAID"||creation&&creation.state!=="DONE")throw new AppError("A previous checkout is still being reconciled. Resolve it before deleting your account.",409);}
-   if(r.confirmedAt&&(r.mode==="SERVICE"?["CONFIRMED","NO_SHOW_REPORTED"].includes((await appointmentRecord(tx,r)).state):r.status==="CONFIRMED"))throw new AppError("Complete or resolve existing appointments before deleting your account.",409);
+   await cancelOnAccountClosure(tx,r,owner.id,now);
+   if(!r.confirmedAt&&r.status==="PENDING_PAYMENT"){await tx.put("requests",{...r,status:"EXPIRED"});await releaseAppointmentCapacity(tx,businessId,r.id);}
   }if(rows.length<100)break;afterId=rows.at(-1)!.id;}while(true);
-  if(await tx.count("refunds",{businessId,state:"REQUIRED"})||await tx.count("refunds",{businessId,state:"PROCESSING"})||await tx.count("refunds",{businessId,state:"FAILED"}))throw new AppError("Resolve outstanding refunds before deleting your account.",409);
+  afterId=undefined;
+  do{const rows:import("./model").Operation[]=await tx.find("operations",{businessId,kind:"FREE_QUOTE"},{limit:100,afterId});for(const row of rows){const q=freeQuote(row.payload);if(["SUBMITTED","RESPONDED"].includes(q.state)){q.state="DECLINED";q.version++;await tx.put("operations",{...row,payload:{...q}});const guard=await tx.get("operations",q.guardId);if(guard?.payload.requestId===q.id)await tx.put("operations",{...guard,availableAt:now.toISOString(),payload:{...guard.payload,quoteState:"DECLINED"}});await markQuoteWorkflow(tx,businessId,q.id,"COMPLETE",owner.id,now);await audit(tx,businessId,"QUOTE_CLOSED_WITH_ACCOUNT",owner.id,now,null,q.id);}}if(rows.length<100)break;afterId=rows.at(-1)!.id;}while(true);
   // Retained business row reserves this slug forever, even if the site was never published.
   await tx.put("businesses",{...business,status:"SUSPENDED",directory:false,pushEnabled:false,suspensionReason:"Account deleted; website address permanently retired.",revision:business.revision+1});
   await tx.put("accounts",{...current,deletedAt:now.toISOString(),passwordHash:"scrypt-v2-32768-8-3:deleted:"+"0".repeat(128)});

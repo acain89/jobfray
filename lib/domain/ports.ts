@@ -29,7 +29,7 @@ export interface AllocationStore {
    * approved scheduling/fulfillment policy and opening windows; lock ALL required resource IDs in
    * stable order; expire holds; read overlaps across all offerings; check capacity; write allocations
    * and request together. Same scoped key + same payload returns original result; different payload
-   * conflicts. Confirmation/cancellation/rescheduling must use the same locking discipline.
+   * conflicts. Confirmation/cancellation must use the same locking discipline.
    */
   hold(scope: TenantScope, input: { readonly requestId: string; readonly offeringId: OfferingId;
     readonly mode: ScheduledMode; readonly resourceIds: readonly ResourceId[];
