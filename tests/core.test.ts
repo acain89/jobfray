@@ -423,8 +423,11 @@ test("capacity reductions preserve existing obligations and selected rental/pers
     const f = await fixture(3);
     const first = await f.service.checkout({ ...input(f, "RENTAL"), quantity: 2 }, f.capability, "quantity-two", now, "synthetic-browser-capability-binding");
     await paid(f, first);
-    await assert.rejects(saveResource(f.repo, f.owner.token, f.business.id, f.resource.id, { name: f.resource.name, capacity: 1, hours: openHours }, now), /existing obligations/);
+    const retained = await f.repo.transaction([], tx=>tx.find("allocations", {}));
+    await saveResource(f.repo, f.owner.token, f.business.id, f.resource.id, { name: f.resource.name, capacity: 1, hours: openHours }, now);
+    assert.deepEqual(await f.repo.transaction([], tx=>tx.find("allocations", {})), retained);
     await assert.rejects(f.service.checkout({ ...input(f, "RESERVATION"), partySize: 2 }, f.capability, "party-two", now, "synthetic-browser-capability-binding"), /capacity/);
+    await saveResource(f.repo, f.owner.token, f.business.id, f.resource.id, { name: f.resource.name, capacity: 3, hours: openHours }, now);
     const final = await f.service.checkout(input(f, "SERVICE"), f.capability, "remaining-one", now, "synthetic-browser-capability-binding");
     await paid(f, final);
     await assert.rejects(f.service.checkout(input(f), f.capability, "exhausted", now, "synthetic-browser-capability-binding"), /capacity/);

@@ -6,3 +6,11 @@ function luminance(hex:string){const values=hex.slice(1).match(/../g)?.map(value
 export function contrastRatio(a:string,b:string){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);}
 export function foreground(background:string){if(contrastRatio(background,"#172331")>=4.5)return "#172331";return contrastRatio(background,"#000000")>=4.5?"#000000":"#FFFFFF";}
 export function headingColor(background:string,accent:string){return contrastRatio(background,accent)>=4.5?accent:foreground(background);}
+
+/** Subtly distinct description surface, with independently readable text on every palette. */
+export function descriptionSurface(background:string){
+ const channels=(value:string)=>value.slice(1).match(/../g)!.map(v=>parseInt(v,16));
+ const base=channels(background),accent=channels(foreground(background));
+ const surface="#"+base.map((v,i)=>Math.round(v*.94+accent[i]!*.06).toString(16).padStart(2,"0")).join("");
+ return {background:surface,ink:foreground(surface)};
+}

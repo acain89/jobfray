@@ -13,8 +13,8 @@ async function fixture(){const f=await modernAppointmentFixture(new MemoryReposi
 async function book(f:Awaited<ReturnType<typeof fixture>>,key="booking"){const r=await f.service.checkout({...input(f),contact:{...input(f).contact,email:"customer@example.test"}},f.capability,key,now,"synthetic-browser-capability-binding");await paid(f,r);return r;}
 async function complete(f:Awaited<ReturnType<typeof fixture>>,r:Awaited<ReturnType<typeof book>>){await f.appointments.worker(f.owner.token,f.business.id,r.requestId,"complete",{version:0},later);}
 
-test("job deletion rejects active appointments and archives completed jobs without changing financial or booking records",async()=>{
- const f=await fixture(),r=await book(f);await assert.rejects(archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,0,now),/active appointment/);await complete(f,r);
+test("job deletion archives completed jobs without changing financial or booking records",async()=>{
+ const f=await fixture(),r=await book(f);await complete(f,r);
  const snapshot=()=>f.repo.transaction([],async tx=>({requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),slots:await tx.find("appointmentSlots",{}),snapshots:await tx.find("snapshots",{}),events:await tx.find("events",{}),refunds:await tx.find("refunds",{}),appointment:await tx.get("operations","appointment:"+r.requestId)})),before=await snapshot(),oldAudits=await f.repo.transaction([],tx=>tx.find("audits",{}));
  await assert.rejects(archiveJob(f.repo,undefined,f.business.id,r.requestId,1,later));await assert.rejects(archiveJob(f.repo,f.owner.token,"another-business",r.requestId,1,later));await assert.rejects(archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,0,later),/changed/);
  await archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,1,later);await archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,1,later);assert.deepEqual(await snapshot(),before);

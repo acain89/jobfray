@@ -16,7 +16,7 @@ const operation=(id:string,businessId:string|null,kind:string,payload:Record<str
 export class AbuseProtection {
  readonly identity:CustomerIdentity;
  constructor(readonly repo:Repository,key:string,private verifier:BotVerifier,readonly policy:AbusePolicy=abusePolicy()){this.identity=new CustomerIdentity(key);}
- quoteGuardId(browser:string,business:string){return "aquote:"+this.identity.digest("quote-outstanding",business+":"+browser);}
+ quoteGuardId(browser:string,business:string,requestId:string){return "aquote:"+this.identity.digest("quote-lifecycle",business+":"+browser+":"+requestId);}
  private blockId(business:string,browserHash:string){return "ablock:"+this.identity.digest("block",business+":"+browserHash);}
  async assertUnblocked(tx:Transaction,business:string,browserHash:string,now:Date){const row=await tx.get("operations",this.blockId(business,browserHash));if(row?.payload.active===true&&Date.parse(row.availableAt)>now.getTime())throw new AppError("This request cannot be completed. Contact JobFray support if you need help.",403);}
  private async limits(values:[string,number][],now:Date,period=900000){const ids=values.map(([v,n])=>[this.identity.digest("rate",v),n] as const);await this.repo.transaction(ids.map(([id])=>"abuse-rate:"+id),async tx=>{for(const [id,n] of ids)await rolling(tx,id,n,now,period);});}
@@ -49,8 +49,8 @@ export class AbuseProtection {
   const fingerprint=this.identity.digest("quote-payload",input.payloadHash);
   const key=this.identity.digest("quote-idempotency",input.browser+":"+b.id+":"+string(input.idempotencyKey,100));
   const replay=await tx.get("operations","aqretry:"+key);if(replay&&Date.parse(replay.availableAt)>now.getTime()){if(replay.payload.requestId!==input.requestId||replay.payload.payloadHash!==fingerprint)throw new AppError("Request already submitted",409);return;}
-  const id="aquote:"+this.identity.digest("quote-outstanding",b.id+":"+input.browser),previous=await tx.get("operations",id);
-  if(previous&&Date.parse(previous.availableAt)>now.getTime()&&["PENDING","RESPONDED"].includes(String(previous.payload.quoteState)))throw new AppError("You already have an outstanding quote request with this business.",409);
+  // Historical guard is lifecycle evidence only; outstanding requests never restrict new quotes.
+  const id=this.quoteGuardId(input.browser,b.id,input.requestId);
   const signals:[[string,number],...[string,number][]]=[["quote-worker:"+b.id+":"+input.browser,this.policy.quoteWorker],["quote-platform:"+input.browser,this.policy.quotePlatform],["quote-ip:"+input.principal,this.policy.quoteIP]];
   // Composite contact signals cannot let an attacker deny another browser by spoofing a phone/email.
   if(input.phone)signals.push(["quote-phone:"+input.browser+":"+phone(input.phone),this.policy.quotePlatform]);
@@ -58,7 +58,7 @@ export class AbuseProtection {
   for(const [v,n] of signals)await rolling(tx,this.identity.digest("rate",v),n,now,86400000);
   const expiry=new Date(now.getTime()+48*3600000).toISOString();await tx.put("operations",operation(id,b.id,"ABUSE_QUOTE",{requestId:input.requestId,quoteState:"PENDING"},expiry));await tx.put("operations",operation("aqretry:"+key,b.id,"ABUSE_RETRY",{requestId:input.requestId,payloadHash:fingerprint},expiry));
  }
- async closeQuote(tx:Transaction,business:string,browser:string,requestId:string,state:"DECLINED"|"COMPLETED"|"EXPIRED"|"CANCELLED",now:Date){if(!["DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(state))throw new AppError("Invalid quote state");const id="aquote:"+this.identity.digest("quote-outstanding",business+":"+browser),row=await tx.get("operations",id);if(row?.payload.requestId!==requestId)throw new AppError("Quote not found",404);row.payload.quoteState=state;row.availableAt=now.toISOString();await tx.put("operations",row);}
+ async closeQuote(tx:Transaction,business:string,browser:string,requestId:string,state:"DECLINED"|"COMPLETED"|"EXPIRED"|"CANCELLED",now:Date){if(!["DECLINED","COMPLETED","EXPIRED","CANCELLED"].includes(state))throw new AppError("Invalid quote state");const id=this.quoteGuardId(browser,business,requestId),row=await tx.get("operations",id);if(row?.payload.requestId!==requestId)throw new AppError("Quote not found",404);row.payload.quoteState=state;row.availableAt=now.toISOString();await tx.put("operations",row);}
  async manage(token:string|undefined,business:string,requestId:string,action:"block"|"unblock"|"report",reason:unknown,now:Date){
   if(!ABUSE_REASONS.includes(reason as AbuseReason))throw new AppError("Choose a reporting reason");
   return this.repo.transaction(["tenant:"+business],async tx=>{const scope=await ownerScope(tx,token,business,now),booking=await tx.get("requests",requestId),quote=booking?null:await tx.get("operations",requestId);const request=booking??(quote?.kind==="FREE_QUOTE"&&quote.businessId===business?{businessId:business,confirmedAt:true,browserHash:String(quote.payload.browserHash)}:null);if(!request||request.businessId!==business||!request.confirmedAt)throw new AppError("Request not found",404);

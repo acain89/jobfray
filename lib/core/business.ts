@@ -5,7 +5,6 @@ import { publicAnchor, geographyProblem } from "./public-geography";
 import { reviewSummaries,publicReviewItems } from "./reviews";
 import { nextAvailability } from "./discovery-availability";
 import { directoryRow,directoryCursor,readDirectoryCursor,validateDirectoryQuery,DIRECTORY_PAGE_SIZE,type DirectoryRow } from "./discovery-contract";
-import { schedulingCapacity } from "./appointment-capacity";
 import { appointmentView } from "./appointments";
 import { safeWebsiteContent, availableSlug, hostSlug, publicText, safePublicText } from "../domain/website";
 import { preparationInput } from "../domain/onboarding";
@@ -89,18 +88,8 @@ export async function saveResource(repo: Repository, token: string | undefined, 
         const scope = await ownerScope(tx, token, businessId, now);
         if (id){const old=await tenantRecord(tx,"resources",id,businessId);if((old.hours.appointments||old.hours.startIntervalMinutes!==undefined)&&!hours(v.hours).appointments&&hours(v.hours).startIntervalMinutes===undefined)throw new AppError("Keep the generated appointment schedule when editing availability.",409);}
         const row: Resource = { id: id ?? randomUUID(), businessId, name: string(v.name, 100), capacity: whole(v.capacity, 1, 10000), hours: hours(v.hours) };
-        // A lower capacity cannot invalidate already promised overlapping obligations.
-        if (id||row.hours.appointments||row.hours.startIntervalMinutes!==undefined) {
-            const b=(await tx.get("businesses",businessId))!;
-            const allocations = await schedulingCapacity(tx, row.hours.appointments||row.hours.startIntervalMinutes!==undefined?{...b,schedulingResourceId:row.id}:b, row.id, { oneOf:{field:"status",values:["HELD","CONFIRMED"]},ranges: [{ field: "end", operator: "gt", value: now.toISOString() }] });
-            const events = allocations.filter(a => a.status === "CONFIRMED" || a.status === "HELD" && Date.parse(a.expiresAt!) > now.getTime()).flatMap(a => [{ at: Date.parse(a.start), delta: a.units }, { at: Date.parse(a.end), delta: -a.units }]).sort((a, b) => a.at - b.at || a.delta - b.delta);
-            let occupied = 0;
-            for (const event of events) {
-                occupied += event.delta;
-                if (occupied > row.capacity)
-                    throw new AppError("Capacity cannot be reduced below existing obligations. Release future capacity first.", 409);
-            }
-        }
+        // Capacity edits are prospective. Existing holds/confirmed obligations retain their units;
+        // new checkout capacity checks reject additional overlapping work until occupancy permits.
         // Existing confirmed/held allocations are never rewritten or removed by calendar/capacity edits.
         if(v.businessHours!==undefined){const business=(await tx.get("businesses",businessId))!,opening=hours(v.businessHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Configure business hours before accepting new appointments.");business.storefrontHours=opening;business.revision++;await tx.put("businesses",business);}
         await tx.put("resources", row);

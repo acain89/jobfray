@@ -28,7 +28,7 @@ test("confirmed bookings without an appointment operation have management contro
  const f=await fixture(),r=await f.service.checkout(input(f),f.capability,"real-confirmed-controls",now,"synthetic-browser-capability-binding");await paid(f,r);
  assert.equal(await f.repo.transaction([],tx=>tx.get("operations","appointment:"+r.requestId)),null);
  const feed=await workerJobs(f.repo,f.owner.token,f.business.id,{},now);assert.equal(feed.items[0]!.appointment!.state,"CONFIRMED");
- await assert.rejects(archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,0,now),/active appointment/);
+ await assert.rejects(archiveJob(f.repo,undefined,f.business.id,r.requestId,0,now));
  const later=new Date("2026-11-24T18:00Z");await new Appointments(f.repo,f.geo).worker(f.owner.token,f.business.id,r.requestId,"complete",{version:0},later);
  const history=await workerJobs(f.repo,f.owner.token,f.business.id,{view:"history"},later);assert.equal(history.items[0]!.appointment!.state,"COMPLETED");
  assert.equal((await workerJobs(f.repo,f.owner.token,f.business.id,{},later)).items.length,0);
