@@ -18,7 +18,7 @@ export async function POST(request: Request) {
             const stamp = request.headers.get("x-jobfray-scheduled-at");
             return response({ ...await financialWorker(app.repo, app.paymentOperations, app.booking, app.notifications, process.env, new Date(), {
                 source: stamp ? "cron" : "authenticated", scheduledAt: stamp && /^\d{13}$/.test(stamp) ? new Date(Number(stamp)).toISOString() : null, commit: process.env.RENDER_GIT_COMMIT ?? null,
-            }), commit: process.env.RENDER_GIT_COMMIT ?? null });
+            },process.env.JOBFRAY_RETENTION_MODE==="execute"?app.storage:undefined), commit: process.env.RENDER_GIT_COMMIT ?? null });
         }
         if (mode === "nonfinancial")
             return response({ ...await nonfinancialWorker(app.repo, app.notifications), commit: process.env.RENDER_GIT_COMMIT ?? null });

@@ -14,7 +14,7 @@ export function GeneratedSchedule({draft,onChange,previewConfigurations,previewB
  const h=draft.schedule.hours!,opening=draft.schedule.storefrontHours??{weekly:{},exceptions:{},blocked:[]};
  const [previewService,setPreviewService]=useState(0);
  const services=[{item:draft.item,serving:draft.serving},...(draft.additionalServices??[])];
- const selectedMinutes=previewConfigurations?.[previewService]?.durationMinutes??Number((services[previewService]??services[0])!.item.duration),durationLabel=selectedMinutes%60===0?`${selectedMinutes/60} ${selectedMinutes===60?"hour":"hours"} (${selectedMinutes} minutes)`:`${selectedMinutes} minutes`;
+ const selectedMinutes=previewConfigurations?.[previewService]?.durationMinutes??["duration","before","after"].reduce((total,key)=>total+Number((services[previewService]??services[0])!.item[key as "duration"]),0),durationLabel=selectedMinutes%60===0?`${selectedMinutes/60} ${selectedMinutes===60?"hour":"hours"} (${selectedMinutes} minutes)`:`${selectedMinutes} minutes`;
  type PreviewDay={date:string;reasons?:string[];slots:{startLocal:string;remaining:number;label:string}[]};
  const previewInput=previewBusinessId&&previewOfferingIds?.[previewService]?JSON.stringify({businessId:previewBusinessId,offeringId:previewOfferingIds[previewService],fulfillment:previewConfigurations?.[previewService]?.fulfillments[0]??"STOREFRONT",hours:h,storefrontHours:opening,capacity:Number(draft.schedule.capacity),serviceRevision:{configuration:previewConfigurations?.[previewService],timeZone:draft.profile.timeZone}}):"";
  const [remote,setRemote]=useState<{key:string;days:PreviewDay[];error:string}>({key:"",days:[],error:""});

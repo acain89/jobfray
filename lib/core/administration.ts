@@ -1,4 +1,4 @@
-import { expireAbuseRecords } from "./abuse";
+import {retentionBatch} from "./retention";
 import { isAdminRefundReason, refundAuthorizationAction } from "./refund-authorization";
 import { randomUUID } from "node:crypto";
 import type { Repository } from "./repository";
@@ -60,36 +60,7 @@ export async function simulateRefund(repo: Repository, token: string | undefined
     });
 }
 /** Retention cleanup is repository-local. Financial snapshots, confirmations and audits are never deleted. */
-export async function cleanup(repo: Repository, now: Date) {
-    await expireAbuseRecords(repo,now);
-    return repo.transaction(["retention"], async (tx) => {
-        let removed = 0;
-        for (const table of ["sessions", "tokens", "rates"] as const)
-            for (const row of await tx.find(table, {}, { limit: 100, ranges: [{ field: "expiresAt", operator: "lte", value: now.toISOString() }] }))
-                if (Date.parse(row.expiresAt) <= now.getTime()) {
-                    await tx.remove(table, row.id);
-                    removed++;
-                }
-        for (const image of await tx.find("media", {}, { limit: 100, ranges: [{ field: "expiresAt", operator: "lte", value: now.toISOString() }] }))
-            if (image.expiresAt && Date.parse(image.expiresAt) <= now.getTime()) {
-                if (image.storage)
-                    await tx.put("operations", { id: "media-delete:" + image.id, businessId: image.businessId, kind: "MEDIA_DELETE", state: "PENDING", availableAt: now.toISOString(), attempts: 0, leaseUntil: null, payload: { asset: image.storage } });
-                await tx.remove("media", image.id);
-                removed++;
-            }
-        const cursor=await tx.get("operations","business-media-retention");
-        const businessImages=await tx.find("media",{kind:"BUSINESS"},{limit:100,...(typeof cursor?.payload.afterId==="string"&&cursor.payload.afterId?{afterId:cursor.payload.afterId}:{})});
-        for(const image of businessImages){
-            if(Date.parse(image.createdAt)>now.getTime()-86400000)continue;
-            const b=await tx.get("businesses",image.businessId);
-            if(b?.draft.logo===image.id||b?.published?.logo===image.id||b?.draft.gallery.includes(image.id)||b?.published?.gallery.includes(image.id)||(await tx.find("offerings",{businessId:image.businessId},{limit:1,containsPhoto:image.id})).length)continue;
-            if(image.storage)await tx.put("operations",{id:"media-delete:"+image.id,businessId:image.businessId,kind:"MEDIA_DELETE",state:"PENDING",availableAt:now.toISOString(),attempts:0,leaseUntil:null,payload:{asset:image.storage}});
-            await tx.remove("media",image.id);removed++;
-        }
-        await tx.put("operations",{id:"business-media-retention",businessId:null,kind:"RETENTION_CURSOR",state:"DONE",availableAt:now.toISOString(),attempts:0,leaseUntil:null,payload:{afterId:businessImages.length===100?businessImages.at(-1)!.id:""}});
-        for (const item of await tx.find("outbox", { state: "SENT" }, { limit: 100, ranges: [{ field: "availableAt", operator: "lt", value: new Date(now.getTime() - 86400000).toISOString() }, { field: "body", operator: "ne", value: "[delivery content redacted]" }] }))
-            if (item.state === "SENT" && Date.parse(item.availableAt) < now.getTime() - 86400000 && item.body !== "[delivery content redacted]")
-                await tx.put("outbox", { ...item, body: "[delivery content redacted]" });
-        return { removed };
-    });
+export async function cleanup(repo:Repository,now:Date){
+ const result=await retentionBatch(repo,now,{execute:true,limit:100});
+ return {...result,removed:result.removed};
 }

@@ -1,4 +1,5 @@
 ﻿"use client";
+import {AccountDeletion} from "./AccountDeletion";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -56,6 +57,7 @@ export function AuthForm({ mode, entryLabel, entry }: { mode: AuthMode; entryLab
       <noscript><p>Enable JavaScript in your browser to use your account securely.</p></noscript>
     </>}
     {connectionFailed && <button type="button" className="text-button" onClick={() => void connect()}>Try connection again</button>}
+    {(mode==="register"||mode==="login")&&<details><summary>Delete an unfinished account</summary><AccountDeletion unverified/></details>}
     <div className="auth-links">{mode !== "login" && <Link href="/login">Sign in</Link>}{mode !== "register" && <Link href="/register">Create an account</Link>}{mode === "login" && <Link href="/recover">Forgot password?</Link>}</div>
   </section>;
 }

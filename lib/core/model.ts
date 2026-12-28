@@ -10,6 +10,7 @@ export interface Account {
     passwordHash: string;
     verifiedAt: string | null;
     createdAt: string;
+    retiredEmail?:string;
 }
 export interface Session {
     id: string;

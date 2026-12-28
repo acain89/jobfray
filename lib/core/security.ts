@@ -81,6 +81,7 @@ export async function register(repo: Repository, input: unknown, now: Date,brows
     return repo.transaction(["account:" + address], async (tx) => {
         const existing = (await tx.find("accounts", { email: address }))[0];
         if (existing) {
+            if(existing.deletedAt)return {message:"If eligible, a verification email has been queued."};
             if (!existing.verifiedAt) {
                 existing.passwordHash = encoded;
                 existing.onboarding = emptyOnboarding(entry);

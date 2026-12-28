@@ -14,7 +14,6 @@ import { websiteUrl } from "@/lib/domain/website";
 import { useEffect, useState,useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { workspace } from "@/lib/core/business";
 import type { Offering, Resource } from "@/lib/core/model";
 import { api, appSession, query, flushDraft } from "./api";
 import { PublicGeography } from "./PublicGeography";
@@ -23,7 +22,10 @@ import { ProfileForm, ResourceForm, OfferingForm } from "./ManagementForms";
 import { PushControls } from "./PushControls";
 import { Onboarding } from "./Onboarding";
 import { Builder } from "./Builder";
-type Workspace = Awaited<ReturnType<typeof workspace>>;
+import {useRecoverableRead} from "./useRecoverableRead";
+import {ReadRecovery} from "./ReadRecovery";
+import {workspaceResponse} from "@/lib/domain/workspace-response";
+import {ApplicationResponseError} from "./api";
 const tabs = ["Upcoming Jobs", "Quote Requests", "Job History", "Edit Website", "Business Settings", "Share Website"];
 const tabIcons:Record<string,WorkspaceIconName>={"Upcoming Jobs":"calendar","Quote Requests":"quote","Job History":"history","Edit Website":"edit","Business Settings":"settings","Share Website":"share"};
 export function Dashboard() {
@@ -33,37 +35,16 @@ export function Dashboard() {
     const change=async(name:string)=>{if(navigationLock.current)return;navigationLock.current=true;setNavigating(true);try{await flushDraft();if(!await load())return;setTab(name);setMessage("");setError("");}catch(e){setError((e as Error).message);}finally{navigationLock.current=false;setNavigating(false);}};
     const [guided,setGuided] = useState<boolean | null>(null);
     const [safetyOpen,setSafetyOpen]=useState(false),[newOfferingVersion,setNewOfferingVersion]=useState(0);
-    const [data, setData] = useState<Workspace | null>(null), [tab, setTab] = useState("Upcoming Jobs"), [error, setError] = useState(""), [message, setMessage] = useState(""), [editing, setEditing] = useState<Offering | null>(null), [pool, setPool] = useState<Resource | null|undefined>(undefined), [sandbox, setSandbox] = useState(false), [origin, setOrigin] = useState("");
-    const load = async () => {
-        try {
-            setData(await query<Workspace>("worker-workspace"));
-            setError("");return true;
-        }
-        catch (e) {
-            setError((e as Error).message);if(/sign in|session.*expired/i.test((e as Error).message))setData(null);return false;
-        }
-    };
-    useEffect(()=>{const expired=()=>{setData(null);setError("Your session expired. Sign in to continue.");};window.addEventListener("jobfray-session-expired",expired);return()=>window.removeEventListener("jobfray-session-expired",expired);},[]);
-    useEffect(() => {
-        let cancelled = false;
-        void appSession().then(async (s) => {
-            if (cancelled)
-                return;
-            setSandbox(s.sandbox);
-            setOrigin(window.location.origin);
-            if (!s.available) {
-                setError(s.sandbox?"Application persistence is not connected. Use the documented local sandbox to review the working application.":"Your workspace is temporarily unavailable. Please try again.");
-                return;
-            }
-            await load();
-        });
-        return () => { cancelled = true; };
-    }, []);
+    const [tab, setTab] = useState("Upcoming Jobs"), [error, setError] = useState(""), [message, setMessage] = useState(""), [editing, setEditing] = useState<Offering | null>(null), [pool, setPool] = useState<Resource | null|undefined>(undefined);
+    const read=useRecoverableRead(async signal=>{const s=await appSession();if(signal.aborted)throw new DOMException("Aborted","AbortError");if(!s.available)throw Error("Workspace unavailable");if(s.signedIn===false)throw new ApplicationResponseError("Sign in",401);return {data:workspaceResponse(await query<unknown>("worker-workspace",{},signal)),sandbox:s.sandbox,origin:window.location.origin};});
+    const data=read.value?.data??null,sandbox=read.value?.sandbox??false,origin=read.value?.origin??"",load=read.reload;
+    const authenticationRequired=read.authenticationRequired;
+    useEffect(()=>{const expired=()=>authenticationRequired();window.addEventListener("jobfray-session-expired",expired);return()=>window.removeEventListener("jobfray-session-expired",expired);},[authenticationRequired]);
     if (!data)
-        return <section className="auth-panel"><h1>Your business workspace</h1>{error ? <p role="alert">{error}</p> : <p>Loading your workspace...</p>}<Link href="/login">Sign in</Link></section>;
-    if (!data.business || guided === true || guided === null && data.account.onboarding?.businessId === data.business.id && !data.account.onboarding.completedAt) return <div className="workspace-ui workspace-onboarding"><Onboarding onExit={() => { setGuided(false); void load(); }}/></div>;
+        return <section className="auth-panel"><h1>Your business workspace</h1><ReadRecovery status={read.status} retry={load}/></section>;
+    if (!data.business || guided === true || guided === null && data.account.onboarding?.businessId === data.business.id && !data.account.onboarding.completedAt) return <div className="workspace-ui workspace-onboarding">{read.status!=="ready"&&<ReadRecovery status={read.status} retry={load}/>}<Onboarding onExit={() => { setGuided(false); void load(); }}/><details className="account-settings"><summary>Account settings</summary><AccountDeletion businessId={data.business?.id}/></details></div>;
     const b = data.business, url = b ? websiteUrl(b.slug,sandbox?origin:undefined) : "";
-    return <div className="dashboard workspace-ui"><div className="dashboard-heading workspace-heading"><div><p className="workspace-eyebrow">Business dashboard</p><h1>{b?.name ?? "Welcome to JobFray"}</h1><p className="workspace-publication"><span className={"workspace-dot dot-"+b.status.toLowerCase()} aria-hidden="true"/>{b.status==="PUBLISHED"?"Website published":b.status==="SUSPENDED"?"Website suspended":"Website unpublished / saved draft"}</p></div><div className="actions"><button type="button" aria-label="Sign out" onClick={async()=>{try{await api("logout");setData(null);router.push("/login");}catch(e){setError((e as Error).message);}}}><WorkspaceIcon name="logout"/><span>Sign out</span></button></div></div>
+    return <div className="dashboard workspace-ui">{read.status!=="ready"&&<ReadRecovery status={read.status} retry={load}/>}<div className="dashboard-heading workspace-heading"><div><p className="workspace-eyebrow">Business dashboard</p><h1>{b?.name ?? "Welcome to JobFray"}</h1><p className="workspace-publication"><span className={"workspace-dot dot-"+b.status.toLowerCase()} aria-hidden="true"/>{b.status==="PUBLISHED"?"Website published":b.status==="SUSPENDED"?"Website suspended":"Website unpublished / saved draft"}</p></div><div className="actions"><button type="button" aria-label="Sign out" onClick={async()=>{try{await api("logout");authenticationRequired();router.push("/login");}catch(e){setError((e as Error).message);}}}><WorkspaceIcon name="logout"/><span>Sign out</span></button></div></div>
     {sandbox && <div className="sandbox-banner">Local sandbox / synthetic data only / payments and delivery are simulated. <Link href="/sandbox/inbox">Local inbox</Link></div>}
     {data.account.onboarding && !data.account.onboarding.completedAt && data.account.onboarding.businessId === b?.id && <aside className="notice"><p>Your website setup is saved and not yet complete.</p><button type="button" onClick={() => setGuided(true)}>Resume website setup</button></aside>}
     {error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status">{message}</p>}

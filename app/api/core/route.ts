@@ -1,4 +1,8 @@
-import {deleteAccount} from "@/lib/core/account-deletion";
+import {readCalendar,limitSlotRead} from "@/lib/core/calendar-reads";
+import {requireAdministrator} from "@/lib/core/operational-admin";
+import {workerHealthSnapshot} from "@/lib/core/worker-health";
+import {workerConfiguration} from "@/lib/core/worker-configuration";
+import {deleteAccount,deleteUnverifiedAccount} from "@/lib/core/account-deletion";
 import {requirePolicyAcceptance} from "@/lib/core/policy-consent";
 import {keys} from "@/lib/domain/validation";
 import {completeEmailVerification} from "@/lib/core/email-verification";
@@ -6,6 +10,7 @@ import {resendVerification} from "@/lib/core/security";
 import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
 import {automaticPublicArea,saveServiceArea} from "@/lib/core/geography-management";
 import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule,saveServiceCategory} from "@/lib/core/business";
+import {bootstrapIdentity} from "@/lib/core/session-bootstrap";
 import {siteCalendar} from "@/lib/core/site-calendar";
 import {validateOnboardingLocation,locationRateOperation} from "@/lib/core/onboarding-location";
 import { customerResult } from "@/lib/core/customer-snapshot";
@@ -45,13 +50,13 @@ export async function GET(request: Request) {
             let signedIn = false;
             const browserCsrf=jar.get(CSRF)?.value;
             let currentCsrf=browserCsrf&&/^[A-Za-z0-9_-]{43}$/.test(browserCsrf)?browserCsrf:undefined;
-            if (token)
-                try {
-                    const current = await app.repo.transaction([], tx => session(tx, token, new Date()));
+            if (token) {
+                    const current = await bootstrapIdentity(app.repo,token,new Date());
+                    if(current){
                     signedIn = true;
                     currentCsrf = current.session.csrf;
-                }
-                catch { }
+                    }
+            }
             const r = csrfResponse({ available: true, signedIn, sandbox: app.sandbox,bot:{required:!app.sandbox,siteKey:process.env.TURNSTILE_SITE_KEY??null} }, currentCsrf);
             if(app.abuse&&(app.sandbox||(request.headers.get("host")??"")==="jobfray.com"||await tenantQuoteOrigin(request,app.repo)!==undefined)){
                 const raw=jar.get(REQUEST_BROWSER)?.value,now=new Date();let valid=false;try{app.abuse.identity.read(raw,now);valid=true;}catch{}
@@ -65,14 +70,17 @@ export async function GET(request: Request) {
             requireSandbox(request);
         if(op==="preview-site")return response(await previewSite(app.repo,token,string(new URL(request.url).searchParams.get("businessId"),80),new Date()));
         if(op==="automatic-public-area"){const id=string(new URL(request.url).searchParams.get("businessId"),80);return response(await automaticPublicArea(app.repo,token,id,new Date()));}
+        const calendarBrowser=(now:Date)=>{try{return app.abuse?.identity.read(jar.get(REQUEST_BROWSER)?.value,now)??"unidentified:"+trustedPrincipal(request);}catch{return "unidentified:"+trustedPrincipal(request);}};
         if(op==="site-calendar"){
             const now=new Date(),p=new URL(request.url).searchParams;
-            if(!app.sandbox)await rateLimit(app.repo,"slots-edge:"+trustedPrincipal(request),120,now,1,14);
-            return response({...await siteCalendar(app.repo,token,string(p.get("businessId"),80),string(p.get("offeringId"),80),string(p.get("fulfillment"),20),p.get("preview")==="1",now),checkout:app.sandbox||checkoutEnabled()});
+            const businessId=string(p.get("businessId"),80),offeringId=string(p.get("offeringId"),80),fulfillment=string(p.get("fulfillment"),20),preview=p.get("preview")==="1";
+            const compute=()=>siteCalendar(app.repo,token,businessId,offeringId,fulfillment,preview,now);
+            const calendar=app.sandbox?await compute():await readCalendar(app.repo,trustedPrincipal(request),calendarBrowser(now),preview?hash(token??""):"public",JSON.stringify([businessId,offeringId,fulfillment,preview,p.get("timeZone"),p.get("revision")]),preview,now,compute,async()=>{await app.repo.transaction([],async tx=>{if(preview)await ownerScope(tx,token,businessId,now);else{const b=await tx.get("businesses",businessId);if(b?.status!=="PUBLISHED"||!b.published)throw new AppError("Service unavailable",404);}});});
+            return response({...calendar,checkout:app.sandbox||checkoutEnabled()});
         }
         if (op === "slots") {
             if (!app.sandbox)
-                await rateLimit(app.repo, "slots-edge:" + trustedPrincipal(request), 120, new Date(), 1);
+                await limitSlotRead(app.repo,trustedPrincipal(request),calendarBrowser(new Date()),new Date());
             const p = new URL(request.url).searchParams;
             return response(await app.booking.slots(string(p.get("businessId"), 80), string(p.get("offeringId"), 80), string(p.get("mode"), 20), string(p.get("fulfillment"), 20), string(p.get("date"), 10), new Date(), p.has("partySize") ? whole(Number(p.get("partySize")), 1, 10000) : undefined));
         }
@@ -88,11 +96,13 @@ export async function GET(request: Request) {
         if(op==="quote"){if(!app.quotes)throw new AppError("Quotes unavailable",503);return response(await app.quotes.view(jar.get(QUOTE_COOKIE)?.value??"",new Date()));}
         if(op==="quote-appointment-context"||op==="quote-calendar"){
             if(!app.quotes)throw new AppError("Quotes unavailable",503);const businessId=string(new URL(request.url).searchParams.get("businessId"),80),now=new Date(),raw=jar.get(QUOTE_COOKIE)?.value??"";
-            if(!app.sandbox)await tenantQuoteOrigin(request,app.repo,businessId);await rateLimit(app.repo,"quote-calendar:"+hash(raw)+":"+(app.sandbox?"local":trustedPrincipal(request)),120,now,1);
-            return response(op==="quote-calendar"?await app.quotes.appointmentCalendar(raw,businessId,now,{id:string(request.headers.get("x-jobfray-quote-id"),100),version:whole(Number(request.headers.get("x-jobfray-quote-version")),1,1000000000)}):{...(await app.quotes.appointment(raw,businessId,now)).context,checkout:app.sandbox||checkoutEnabled()});
+            if(!app.sandbox)await tenantQuoteOrigin(request,app.repo,businessId);
+            if(op==="quote-calendar"){const expected={id:string(request.headers.get("x-jobfray-quote-id"),100),version:whole(Number(request.headers.get("x-jobfray-quote-version")),1,1000000000)},compute=()=>app.quotes!.appointmentCalendar(raw,businessId,now,expected);return response(app.sandbox?await compute():await readCalendar(app.repo,trustedPrincipal(request),calendarBrowser(now),hash(raw),JSON.stringify([businessId,expected]),true,now,compute,async()=>{const {context}=await app.quotes!.appointment(raw,businessId,now);if(context.quoteId!==expected.id||context.version!==expected.version)throw new AppError("Quote access does not match this page",403);}));}
+            await rateLimit(app.repo,"quote-calendar:"+hash(raw)+":"+(app.sandbox?"local":trustedPrincipal(request)),120,now,1);
+            return response({...((await app.quotes.appointment(raw,businessId,now)).context),checkout:app.sandbox||checkoutEnabled()});
         }
         if(op==="quote-selected"){if(!app.quotes)throw new AppError("Quotes unavailable",503);return response(await app.quotes.selectedAppointment(jar.get(QUOTE_COOKIE)?.value??"",jar.get(QUOTE_SELECTION_COOKIE)?.value??"",new Date()));}
-        if(op==="quote-slots"){if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;await rateLimit(app.repo,"quote-slots:"+hash(jar.get(QUOTE_COOKIE)?.value??"")+":"+(app.sandbox?"local":trustedPrincipal(request)),60,new Date(),1);return response(await app.quotes.slots(jar.get(QUOTE_COOKIE)?.value??"",string(p.get("quoteId"),100),string(p.get("date"),10),new Date()));}
+        if(op==="quote-slots"){if(!app.sandbox)await limitSlotRead(app.repo,trustedPrincipal(request),calendarBrowser(new Date()),new Date());if(!app.quotes)throw new AppError("Quotes unavailable",503);const p=new URL(request.url).searchParams;await rateLimit(app.repo,"quote-slots:"+hash(jar.get(QUOTE_COOKIE)?.value??"")+":"+(app.sandbox?"local":trustedPrincipal(request)),60,new Date(),1);return response(await app.quotes.slots(jar.get(QUOTE_COOKIE)?.value??"",string(p.get("quoteId"),100),string(p.get("date"),10),new Date()));}
         if(op==="customer-blocks"){if(!app.abuse)throw new AppError("Customer protection is not configured",503);const p=new URL(request.url).searchParams;return response(await app.abuse.list(token,string(p.get("businessId"),80),new Date(),p.get("after")??undefined));}
         if(op==="abuse-reports")return response(await abuseReports(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined));
         if(op==="worker-jobs"){const p=new URL(request.url).searchParams;return response(await workerJobs(app.repo,token,string(p.get("businessId"),80),{view:p.get("view")==="history"?"history":"upcoming",text:p.get("text")??"",service:p.get("service")??"",status:p.get("status")??"",from:p.get("from")??"",to:p.get("to")??"",...(p.get("after")?{after:p.get("after")!}:{})},new Date()));}
@@ -100,6 +110,7 @@ export async function GET(request: Request) {
         if(op==="worker-reviews"||op==="admin-reviews"){const p=new URL(request.url).searchParams;return response(await new Reviews(app.repo).list(token,op==="worker-reviews"?string(p.get("businessId"),80):undefined,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),p.get("after")??undefined,p.get("reviewId")??undefined,p.get("reportAfter")??undefined));}
         if(op==="admin-financial"){const p=new URL(request.url).searchParams;return response(await financialReport(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),{from:p.get("from")??"",to:p.get("to")??"",...(p.get("after")?{after:p.get("after")!}:{})},new Date()));}
         if(op==="admin-issues")return response(await operationalIssues(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),new Date(),new URL(request.url).searchParams.get("after")??undefined,new URL(request.url).searchParams.get("notificationAfter")??undefined,new URL(request.url).searchParams.get("abuseAfter")??undefined));
+        if(op==="admin-worker-health"){const now=new Date();await app.repo.transaction([],tx=>requireAdministrator(tx,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),now));return response(await workerHealthSnapshot(app.repo,now,workerConfiguration().alertSeconds));}
         if(op==="admin-retention-preview")return response(await retentionPlan(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),Number(new URL(request.url).searchParams.get("days")),new Date()));
         if(op==="worker-workspace")return response(await workspace(app.repo,token,new Date(),undefined,false));
         if (op === "workspace")
@@ -180,7 +191,8 @@ export async function POST(request: Request) {
         if(op==="automatic-public-area"){if(v.confirmed!==true)throw new AppError("Confirm your public area");return response(await automaticPublicArea(app.repo,token,string(v.businessId,80),now,{revision:whole(v.revision,0,2147483647),fingerprint:string(v.fingerprint,64)}));}
         if(op==="adopt-simplified-schedule")return response(await adoptSimplifiedSchedule(app.repo,token,string(v.businessId,80),v.schedule,now));
         if(op==="save-simplified-schedule")return response(await saveSimplifiedSchedule(app.repo,token,string(v.businessId,80),string(v.resourceId,80),v.schedule,now));
-        if(op==="delete-account"){keys(v,["businessId","password","confirmation"]);await deleteAccount(app.repo,token,string(v.businessId,80),v.password,v.confirmation,now);const r=response({deleted:true});r.cookies.set(COOKIE,"",{httpOnly:true,secure:secure(),sameSite:"lax",path:"/",maxAge:0});return r;}
+        if(op==="delete-unverified-account"){keys(v,["email","password","confirmation"]);return response(await deleteUnverifiedAccount(app.repo,v.email,v.password,v.confirmation,now,cookieValue(request,CSRF)));}
+        if(op==="delete-account"){keys(v,["businessId","password","confirmation"]);await deleteAccount(app.repo,token,v.businessId===undefined?undefined:string(v.businessId,80),v.password,v.confirmation,now);const r=response({deleted:true});r.cookies.set(COOKIE,"",{httpOnly:true,secure:secure(),sameSite:"lax",path:"/",maxAge:0});return r;}
         if(op==="business-category"){keys(v,["businessId","category"]);return response(await saveServiceCategory(app.repo,token,string(v.businessId,80),v.category,now));}
         if (op === "save-profile") {
             await app.repo.transaction([], tx => session(tx, token, now));
@@ -224,7 +236,7 @@ export async function POST(request: Request) {
         if(op==="review-submit")return response(await new Reviews(app.repo).submit(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.review,now));
         if(op==="review-report")return response(await new Reviews(app.repo).report(token,string(v.businessId,80),string(v.reviewId,100),string(v.reason,30),now));
         if(op==="review-moderate")return response(await new Reviews(app.repo).moderate(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.reviewId,100),v.moderation,now));
-        if(op==="appointment-customer"){await rateLimit(app.repo,"appointment-customer:"+hash(cookieValue(request,CONFIRMATION)??"")+":"+principal,20,now,1);if(v.action!=="cancel"&&v.action!=="no-show")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).customer(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.action,v.details,now));}
+        if(op==="appointment-customer"){await rateLimit(app.repo,"appointment-customer:"+hash(cookieValue(request,CONFIRMATION)??"")+":"+principal,20,now,1);if(v.action!=="cancel"&&v.action!=="no-show")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder,()=>new Date()).customer(cookieValue(request,CONFIRMATION)??"",string(v.requestId,80),v.action,v.details,now));}
         if(op==="schedule-preview")return response(await siteCalendar(app.repo,token,string(v.businessId,80),string(v.offeringId,80),string(v.fulfillment,20),true,new Date(),{hours:v.hours,storefrontHours:v.storefrontHours,capacity:v.capacity}));
         if(op==="appointment-worker"){if(v.action==="reschedule")throw new AppError("Platform rescheduling is no longer available.",410);if(v.action!=="cancel"&&v.action!=="complete")throw new AppError("Invalid appointment action");return response(await new Appointments(app.repo,app.geocoder).worker(token,string(v.businessId,80),string(v.requestId,80),v.action,v.details,now));}
         if(op==="appointment-review")return response(await new Appointments(app.repo,app.geocoder).review(token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.requestId,80),v.details,now));

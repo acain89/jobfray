@@ -56,7 +56,7 @@ export function failure(error: unknown) {
         const status=error instanceof AppError?error.status:400,code="code" in error&&typeof error.code==="string"&&/^[A-Z0-9_]{1,60}$/.test(error.code)?error.code:undefined;
         const message=code?.startsWith("LOCATION_PROVIDER_")?"Unable to check this address. Please try again.":code==="LOCATION_NOT_FOUND"&&/^Service address/.test(error.message)?"Enter a valid service address.":publicErrorMessage(error.message,status);
         if(status>=500)console.error(JSON.stringify({event:"request_failed",reference:randomUUID(),kind:"handled",status,...(code?{code}:{})}));
-        return response({error:message},status);
+        const result=response({error:message},status);if(status===429&&"retryAfter"in error&&typeof error.retryAfter==="number"&&Number.isInteger(error.retryAfter)&&error.retryAfter>0&&error.retryAfter<=3600)result.headers.set("Retry-After",String(error.retryAfter));return result;
     }
     const reference = randomUUID();
     const kind=error instanceof Error&&/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name)?error.name:"unknown",code=typeof error==="object"&&error&&"code" in error&&typeof error.code==="string"&&/^[A-Z0-9_]{1,60}$/.test(error.code)?error.code:undefined;

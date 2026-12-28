@@ -1,12 +1,15 @@
+import {verifyMigrationBytes} from "./phase6b/migration-integrity.mjs";
 // Owns a fresh loopback-only PostgreSQL cluster. Never accepts production credentials.
 import assert from "node:assert/strict";
-import {randomUUID,randomBytes,createHash} from "node:crypto";
+import {randomUUID,randomBytes} from "node:crypto";
 import {execFileSync,spawnSync} from "node:child_process";
 import {mkdtempSync,writeFileSync,readFileSync,readdirSync,realpathSync,rmSync,existsSync,mkdirSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import net from "node:net";
-const bin="C:/Program Files/PostgreSQL/17/bin",output=resolve("artifacts/db-connections"),nonce=randomUUID();
+const reviewed=JSON.parse(readFileSync("scripts/phase6b/baseline.json","utf8"));for(const m of reviewed.migrations)verifyMigrationBytes(m.name,readFileSync("prisma/migrations/"+m.name+"/migration.sql"),m.checksum);
+const bin="C:/Program Files/PostgreSQL/17/bin",output=resolve(process.env.JF_CONNECTION_OUTPUT??"artifacts/db-connections"),nonce=randomUUID();
+assert.ok(output.startsWith(resolve("artifacts")+"\\")||output.startsWith(resolve("artifacts")+"/"),"Diagnostic output must stay in workspace artifacts");
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>["PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","USERPROFILE","APPDATA","LOCALAPPDATA"].includes(k.toUpperCase())));
 assert.ok(existsSync(join(bin,"initdb.exe")));mkdirSync(output,{recursive:true});
 const root=mkdtempSync(join(tmpdir(),"jf-connections-owned-")),data=join(root,"data"),admin="jf_owner_"+nonce.replaceAll("-","").slice(0,12),app="jf_pool_app",database="jf_pool_disposable",password=randomBytes(30).toString("hex");
@@ -22,10 +25,10 @@ try{
  const baseline=JSON.parse(readFileSync("scripts/phase6b/baseline.json","utf8"));
  const names=readdirSync("prisma/migrations",{withFileTypes:true}).filter(x=>x.isDirectory()).map(x=>x.name).sort();
  assert.equal(names.length,baseline.migrations.length);
- for(const [i,name] of names.entries()){const bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");assert.equal(createHash("sha256").update(bytes).digest("hex"),baseline.migrations[i].checksum);sql(bytes.toString());}
+ for(const [i,name] of names.entries()){const bytes=readFileSync("prisma/migrations/"+name+"/migration.sql");verifyMigrationBytes(name,bytes,baseline.migrations[i].checksum);sql(bytes.toString());}
  sql(`GRANT USAGE ON SCHEMA public TO ${app};GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${app};GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${app};REVOKE UPDATE,DELETE ON "JfCheckoutSnapshot","JfPaymentEvent","JfAudit" FROM ${app};CREATE TABLE fixture_identity(nonce text PRIMARY KEY);INSERT INTO fixture_identity VALUES('${nonce}');GRANT SELECT ON fixture_identity TO ${app};`);
  const identity=sql("SELECT system_identifier FROM pg_control_system();").trim();
- const result=spawnSync(process.execPath,["--import","tsx","scripts/database-connections-acceptance.ts"],{env:{...env,NODE_ENV:"test",JF_POOL_FIXTURE:JSON.stringify({url:`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`,port,admin,app,database,identity,nonce,psql:join(bin,"psql.exe")})},encoding:"utf8",timeout:240000});
+ const result=spawnSync(process.execPath,["--import","tsx","scripts/database-connections-acceptance.ts"],{env:{...env,NODE_ENV:"test",JF_POOL_FIXTURE:JSON.stringify({url:`postgresql://${app}:${password}@127.0.0.1:${port}/${database}`,port,admin,app,database,identity,nonce,output,psql:join(bin,"psql.exe")})},encoding:"utf8",timeout:240000});
  writeFileSync(join(output,"postgres-acceptance.log"),(result.stdout??"")+(result.stderr??""));
  assert.equal(result.status,0,"Connection acceptance failed; inspect the local sanitized log");console.log(result.stdout);
 }finally{

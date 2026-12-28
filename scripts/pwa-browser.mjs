@@ -1,3 +1,5 @@
+import {isolatedLocalServer} from "./isolated-local-server.mjs";
+import {fixtureClock,disposeAcceptanceFixture} from "./acceptance-fixture.mjs";
 // Local PWA verification only. Never navigates to a provider or submits application forms.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -14,7 +16,8 @@ const origin = `http://127.0.0.1:${port}`, clean = Object.fromEntries(Object.ent
 const env = { ...clean, NEXT_TELEMETRY_DISABLED: "1", DATABASE_URL: "postgresql://isolated:isolated@127.0.0.1:9/pwa_isolated", SESSION_SECRET: "synthetic-pwa-session-secret-local-tests-only-123", STRIPE_SECRET_KEY: "sk_test_synthetic_pwa_local_not_a_credential", RESEND_API_KEY: "re_synthetic_pwa_local_not_a_credential", JOBFRAY_PUBLIC_ORIGIN: origin, ...(jf ? { JOBFRAY_SANDBOX: "1", JOBFRAY_LOCAL_TEST: "1" } : {}) };
 const guard = process.env.PWA_NETWORK_GUARD ?? resolve("scripts/verification-network-guard.mjs");
 let logs = "", browser, eligibilityContext;
-const server = spawn(process.execPath, ["--import", pathToFileURL(guard).href, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], { env, stdio: ["ignore", "pipe", "pipe"] });
+const fixtureOutput=resolve(process.env.PWA_ARTIFACT_DIR??"artifacts/assignment6-pwa");await mkdir(fixtureOutput,{recursive:true});const fixture=await isolatedLocalServer(fixtureOutput,"pwa-acceptance");await fixtureClock(fixture.root);
+const server = spawn(process.execPath, ["--import", pathToFileURL(guard).href, "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], { cwd:fixture.root, env, stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", v => { logs += v; }); server.stderr.on("data", v => { logs += v; });
 const results = { platform: name, checks: [], manifestErrors: [], installabilityErrors: [], consoleErrors: [], responsiveIssues: [] };
 try {
@@ -130,4 +133,5 @@ try {
     const artifacts = process.env.PWA_ARTIFACT_DIR ?? "artifacts/pwa";
     await mkdir(artifacts, { recursive: true }); await writeFile(resolve(artifacts, "browser.json"), JSON.stringify(results, null, 2));
     await eligibilityContext?.close(); await browser?.close(); if (server.exitCode === null) { const exited = new Promise(r => server.once("exit", r)); server.kill(); await exited; }
+    await disposeAcceptanceFixture(fixture.root);
 }

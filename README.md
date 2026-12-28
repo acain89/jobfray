@@ -1,12 +1,27 @@
-# JobFray core application
+# JobFray
 
-Node 22, Next.js 16.4.6, React 19, strict TypeScript and Prisma 5.22.
-Phase 3 adds a working local application with provider-independent core services.
-Real financial checkout and production providers remain disabled.
+JobFray is a service-only marketplace and free professional website builder for independent workers and small businesses. Worker accounts, websites, searches, quote requests and quote responses are free. Customers pay a flat **$3 booking fee**; service payments are arranged directly between the parties. There are no subscriptions, commissions, Stripe Connect accounts, required customer accounts, mandatory customer phone verification or in-app rescheduling.
 
-## Review the functional application locally
+Published websites have permanent business subdomains and saved edits update them automatically. Scheduling uses business-wide hours, shared simultaneous appointment capacity, individual total service duration (including preparation and cleanup), configurable start intervals, minimum notice, exceptions and a **14-day service booking window**. Retail, rentals, reservations and employee calendars are outside the current product. Historical models and tests may preserve earlier records.
 
-Use synthetic data only. No existing database or provider credentials are needed.
+## Runtime and installation
+
+Use Node.js **22.x** and npm. The pinned stack is Next.js 16.4.6, React/React DOM 19.2.4, TypeScript 5.9.3 and Prisma/client 5.22.0, with ESLint 9 and the matching Next configuration. The lockfile determines exact transitive versions. Read AGENTS.md and the installed Next documentation before changing code.
+
+PowerShell:
+
+```powershell
+Set-Location C:\jobfray
+node --version
+npm.cmd ci --ignore-scripts
+npm.cmd run db:generate
+```
+
+`ci` installs the reviewed lockfile without updating dependencies. Lifecycle scripts are deliberately disabled. Prisma generation writes generated local code, not database contents; a fresh machine may need compatible engine downloads. Do not substitute `db push`, `migrate reset` or production migration commands for generation. Never copy live credentials into test fixtures.
+
+## Local development
+
+Use synthetic data and process-local settings. No existing environment file needs editing:
 
 ```powershell
 $env:JOBFRAY_SANDBOX='1'
@@ -15,98 +30,77 @@ $env:NEXT_TELEMETRY_DISABLED='1'
 npm.cmd run dev -- --hostname 127.0.0.1 --port 3211
 ```
 
-Open `/register`, create a synthetic business account and use `/sandbox/inbox` for
-mock email verification/recovery and customer phone codes. Sign in at `/login`.
-See [simplified worker onboarding](docs/SIMPLIFIED_WORKER_ONBOARDING.md) for the six-step flow and declaration/privacy contracts.
+Register synthetic workers at `/register`, use `/sandbox/inbox` for mock emails, then sign in and complete onboarding. Sandbox routes are not production features. Never enable sandbox against public origins or an application database. Isolated smoke runners create their own protected local fixture storage.
 
-The dashboard guides business setup, pooled capacity, offerings, website content,
-design preview, publication, QR/sharing and notification preferences.
+## Configuration categories
 
-Mock exact-address fixtures:
+Configuration covers canonical platform origin; signing, rotation and receipt capabilities; database/TLS identity and release acceptance; provider credentials and sandbox/live separation; Stripe webhook verification; Resend; Turnstile; geocoding; Cloudinary; push delivery; administrator allowlisting; authenticated worker invocation; and trusted ingress. Consult `lib/core/configuration.ts`, `lib/integrations/configuration.ts` and the runbooks for exact gates. Secrets belong in managed deployment configuration, never source, documentation or logs.
 
-- `100 Test Lane, Austin, TX 78701` (business location)
-- `200 Customer Lane, Austin, TX 78701` (eligible mobile customer location)
+Database, provider and Checkout release gates are independent. Missing production credentials are not proof of broken functionality. Retention and indexing are independently controlled and remain disabled unless explicitly activated. These instructions do not authorize activation.
 
-ZIP fixtures: 78701, 60601, 10001, 94103. Unsupported addresses fail eligibility
-verification; the mock never pretends to geocode arbitrary addresses.
+## Safe verification
 
-Browse `/find`, open a published website, verify a synthetic customer phone, and
-review a request. The explicit mock-payment button moves no money. Protected
-confirmations reopen through fragment-based capability links in the local inbox.
-
-Sandbox persistence lives only in ignored `artifacts/phase3-runtime/`, with atomic
-file replacement and inter-process locking. It is a local verification adapter,
-not a production database. Keep its signing keys with its state for recovery.
-The sandbox must only be bound to loopback and must never be deployed publicly.
-
-## Business model and policies
-
-Business website creation/operation is free. No subscriptions, commissions,
-Connect, customer accounts, internal messaging, employee assignment management,
-taxes, discounts, extras, deposits or underlying-business payment collection.
-New catalog entries are services with fixed prices, estimated price ranges or
-custom quotes required. Mobile, storefront and combined fulfillment reuse the
-existing scheduling and capacity infrastructure. Legacy modes remain for history.
-See [service catalog contracts and acceptance](docs/SERVICE_CATALOG_SIMPLIFICATION.md);
-[Phase 2 policies](docs/PHASE2_DECISIONS.md) describe the historical multi-mode model.
-
-New appointment bookings use the immutable flat 300-cent policy
-`jobfray-booking-fee-v3-2026-11-27`. Workers collect service payments independently;
-JobFray absorbs processing expenses on its fee. Historical v2 amounts remain
-unchanged. Quotes and quote acceptance are free; new quote Checkout is unavailable
-until the free workflow is implemented. Tax treatment remains unresolved and is a
-release prerequisite. See [versioned fee policy](docs/FLAT_BOOKING_FEE_V3.md).
-
-All scheduled occupancy, buffers and turnaround fit one rolling 30-local-calendar-
-day window including today. Holds last 15 minutes. DST gaps fail closed; repeated
-times require an explicit occurrence. Overnight occupancy checks operating hours
-at pickup/return/arrival endpoints, not continuously throughout an occupied stay.
-
-## Verify
+Inspect unfamiliar scripts before running them. Node tests use fixtures and mocked providers. PostgreSQL acceptance runners create and remove nonce-verified, loopback-only disposable clusters and never accept an existing database URL. Windows runners expect PostgreSQL 17 at `C:\Program Files\PostgreSQL\17\bin`. Native Prisma connections rely on fixture identity, restrictive grants and loopback authentication, rather than JavaScript interception alone.
 
 ```powershell
 npm.cmd test
-npm.cmd run typecheck -- --incremental false
 npm.cmd run lint
-$env:DATABASE_URL='postgresql://unused:unused@127.0.0.1:9/never_connect'
-$env:CHECKPOINT_DISABLE='1'
+# Synthetic placeholder, validation only:
+$env:DATABASE_URL='postgresql://verification:verification@127.0.0.1:9/verification'
 npm.cmd run schema:validate
-npm.cmd run schema:proposal
-npm.cmd run db:generate
-npm.cmd run build
-node scripts/http-smoke.mjs
-node scripts/phase3-smoke.mjs
+node scripts/worker-onboarding-postgres.mjs --historical-ledger
+node scripts/worker-onboarding-postgres.mjs --payments
+node scripts/worker-onboarding-postgres.mjs --retention
+node scripts/worker-onboarding-postgres.mjs --lifecycle
+node scripts/worker-onboarding-postgres.mjs --appointments
+node scripts/database-connections-postgres.mjs
 ```
 
-Use `NODE_OPTIONS=--import=./scripts/verification-network-guard.mjs` to block remote
-and database networking during verification. The HTTP scripts sanitize child-server
-environments. `phase3-smoke.mjs` can also target an already running local sandbox
-via `JOBFRAY_SMOKE_ORIGIN`. It exercises all four real HTTP mock workflows.
+Stop Next test servers before building. Build and TypeScript checking must run sequentially to avoid generated `.next/types` races. Use an isolated verification shell with production gates disabled:
 
-## Production remains gated
+```powershell
+$env:JOBFRAY_SANDBOX='0'
+$env:JOBFRAY_DATABASE_ENABLED='0'
+$env:JOBFRAY_PRODUCTION_PROVIDERS='0'
+$env:JOBFRAY_PROVIDER_OPERATIONS_ENABLED='0'
+$env:JOBFRAY_CHECKOUT_ENABLED='0'
+$env:JOBFRAY_PUBLIC_INDEXING_ENABLED='0'
+$env:JOBFRAY_RETENTION_MODE='disabled'
+$env:NEXT_TELEMETRY_DISABLED='1'
+node --import ./scripts/verification-network-guard.mjs node_modules/next/dist/bin/next build --webpack
+npm.cmd run typecheck
+npm.cmd run test:http
+npm.cmd run test:application
+```
 
-The Prisma repository implements serializable transactions, stable advisory-lock
-ordering, tenant-bound foreign keys and immutable snapshot writes. No database was
-connected. `prisma/review/phase3-additive.sql` and `phase3-constraints.sql` are offline,
-unapplied REVIEW artifacts outside historical migrations. Never apply them to an
-existing database without separately authorized isolated-database verification.
+These are verification settings, not a suggested production environment. `scripts/dependency-install-acceptance.mjs` verifies disposable manifest-only `npm ci --ignore-scripts`, tool startup, dependency tree and cleanup without copying environment files. `scripts/worker-performance.ts` measures synthetic bounded processing; it does not establish production capacity. Browser acceptance limitations remain tracked separately.
 
-`JOBFRAY_DATABASE_ENABLED=1` AND `JOBFRAY_RELEASE_DB_VERIFIED=1` gate production
-repository activation. Do not set those flags for this phase. Production geocoding,
-verification delivery, payments and notifications still fail closed. A real payment
-adapter is not exposed through public HTTP routes. Object storage, notification
-workers, background reconciliation, DNS/certificates and operational/legal/security
-release checks are separate gates. The already installed `sharp` image decoder is
-now a declared direct dependency; no package download was performed.
+## Database and migrations
 
-Read [architecture](docs/ARCHITECTURE.md), [database review](docs/SCHEMA_PROPOSAL.md)
-and [Phase 3 report](docs/PHASE3_REPORT.md) for executed evidence and limitations.
-Prior foundation/Phase 2 reports remain historical evidence of their earlier scope.
+[Migration integrity](docs/MIGRATION_INTEGRITY.md) explains deterministic line endings, narrowly approved historical LF/CRLF identities, all 15 migrations, catalog acceptance and read-only verification of existing ledgers. Never edit applied SQL, replace approved checksums or update `_prisma_migrations` to make verification pass. Disposable acceptance verifies migration ordering, schema constraints and grants.
 
+Runtime caches one Prisma client per web process. Verified configuration enforces **one connection per process**, with the application role limited to **two** for deployment overlap. Scheduler HTTP calls reuse the web process instead of opening another persistent pool. Serializable transactions and ordered transaction advisory locks protect appointment and financial integrity. Bounded transaction admission returns a recoverable 503 under excessive pressure. See [connection architecture](docs/DATABASE_CONNECTION_EXHAUSTION.md) and [infrastructure operations](docs/INFRASTRUCTURE_OPERATIONS.md).
 
-Phase 4 hardening and actual verification: [report](docs/PHASE4_REPORT.md).
-Release configuration, worker authentication, migration safety and recovery:
-[operational runbook](docs/OPERATIONS.md). Production-build local mock checks require
-`JOBFRAY_LOCAL_TEST=1` as well as the sandbox flag, a loopback public origin and an
-explicit `--hostname 127.0.0.1` listener. These are test-only settings, never deployment
-settings. Production readiness remains gated.
+## Payments, workers and retention
+
+The customer booking window remains **15 minutes**. Frozen Checkout parameters, original Stripe idempotency identities, fenced leases and explicit provider-session closure support interrupted recovery. Capacity remains protected while Checkout is payable or payment is uncertain. Confirmation requires authoritative payment and valid capacity. An unsafe successful payment enters durable refund recovery. Late webhook delivery alone does not invalidate a legitimate payment. Refund creation, polling, authorization and escalation preserve history. See [payment recovery](docs/PAYMENT_RECOVERY.md).
+
+The authenticated minute worker prioritizes live Checkout/payment/refund recovery and holds. Notifications have an independent bounded delivery budget; historical financial verification uses a durable cursor and due-job queue. Email and push retain durable outbox, provider idempotency, backoff and failure review. Cached operator health reports bounded backlogs, stale leases, last success and historical progress without customer contact details or provider bodies. [Infrastructure operations](docs/INFRASTRUCTURE_OPERATIONS.md) lists exact limits and incident procedures.
+
+Retention remains optional and disabled by default. [Retention operations](docs/RETENTION_OPERATIONS.md) and the [approval matrix](docs/RETENTION_APPROVAL_MATRIX.md) govern preview, explicit activation, media reference revalidation, provider retries and protected records. Financial evidence, receipt revocations, retired subdomains, active allocations, unresolved payments/refunds and protected attachments are not ordinary cleanup targets. Account deletion revokes access and retires websites while retaining applicable obligations.
+
+## Public websites and indexing
+
+Published sites use permanent managed subdomains. Draft, unpublished, suspended, deleted and retired businesses must not leak through public routes. Environment-aware policy links lead to platform `/terms` and `/terms#privacy`; `/privacy` provides compatibility. Archived policy and recorded consent versions remain intact.
+
+Platform and business-host sitemaps are separate. Private routes, query combinations, tokens, receipts, quotes and payment URLs are excluded. Canonicals, robots and sitemaps preserve the existing indexing switch and publication/privacy rules. Sitemap support does not activate indexing, submit a site or establish ranking. Consult the current public-discovery implementation and Assignment 4 documentation before separately approved activation.
+
+## Production prerequisites
+
+[Render operations](docs/RENDER.md) describes release boundaries. No additional paid service is required by the current local corrections. Independently verify Render service identity and live settings, database role/TLS acceptance, ledger/catalog, backups and restoration, provider test/live identity, webhook delivery, wildcard DNS/TLS, trusted ingress and authenticated minute execution before release. Do not run existing-database migrations as routine README setup.
+
+Backups must cover PostgreSQL and required external media. Record restore ownership and recovery-point/recovery-time objectives; test restoration in isolation. Code rollback does not reverse external payments: preserve operation identities and reconcile provider facts before reopening Checkout after an incident. Local acceptance cannot replace production backup and restore verification.
+
+Phase-numbered documentation and artifacts remain historical evidence. Their older phone-code, rental, reservation, Connect or checkout-review descriptions do not override this service-only application or its current business model.
+
+For the final owner-run release procedure, use the [launch activation checklist](docs/LAUNCH_ACTIVATION_CHECKLIST.md), [cumulative release inventory](docs/RELEASE_FILE_INVENTORY.md), and [remaining certification decisions](docs/FINAL_CERTIFICATION_DECISIONS.md). These documents do not authorize a deployment or production activation.

@@ -1,3 +1,4 @@
+import {SERVICE_BOOKING_DAYS} from "../domain/scheduling-policy";
 import type {Repository} from "./repository";
 import {ownerScope} from "./security";
 import {AppError} from "./validation";
@@ -15,11 +16,11 @@ export async function siteCalendar(repo:Repository,token:string|undefined,busine
   if(fulfillment==="MOBILE"&&geographyProblem(b,[o]))throw new AppError("Public service area needs review",503);
   const shared=await serviceSchedulingResource(tx,b);b=shared.business;let r=shared.resource;
   if(overrides){if(!preview)throw new AppError("Forbidden",403);r={...r,hours:hours(overrides.hours),capacity:whole(overrides.capacity,1,10000)};b={...b,storefrontHours:hours(overrides.storefrontHours)};}
-  const today=localParts(now.getTime(),b.timeZone).date,start=startOfDay(today,b.timeZone),end=startOfDay(addDays(today,14),b.timeZone);
+  const today=localParts(now.getTime(),b.timeZone).date,start=startOfDay(today,b.timeZone),end=startOfDay(addDays(today,SERVICE_BOOKING_DAYS),b.timeZone);
   const allocations=await schedulingCapacity(tx,b,r.id,{oneOf:{field:"status",values:["HELD","CONFIRMED"]},ranges:[{field:"end",operator:"gt",value:new Date(start-86400000).toISOString()},{field:"start",operator:"lt",value:new Date(end+86400000).toISOString()}]});
   return {business:b,offering:o,config:c,resource:r,allocations,today};
  });
  // Availability is a read-only snapshot. Never hold a database transaction during calendar expansion.
  const {business:b,offering:o,config:c,resource:r,allocations,today}=state;
- const budget={remaining:43000};return {timeZone:b.timeZone,asOf:now.toISOString(),days:Array.from({length:14},(_,i)=>{const date=addDays(today,i),reasons=overrides?new Map<string,number>():undefined,slots=eligibleSlots(b,o.id,c,r,fulfillment,date,now,allocations,undefined,false,budget,true,reasons);return {date,...(reasons?{reasons:[...reasons.keys()]}:{}),slots:slots.map(s=>({startLocal:s.startLocal,endLocal:s.endLocal,label:s.label,remaining:s.remaining,capacity:s.capacity,ambiguity:s.ambiguity,endAmbiguity:s.endAmbiguity}))};})};
+ const budget={remaining:43000};return {timeZone:b.timeZone,asOf:now.toISOString(),days:Array.from({length:SERVICE_BOOKING_DAYS},(_,i)=>{const date=addDays(today,i),reasons=overrides?new Map<string,number>():undefined,slots=eligibleSlots(b,o.id,c,r,fulfillment,date,now,allocations,undefined,false,budget,true,reasons);return {date,...(reasons?{reasons:[...reasons.keys()]}:{}),slots:slots.map(s=>({startLocal:s.startLocal,endLocal:s.endLocal,label:s.label,remaining:s.remaining,capacity:s.capacity,ambiguity:s.ambiguity,endAmbiguity:s.endAmbiguity}))};})};
 }

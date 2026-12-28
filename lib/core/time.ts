@@ -1,3 +1,4 @@
+import {SERVICE_BOOKING_DAYS} from "../domain/scheduling-policy";
 import type { Hours, ModeConfig, Selection } from "./model";
 import { AppError } from "./validation";
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -63,9 +64,9 @@ export function assertBusinessHours(start:number,end:number,opening:Hours|undefi
 export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
     mode: "QUOTE";
 }>, hours: Hours, zone: string, now: Date, storefrontHours?:Hours) {
-    const start = localInstant(s.startLocal, zone, s.ambiguity), end = localInstant(s.endLocal, zone, s.endAmbiguity??s.ambiguity), window = rollingWindow(now, zone,config.mode==="SERVICE"?14:30);
+    const start = localInstant(s.startLocal, zone, s.ambiguity), end = localInstant(s.endLocal, zone, s.endAmbiguity??s.ambiguity), window = rollingWindow(now, zone,config.mode==="SERVICE"?SERVICE_BOOKING_DAYS:30);
     if (end <= start || start < window.start || end > window.end || start < now.getTime() + (config.mode==="SERVICE"&&hours.appointments?hours.appointments.noticeMinutes:config.noticeMinutes) * 60000)
-        throw new AppError("Choose an interval within the booking calendar window and minimum booking notice");
+        throw new AppError(`Choose a time within the ${config.mode==="SERVICE"?SERVICE_BOOKING_DAYS:30}-day booking window and minimum booking notice.`);
     let occupiedStart = start, occupiedEnd = end, durationUnits: number | null = null;
     if (config.mode === "SERVICE") {
         assertBusinessHours(start,end,storefrontHours,zone);
@@ -99,7 +100,7 @@ export function checkSchedule(s: Selection, config: Exclude<ModeConfig, {
         }
     }
     if (occupiedStart < window.start || occupiedEnd > window.end)
-        throw new AppError("Buffers and turnaround must fit within the 30-day window");
+        throw new AppError(`Appointment must fit within the ${config.mode==="SERVICE"?SERVICE_BOOKING_DAYS:30}-day booking window`);
     if (hours.blocked.some(b => Date.parse(b.start) < occupiedEnd && Date.parse(b.end) > occupiedStart))
         throw new AppError("This period is blocked");
     const overnight = config.mode === "RENTAL" || config.mode === "RESERVATION" && config.interval === "MULTIDAY";

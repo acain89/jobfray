@@ -54,7 +54,7 @@ export function ProfileForm({ business, onSaved }: {
   </SaveForm>;
 }
 function ServiceFields({ config,business }: { config: ModeConfig | undefined;business:Business }) {
-    const [duration,setDuration]=useState(config?.mode==="SERVICE"?config.durationMinutes:60);
+    const [duration,setDuration]=useState(config?.mode==="SERVICE"?config.durationMinutes+config.bufferBefore+config.bufferAfter:60);
     const [mobile, setMobile] = useState(config?.fulfillments.includes("MOBILE") ?? false);
     const [kind, setKind] = useState(config ? ["FIXED", "ESTIMATED", "QUOTE_REQUIRED"].includes(config.price.kind) ? config.price.kind : "" : "FIXED");
     return <fieldset><legend>Service settings</legend><div className="check-row"><label className="check"><input name="SERVICE-MOBILE" type="checkbox" checked={mobile} onChange={e => setMobile(e.target.checked)}/>I am mobile.</label><label className="check"><input name="SERVICE-STOREFRONT" type="checkbox" defaultChecked={config?.fulfillments.includes("STOREFRONT") ?? true}/>I have a storefront.</label></div>
@@ -62,7 +62,7 @@ function ServiceFields({ config,business }: { config: ModeConfig | undefined;bus
     <label>Pricing<select name="SERVICE-price" required value={kind} onChange={e => setKind(e.target.value)}>{kind === "" && <option value="">Choose a service pricing type</option>}<option value="FIXED">Fixed price</option><option value="ESTIMATED">Estimated price range</option><option value="QUOTE_REQUIRED">Custom quote required</option></select></label>
     {kind === "FIXED" && <label>Fixed service price (USD)<NumericInput name="SERVICE-cents"  min={0} step="0.01" required defaultValue={config && "cents" in config.price ? (config.price.cents / 100).toFixed(2) : "0.00"}/></label>}
     {kind === "ESTIMATED" && <><label>Estimated minimum (USD)<NumericInput name="SERVICE-minimum-price"  min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.minimumCents / 100).toFixed(2) : ""}/></label><label>Estimated maximum (USD)<NumericInput name="SERVICE-maximum-price"  min={0} step="0.01" required defaultValue={config?.price.kind === "ESTIMATED" ? (config.price.maximumCents / 100).toFixed(2) : ""}/></label><p>An estimate is not a guaranteed fixed price. Agree the final service price directly with your customer.</p></>}
-    <DurationInput min={15} label="Estimated service duration" value={duration} onChange={setDuration}/><input type="hidden" name="SERVICE-duration" value={duration}/><input type="hidden" name="SERVICE-before" value={config?.mode==="SERVICE"?config.bufferBefore:0}/><input type="hidden" name="SERVICE-after" value={config?.mode==="SERVICE"?config.bufferAfter:0}/><input type="hidden" name="SERVICE-notice" value={config?.mode==="SERVICE"?config.noticeMinutes:60}/></div>
+    <DurationInput min={15} label="Estimated service duration" value={duration} onChange={setDuration}/><input type="hidden" name="SERVICE-duration" value={duration}/><small>Include preparation and cleanup time.</small><input type="hidden" name="SERVICE-notice" value={config?.mode==="SERVICE"?config.noticeMinutes:60}/></div>
     {kind === "" && <p>Historical pricing is retained until you explicitly choose a service pricing type. No price is converted automatically.</p>}
     {kind === "QUOTE_REQUIRED" && <p>Quote requests are free. Customers request a free structured quote before choosing an appointment. This option never starts a payment.</p>}
     </fieldset>;
@@ -83,7 +83,7 @@ export function OfferingForm({ business, resources, offering, onSaved }: {
             try {
                 const kind = String(f.get("SERVICE-price"));
                 const price = kind === "QUOTE_REQUIRED" ? { kind } : kind === "ESTIMATED" ? { kind, minimumCents: cents(f.get("SERVICE-minimum-price")), maximumCents: cents(f.get("SERVICE-maximum-price")) } : { kind, cents: cents(f.get("SERVICE-cents")) };
-                const configs = retired ? offering!.configurations : [{ mode: "SERVICE", fulfillments: (["MOBILE", "STOREFRONT"] as const).filter(v => f.has("SERVICE-" + v)), radiusMiles: Number(f.get("SERVICE-radius")), price, durationMinutes: Number(f.get("SERVICE-duration")), bufferBefore: Number(f.get("SERVICE-before")), bufferAfter: Number(f.get("SERVICE-after")), noticeMinutes: Number(f.get("SERVICE-notice")) }];
+                const configs = retired ? offering!.configurations : [{ mode: "SERVICE", fulfillments: (["MOBILE", "STOREFRONT"] as const).filter(v => f.has("SERVICE-" + v)), radiusMiles: Number(f.get("SERVICE-radius")), price, durationMinutes: Number(f.get("SERVICE-duration")), bufferBefore: 0, bufferAfter: 0, noticeMinutes: Number(f.get("SERVICE-notice")) }];
                 const saved=await api<Offering>("save-offering", { businessId: business.id, id: savedId, offering: { name: f.get("name"), description:f.get("description"), photos, active: f.has("active"), resourceId: retired ? offering!.resourceId : f.get("resourceId") || null, configurations: configs } });
                 setSavedId(saved.id);onSaved();
             }

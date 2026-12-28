@@ -2,8 +2,8 @@
 export const MARKETPLACE_MESSAGE = "Free for workers. Free to search. Just $3 to book.";
 export const WORKER_COPY = {
   heading: "Your skills. Your business. Your website. Free.",
-  paragraphs: ["You don't need expensive software or a big advertising budget. Create your own professional website in about 15 minutes, and share your link wherever you already advertise."],
-  benefits: ["List your services and prices.", "Set your schedule and availability.", "Show customers where you work.", "Receive free quote requests.", "Accept appointment bookings.", "Keep your personal phone number private.", "Collect payments however you prefer."],
+  paragraphs: ["You don't need expensive software or a big advertising budget. Create your own professional website in minutes, and share your link wherever you already advertise."],
+  benefits: ["List your services and prices.", "Set your schedule and availability.", "Show customers where you work.", "Receive free quote requests.", "Accept appointment bookings.", "Keep your phone number off your public website.", "Collect service payments directly."],
   promise: "No subscriptions. No commissions. No card required.",
   closing: "You do the work. You keep what you earn."
 } as const;

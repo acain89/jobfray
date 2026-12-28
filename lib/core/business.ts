@@ -1,3 +1,4 @@
+import {publishedBusiness} from "./public-site-eligibility";
 import {simplifiedServiceHours} from "./time";
 import {publicCoverageRadius} from "../domain/public-coverage";
 import {isServiceCategory,serviceCategory} from "../domain/service-categories";
@@ -20,6 +21,7 @@ import { record, keys } from "../domain/validation";
 import type { Geocoder, Point } from "./providers";
 import { distanceMiles } from "./providers";
 export async function tenantRecord<K extends "offerings" | "resources" | "requests" | "media">(tx: Transaction, table: K, id: string, businessId: string) {
+    if(table==="media")await (await import("./retention-policy")).assertMediaAttachable(tx,id);
     const row = (await tx.find(table, { id, businessId } as Partial<import("./model").Tables[K]>))[0];
     if (!row || row.businessId !== businessId)
         throw new AppError("Record not found", 404);
@@ -31,8 +33,8 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
         number(discoveryPoint.latitude, -90, 90);
         number(discoveryPoint.longitude, -180, 180);
     }
-    const hint=await ownerBusiness(repo,rawSession,now);
-    return repo.transaction([...(hint?["tenant:"+hint.id]:[]),"business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
+    const hint=await ownerBusiness(repo,rawSession,now),identity=await repo.transaction([],async tx=>(await session(tx,rawSession,now)).account.id);
+    return repo.transaction(["account:"+identity,...(hint?["tenant:"+hint.id]:[]),"business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
         const { account } = await session(tx, rawSession, now), existing = (await tx.find("businesses", { ownerId: account.id }))[0];
         if(existing?.published && existing.slug!==data.slug)throw new AppError("Your published website address cannot be changed",409);
         if(existing?.slug!==data.slug)availableSlug(data.slug);
@@ -258,12 +260,21 @@ export function publicBusiness(b: Business, offerings: Offering[]) {
  const content=safeWebsiteContent(b.published!,b.address);
  return {...(offerings.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))&&b.storefrontHours?{storefrontHours:b.storefrontHours}:{}),serviceAreaZip:b.publicGeography?.zip??"",id:b.id,slug:b.slug,name:safe(b.name,"Local business"),category:safe(b.category,"Local services"),city:safe(b.publicGeography?.label??"Local area","Local area"),timeZone:b.timeZone,address:null,locationLabel:b.publicGeography?safe(b.publicGeography.label,"Local area"):"Public service area awaiting review",selfReported:publicDeclarations(b.declarations),content,offerings:offerings.filter(o=>o.active).map(o=>publicOffering(o,b)).filter(o=>o.configurations.length)};
 }
+/** Public/preview photo IDs are projected only from accepted business-owned image records. */
+async function publicServiceOfferings(tx:Transaction,b:Business,offerings:Offering[]){
+ const images=await tx.find("media",{businessId:b.id,kind:"BUSINESS"},{limit:100});
+ const ids=new Set(offerings.flatMap(o=>o.photos)),candidates=images.filter(m=>ids.has(m.id));
+ const jobs=candidates.length?await tx.find("operations",{businessId:b.id,kind:"MEDIA_DELETE"},{limit:200,oneOf:{field:"id",values:candidates.flatMap(m=>["media-delete:"+m.id,"media-orphan:"+m.id])}}):[];
+ const fenced=new Set(jobs.filter(j=>j.payload.deletionCommitted===true).map(j=>String(j.payload.mediaId??j.id.slice(j.id.indexOf(":")+1))));
+ const allowed=new Set(candidates.filter(m=>m.ownerId===b.ownerId&&m.contentType==="image/webp"&&(!m.expiresAt||Date.parse(m.expiresAt)>Date.now())&&!fenced.has(m.id)&&(Boolean(m.storage)||Boolean(m.bytes))).map(m=>m.id));
+ return offerings.map(o=>({...o,photos:o.photos.filter(id=>allowed.has(id))}));
+}
 export async function publishedSite(repo: Repository, slug: string) {
     const site=await repo.transaction([], async (tx) => {
-        const b = (await tx.find("businesses", { slug, status: "PUBLISHED" }))[0];
+        const b = await publishedBusiness(tx,slug);
         if (!b?.published)
             return null;
-        return {site:publicBusiness(b, await businessOfferings(tx, b.id)),privateAddress:b.address};
+        return {site:publicBusiness(b, await publicServiceOfferings(tx,b,await businessOfferings(tx,b.id))),privateAddress:b.address};
     });
     if(!site)return null;return {...site.site,reviewSummary:(await reviewSummaries(repo,[site.site.id]))[site.site.id]??{count:0,average:null},reviews:await publicReviewItems(repo,site.site.id,site.privateAddress)};
 }
@@ -312,6 +323,6 @@ export async function adoptSimplifiedSchedule(repo:Repository,token:string|undef
 }
 
 export async function previewSite(repo:Repository,token:string|undefined,businessId:string,now:Date){
- const data=await repo.transaction([],async tx=>{await ownerScope(tx,token,businessId,now);const b=(await tx.get("businesses",businessId))!;return {site:publicBusiness({...b,published:b.draft},await businessOfferings(tx,b.id)),privateAddress:b.address};});
+ const data=await repo.transaction([],async tx=>{await ownerScope(tx,token,businessId,now);const b=(await tx.get("businesses",businessId))!;return {site:publicBusiness({...b,published:b.draft},await publicServiceOfferings(tx,b,await businessOfferings(tx,b.id))),privateAddress:b.address};});
  return {...data.site,reviewSummary:(await reviewSummaries(repo,[businessId]))[businessId]??{count:0,average:null},reviews:await publicReviewItems(repo,businessId,data.privateAddress)};
 }

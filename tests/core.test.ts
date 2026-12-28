@@ -164,9 +164,15 @@ test("payment signatures, identity binding, durable replay and interrupted proce
     assert.equal((await f.repo.transaction([], tx => tx.find("outbox", { kind: "CONFIRMED_REQUEST" }))).length, 1);
     assert.equal((await f.repo.transaction([], tx => tx.find("allocations", { requestId: r.requestId }))).length, 1);
 });
-test("expired holds release capacity and delayed successful payments require remediation", async () => {
+test("provider-confirmed unpaid expiry releases capacity and delayed successful payments require remediation", async () => {
     const f = await fixture(1), r = await f.service.checkout(input(f), f.capability, "expiring", now, "synthetic-browser-capability-binding"), intent = await f.service.intent(r.requestId, r.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent), later = new Date(now.getTime() + 16 * 60000);
-    assert.equal(await f.service.reconcile(later), 1);
+    await f.service.recoverCheckouts(new Date(now.getTime()+14*60000));
+    assert.equal(await f.service.reconcile(later), 0);
+    await assert.rejects(f.service.checkout(input(f),f.capability,"before-provider-closure",later,"synthetic-browser-capability-binding"),/capacity/);
+    await f.service.recoverCheckouts(later);
+    assert.equal((await f.payments.status(intent.id)).status,"expired");
+    assert.equal((await f.repo.transaction([],tx=>tx.get("requests",r.requestId)))!.status,"EXPIRED");
+    assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{requestId:r.requestId})))[0]!.status,"RELEASED");
     assert.ok(await f.service.checkout(input(f), f.capability, "replacement", later, "synthetic-browser-capability-binding"));
     assert.equal((await f.service.paymentEvent(event.payload, event.signature, later)).status, "REFUND_REQUIRED");
     const r0 = await f.repo.transaction([], tx => tx.get("requests", r.requestId));

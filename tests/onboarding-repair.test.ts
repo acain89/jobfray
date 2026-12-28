@@ -9,15 +9,15 @@ test("profile error is attributed to step one while partial drafts remain saveab
 test("midnight, noon, end of day, exact legacy precision and multiple intervals survive",()=>{const d=emptyOnboarding().draft;d.schedule.hours={weekly:{"1":[{start:0,end:720},{start:721,end:1440}]},exceptions:{"2026-12-01":[]},blocked:[]};assert.deepEqual(setupHours(onboardingDraft(d)),d.schedule.hours);});
 for(const weekly of [{"1":[{start:NaN,end:100}]},{"1":[{start:0,end:NaN}]},{"1":[{start:720,end:720}]},{"1":[{start:900,end:500}]},{"1":[{start:0,end:721},{start:720,end:900}]}])test("malformed or overlapping windows never persist",()=>assert.throws(()=>hours({weekly,exceptions:{},blocked:[]})));
 test("all fulfillment methods require independently configured business hours",()=>{const d=emptyOnboarding().draft;d.item={...d.item,name:"Test",description:"Service",amount:"10"};d.serving=["TRAVEL"];assert.throws(()=>validateSetupStep(d,4),/business hours/);d.serving=["VISIT"];assert.throws(()=>validateSetupStep(d,4),/business hours/);d.schedule.storefrontHours={weekly:{},exceptions:{},blocked:[]};assert.throws(()=>validateSetupStep(d,4),/business hours/);d.schedule.storefrontHours={weekly:{"1":[{start:480,end:1200}]},exceptions:{},blocked:[]};validateSetupStep(d,4);assert.ok(Object.values(setupHours(d).weekly).some(w=>w.length));});
-test("shared settings require consistent values while individual durations survive",()=>{
+test("shared notice remains consistent while individual legacy duration commitments survive",()=>{
  const d=emptyOnboarding().draft;delete d.schedule.hours;d.schedule.storefrontHours={weekly:{"1":[{start:480,end:1200}]},exceptions:{},blocked:[]};d.serving=["TRAVEL"];d.item={...d.item,name:"First",description:"Service",amount:"10",before:"5"};
  d.additionalServices=[{key:"second",serving:["TRAVEL"],item:{...d.item,duration:"75",before:"10"}}];
- validateSetupStep(d,4);d.schedule.sharedSettings=true;assert.throws(()=>validateSetupStep(d,4),/Shared appointment/);
+ validateSetupStep(d,4);d.schedule.sharedSettings=true;validateSetupStep(d,4);d.additionalServices[0]!.item.notice="30";assert.throws(()=>validateSetupStep(d,4),/Shared appointment/);d.additionalServices[0]!.item.notice=d.item.notice;
  d.additionalServices[0]!.item.before="5";validateSetupStep(d,4);assert.equal(d.item.duration,"60");assert.equal(d.additionalServices[0]!.item.duration,"75");
 });
-test("new services inherit explicit shared buffers without changing individual durations",()=>{
+test("new services inherit shared notice without inheriting obsolete buffers",()=>{
  const d=emptyOnboarding().draft;delete d.schedule.hours;d.schedule.sharedSettings=true;d.item.before="7";d.item.after="11";d.item.notice="37";d.item.duration="90";
- const next=newSetupService(d,"new-service");assert.equal(next.item.before,"7");assert.equal(next.item.after,"11");assert.equal(next.item.notice,"37");assert.equal(next.item.duration,"60");assert.equal(d.item.duration,"90");
+ const next=newSetupService(d,"new-service");assert.equal(next.item.before,"0");assert.equal(next.item.after,"0");assert.equal(d.item.before,"7");assert.equal(d.item.after,"11");assert.equal(next.item.notice,"37");assert.equal(next.item.duration,"60");assert.equal(d.item.duration,"90");
  d.schedule.sharedSettings=false;assert.equal(newSetupService(d,"individual").item.before,"0");
 });
 

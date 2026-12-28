@@ -1,0 +1,5 @@
+# Historical SQL content is unchanged. Pin checkout bytes on Windows and Linux.
+/prisma/migrations/**/migration.sql text eol=lf
+/prisma/schema.prisma text eol=lf
+/scripts/phase6b/baseline.json text eol=lf
+/scripts/phase6b/migration-line-endings.json text eol=lf

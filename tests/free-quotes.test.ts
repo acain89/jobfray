@@ -35,6 +35,20 @@ async function issued(f:Awaited<ReturnType<typeof fixture>>,value=response){cons
 const choice=(quoteId:string)=>({quoteId,startLocal:"2026-11-29T10:00",endLocal:"2026-11-29T11:00",ambiguity:"REJECT",endAmbiguity:"REJECT",idempotencyKey:"appointment-"+randomUUID(),turnstileToken:"local-pass:"+randomUUID()});
 async function pay(f:Awaited<ReturnType<typeof fixture>>,r:Awaited<ReturnType<QuoteService['convert']>>,at=now){const intent=await f.booking.intent(r.requestId,r.confirmationToken,at,bookingAcceptance()),event=f.payments.event(intent);await f.booking.paymentEvent(event.payload,event.signature,at);return event;}
 
+test("quote-to-booking survives a lost provider response and resumes the original quoted appointment",async()=>{
+ const f=await fixture(),q=await issued(f),converted=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now);
+ const create=f.payments.create.bind(f.payments);let lose=true;
+ f.payments.create=async input=>{const session=await create(input);if(lose){lose=false;throw Error("Simulated lost Checkout response");}return session;};
+ await assert.rejects(f.booking.intent(converted.requestId,converted.confirmationToken,now,bookingAcceptance()),/checking/);
+ const later=new Date(now.getTime()+60000);await f.booking.recoverCheckouts(later);
+ const resumed=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),later);assert.equal(resumed.requestId,converted.requestId);
+ const intent=await f.booking.intent(resumed.requestId,resumed.confirmationToken,later);
+ const event=f.payments.event(intent);await f.booking.paymentEvent(event.payload,event.signature,later);
+ assert.equal(f.payments.calls,1);assert.equal((await f.quotes.view(q.capability,later)).state,"CONVERTED");
+ const receipt=await f.booking.confirmation(converted.confirmationToken,later);assert.equal(receipt.paymentResolution,"CONFIRMED");assert.deepEqual(receipt.snapshot.acceptedQuote?.response,converted.snapshot.acceptedQuote?.response);const stored=(await f.repo.transaction([],tx=>tx.find("snapshots",{requestId:converted.requestId})))[0]!;assert.deepEqual(stored.acceptedQuote,converted.snapshot.acceptedQuote);assert.equal("radiusMiles" in receipt.snapshot.acceptedQuote!,false);
+ assert.equal((await f.repo.transaction([],tx=>tx.find("allocations",{status:"CONFIRMED"}))).length,1);
+});
+
 test("all 64 structured price/inclusion/justification combinations are normalized without free text",()=>{let n=0;for(const included of ["LABOR_MATERIALS","LABOR_ONLY"]){assert.deepEqual(quoteResponse({price:{kind:"FIXED",cents:0},included,reasons:[]}).price,{kind:"FIXED",cents:0});n++;for(let mask=1;mask<32;mask++){const reasons=RANGE_REASONS.filter((_,i)=>mask&(1<<i));const value=quoteResponse({price:{kind:"ESTIMATED",minimumCents:100,maximumCents:200},included,reasons});assert.deepEqual(value.reasons,reasons);n++;}}assert.equal(n,64);});
 test("malformed money, custom justifications, attachments and arbitrary contact fields are rejected",()=>{for(const price of [{kind:"FIXED",cents:-1},{kind:"FIXED",cents:1.5},{kind:"FIXED",cents:Number.MAX_SAFE_INTEGER+1},{kind:"ESTIMATED",minimumCents:200,maximumCents:100},{kind:"ESTIMATED",minimumCents:100,maximumCents:100},{kind:"QUOTE_REQUIRED"}])assert.throws(()=>quoteResponse({...response,price}));for(const field of ["text","phone","email","attachments","bookingLink","customJustification"])assert.throws(()=>quoteResponse({...response,[field]:"not allowed"}));assert.throws(()=>quoteResponse({...response,price:{kind:"ESTIMATED",minimumCents:0,maximumCents:100},reasons:[]}));assert.throws(()=>quoteResponse({...response,reasons:["MATERIALS"]}));assert.throws(()=>quoteResponse({...response,price:{kind:"ESTIMATED",minimumCents:0,maximumCents:100},reasons:["CUSTOM"]}));});
 test("free submission and response enqueue durable notifications with no payment/session or snapshot",async()=>{const f=await fixture();await f.repo.transaction([],async tx=>{const b=(await tx.get("businesses",f.b.id))!;b.pushEnabled=true;await tx.put("businesses",b);});const q=await f.quotes.submit(f.browser,"ip",f.input,now);assert.equal(f.payments.calls,0);assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,0);assert.equal((await f.repo.transaction([],tx=>tx.find("snapshots",{}))).length,0);const outbox=await f.repo.transaction([],tx=>tx.find("outbox",{businessId:f.b.id}));assert.ok(outbox.some(r=>r.channel==="EMAIL"));assert.ok(outbox.some(r=>r.channel==="PUSH"));await f.quotes.respond(f.owner.token,f.b.id,q.id,response,now);assert.equal(f.payments.calls,0);const sent=(await f.repo.transaction([],tx=>tx.find("outbox",{kind:"FREE_QUOTE_RESPONSE"})))[0]!;assert.equal(sent.destination,f.input.email);assert.equal(sent.body,q.capability);assert.ok(!sent.body.includes(f.b.phone));});
@@ -131,10 +145,10 @@ test("protected quote access opens an existing pending booking without repeating
  const f=await fixture(),q=await issued(f),result=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now);
  await f.booking.acceptPolicy(result.requestId,result.confirmationToken,bookingAcceptance(),now);
  const before=(await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!;
- for(let n=0;n<3;n++){const access=await f.quotes.receipt(q.capability,q.id,now);assert.equal(access.requestId,result.requestId);assert.equal((await f.booking.confirmation(access.confirmationToken,now)).paymentResolution,"VERIFYING");}
+ for(let n=0;n<3;n++){const access=await f.quotes.receipt(q.capability,q.id,now);assert.equal(access.requestId,result.requestId);assert.equal((await f.booking.confirmation(access.confirmationToken,now)).paymentResolution,"NOT_STARTED");}
  assert.equal(f.payments.calls,0);assert.equal((await f.repo.transaction([],tx=>tx.find("requests",{}))).length,1);assert.equal((await f.repo.transaction([],tx=>tx.find("audits",{requestId:result.requestId,action:"BOOKING_POLICY_ACCEPTED"}))).length,1);
  await assert.rejects(f.quotes.receipt(q.capability,"another-quote",now));await assert.rejects(f.quotes.receipt("invalid",q.id,now));
- const later=new Date(now.getTime()+16*60000);await f.booking.reconcile(later);const view=await f.quotes.view(q.capability,later);assert.ok("pendingBookingResolvedUnpaid" in view);assert.equal(view.pendingBookingResolvedUnpaid,false);
+ const later=new Date(now.getTime()+16*60000);await f.booking.reconcile(later);const view=await f.quotes.view(q.capability,later);assert.ok("pendingBookingResolvedUnpaid" in view);assert.equal(view.pendingBookingResolvedUnpaid,true);
  assert.equal((await f.repo.transaction([],tx=>tx.get("requests",result.requestId)))!.expiresAt,before.expiresAt);
 });
 
@@ -176,7 +190,7 @@ test("quote histories paginate without losing active, expired, or converted life
 test("archiving a quote with an unpaid hold neither releases nor extends the original payment attempt",async()=>{
  const f=await fixture(),q=await issued(f),booking=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),now),snapshot=()=>f.repo.transaction([],async tx=>({quote:await tx.get("operations",q.id),requests:await tx.find("requests",{}),allocations:await tx.find("allocations",{}),snapshots:await tx.find("snapshots",{}),outbox:await tx.find("outbox",{})})),before=await snapshot();
  await f.quotes.organize(f.owner.token,f.b.id,q.id,"ARCHIVE",now);assert.deepEqual(await snapshot(),before);
- const repeated=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),new Date(now.getTime()+60000));assert.equal(repeated.requestId,booking.requestId);assert.equal(f.payments.calls,0);assert.equal((await f.booking.confirmation(booking.confirmationToken,now)).paymentResolution,"VERIFYING");
+ const repeated=await f.quotes.convert(q.capability,f.browser,"ip",choice(q.id),new Date(now.getTime()+60000));assert.equal(repeated.requestId,booking.requestId);assert.equal(f.payments.calls,0);assert.equal((await f.booking.confirmation(booking.confirmationToken,now)).paymentResolution,"NOT_STARTED");
 });
 
 

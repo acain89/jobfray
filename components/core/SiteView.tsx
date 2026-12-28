@@ -1,3 +1,5 @@
+import {policyLinks} from "@/lib/domain/policy-links";
+import {ServicePhotos} from "./ServicePhotos";
 import {servicePrice} from "@/lib/domain/service-catalog";
 import {BusinessMark} from "../BusinessMark";
 import {PAGE_COLORS,COMPONENT_COLORS,TRIM_COLORS,foreground,headingColor,descriptionSurface} from "@/lib/domain/website-colors";
@@ -47,7 +49,7 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
     <header className="business-mast"><div><strong>{site.name}</strong>{site.content.description&&<p>{site.content.description}</p>}{site.serviceAreaZip&&<span className="business-location" aria-label={"Service area ZIP "+site.serviceAreaZip}><ServiceIcon kind="location"/>ZIP {site.serviceAreaZip}</span>}</div><BusinessMark name={site.name} image={site.content.logo?"/media/"+site.content.logo:null} preview={preview}/></header>
     <section id={preview ? undefined : "offerings"} className="business-section"><h2>Services</h2><div className="grid two">
       {site.offerings.map(o => <article className="business-card" key={o.id}>
-        <h3 className="service-name-banner">{o.name}</h3>{o.description&&<p className="service-description">{o.description}</p>}
+        <h3 className="service-name-banner">{o.name}</h3><ServicePhotos photos={o.photos} name={o.name}/>{o.description&&<p className="service-description">{o.description}</p>}
         {o.configurations.map(c => <div key={c.mode} className="offering-action"><span className="service-price"><ServiceIcon kind="price"/>{c.price.kind === "FIXED" || c.price.kind === "ESTIMATED" || c.price.kind === "QUOTE_REQUIRED" ? serviceCardPrice(servicePrice(c.price)) : c.price.kind === "VARIABLE" ? "Price by request" : c.price.kind === "STARTING" ? `Starting at $${(c.price.cents / 100).toFixed(2)}` : `$${(c.price.cents / 100).toFixed(2)}${c.price.kind === "HOURLY" ? " / hour" : c.price.kind === "DAILY" ? " / day" : c.price.kind === "PER_PERSON" ? " / person" : c.price.kind === "PER_NIGHT" ? " / night" : ""}`}</span>
           <p className="fulfillment-indicator"><ServiceIcon kind="fulfillment"/><span className="sr-only">Fulfillment: </span>{fulfillmentLabel(c.fulfillments).replace(/^\u2713\s*/,"")}</p>
           {c.mode==="SERVICE"&&<div className="appointment-duration"><ServiceIcon kind="clock"/><span className="sr-only">Appointment duration: </span><strong>{durationLabel(c.durationMinutes)}</strong></div>}
@@ -56,6 +58,6 @@ export function SiteView({ site, preview = false, platformOrigin = "",availabili
       </article>)}
     </div></section>
     {(site.selfReported?.licensed||site.selfReported?.insured)&&<aside className="notice" aria-label="Self-reported credentials">{site.selfReported.licensed&&<p>{"\u2713"} Licensed</p>}{site.selfReported.insured&&<p>{"\u2713"} Insured</p>}<small>Not verified by JobFray.</small></aside>}
-    <div className="business-section"><p><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p><nav aria-label="Website legal information"><a href={`${platformOrigin}/terms`}>Terms</a>{" · "}<a href={`${platformOrigin}/privacy`}>Privacy</a></nav></div>
+    <div className="business-section"><p><a href={`${platformOrigin}/for-businesses`}>Powered by JobFray — Get your own free business website.</a></p><nav aria-label="Website legal information"><a href={policyLinks(platformOrigin).terms}>Terms</a>{" · "}<a href={policyLinks(platformOrigin).privacy}>Privacy</a></nav></div>
   </article></QuoteAppointmentEntry>;
 }

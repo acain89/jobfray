@@ -9,7 +9,7 @@ import { AppError } from "./validation";
 export interface QueryOptions {
     limit?: number;
     containsPhoto?: string;
-    orderBy?: "createdAt";
+    orderBy?: "createdAt" | "availableAt";
     afterValue?: string;
     oneOf?: {
         field: string;
@@ -29,6 +29,7 @@ export function queryLimit(options?: QueryOptions) {
     return limit;
 }
 export interface Transaction {
+    enqueueHistory?(paymentIds:readonly string[],now:Date):Promise<number>;
     count<K extends Table>(table: K, filter: Partial<Tables[K]>): Promise<number>;
     get<K extends Table>(table: K, id: string): Promise<Tables[K] | null>;
     find<K extends Table>(table: K, filter: Partial<Tables[K]>, options?: QueryOptions): Promise<Tables[K][]>;
@@ -56,7 +57,9 @@ function transactionFor(state: State,onWrite:()=>void=()=>{}): Transaction {
             const limit = queryLimit(options);
             const rows = Object.values(state[table]).filter(row => {
                 const r = row as unknown as Record<string, unknown>;
-                return (!options?.containsPhoto || Array.isArray(r.photos) && r.photos.includes(options.containsPhoto)) && (!options?.oneOf || options.oneOf.values.includes(String(r[options.oneOf.field]))) && (!options?.afterId || (options.orderBy ? String(r.createdAt) < options.afterValue! || String(r.createdAt) === options.afterValue && row.id < options.afterId : row.id > options.afterId)) && Object.entries(filter).every(([k, v]) => r[k] === v)
+                const photos=table==="operations"&&(r.payload&&typeof r.payload==="object")?(r.payload as Record<string,unknown>).photos:r.photos;
+                const after=!options?.afterId||!options.orderBy&&row.id>options.afterId||!!options.orderBy&&(options.orderBy==="availableAt"?(String(r.availableAt)>options.afterValue!||String(r.availableAt)===options.afterValue&&row.id>options.afterId!):(String(r.createdAt)<options.afterValue!||String(r.createdAt)===options.afterValue&&row.id<options.afterId!));
+                return (!options?.containsPhoto || Array.isArray(photos) && photos.includes(options.containsPhoto)) && (!options?.oneOf || options.oneOf.values.includes(String(r[options.oneOf.field]))) && after && Object.entries(filter).every(([k, v]) => r[k] === v)
                     && (options?.ranges ?? []).every(({ field, operator, value }) => {
                         const actual = r[field];
                         if (operator === "notNull")
@@ -67,10 +70,10 @@ function transactionFor(state: State,onWrite:()=>void=()=>{}): Transaction {
                     });
             }).sort((a, b) => {
                 if (options?.orderBy) {
-                    const x = (a as unknown as Record<string, string>).createdAt!, y = (b as unknown as Record<string, string>).createdAt!;
+                    const x = (a as unknown as Record<string, string>)[options.orderBy]!, y = (b as unknown as Record<string, string>)[options.orderBy]!;
                     if (x !== y)
-                        return x > y ? -1 : 1;
-                    return a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
+                        return options.orderBy==="availableAt"?(x<y?-1:1):(x>y?-1:1);
+                    return options.orderBy==="availableAt"?a.id.localeCompare(b.id):a.id > b.id ? -1 : a.id < b.id ? 1 : 0;
                 }
                 return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
             });

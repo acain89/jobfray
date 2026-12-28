@@ -14,6 +14,8 @@ import { POST } from "../app/api/worker/route";
 const { createWorker } = createRequire(import.meta.url)("../workers/jobfray-ingress.mjs");
 const accepted = { JOBFRAY_WORKER_MODE: "financial", JOBFRAY_DATABASE_ENABLED: "1", JOBFRAY_RELEASE_DB_VERIFIED: "1", JOBFRAY_PRODUCTION_PROVIDERS: "1", JOBFRAY_PROVIDER_OPERATIONS_ENABLED: "1", JOBFRAY_RELEASE_PROVIDERS_VERIFIED: "1", JOBFRAY_REFUND_PROCESSING_ENABLED: "1", JOBFRAY_CHECKOUT_ENABLED: "0" };
 const at = new Date(now.getTime() + 960000);
+const idleOperations={reconcileDue:async()=>0,scanHistory:async()=>({scanned:0,queued:0,complete:true}),verifyHistory:async()=>0};
+const idleBooking={recoverCheckouts:async()=>0,reconcile:async()=>0};
 async function refundFixture() {
     const f = await fixture(), checkout = await f.service.checkout(input(f), f.capability, "refund-test", now, "synthetic-browser-capability-binding");
     const intent = await f.service.intent(checkout.requestId, checkout.confirmationToken, now,bookingAcceptance()), event = f.payments.event(intent);
@@ -75,16 +77,16 @@ test("duplicate refund rows cannot issue separate provider refunds for one payme
 test("payment attempts exhausted by interruptions fail closed before another provider call", async () => {
     const repo = new MemoryRepository(); let calls = 0;
     await repo.transaction([], tx => tx.put("operations", { id: "interrupted", businessId: null, kind: "PAYMENT_EVENT", state: "RUNNING", attempts: 20, leaseUntil: now.toISOString(), availableAt: now.toISOString(), payload: { objectId: "cs_owned" } }));
-    await new PaymentOperations(repo, adapter({ status: async () => { calls++; throw Error("forbidden"); } }), {} as BookingService).run(at);
+    await new PaymentOperations(repo, adapter({ status: async () => { calls++; throw Error("forbidden"); } }), {recoverCheckouts:async()=>0} as unknown as BookingService).run(at);
     assert.equal(calls, 0); assert.equal((await repo.transaction([], tx => tx.get("operations", "interrupted")))?.state, "FAILED");
 });
 
 test("financial mode runs with Checkout off, gates refunds independently and excludes retention/media work", async () => {
     const f = await fixture(); const held = await f.service.checkout(input(f), f.capability, "expired-no-payment", now, "synthetic-browser-capability-binding");
     const calls: unknown[] = [];
-    const ops = { run: async (_at: Date, options: unknown) => { calls.push(options); return { operations: 0, refunds: 0 }; } } as PaymentOperations;
+    const ops = { ...idleOperations,run: async (_at: Date, options: unknown) => { calls.push(options); return { operations: 0, refunds: 0 }; } } as unknown as PaymentOperations;
     const result = await financialWorker(f.repo, ops, f.service, { send: async () => {} }, { ...accepted, JOBFRAY_REFUND_PROCESSING_ENABLED: "0" }, at, { source: "cron", scheduledAt: at.toISOString(), commit: "reviewed" });
-    assert.equal(result.mode, "financial"); assert.equal(result.financialOperationsExecuted, true); assert.deepEqual(calls, [{ limit: 5, processRefunds: false }]);
+    assert.equal(result.mode, "financial"); assert.equal(result.financialOperationsExecuted, true); assert.equal(calls.length,1);assert.equal((calls[0] as {processRefunds:boolean}).processRefunds,false);assert.equal((calls[0] as {historyLimit:number}).historyLimit,0);assert.equal((calls[0] as {limit:number}).limit,1);assert.equal((calls[0] as {recoveryLimit:number}).recoveryLimit,0);assert.equal((calls[0] as {reconcileLimit:number}).reconcileLimit,0);assert.ok(Number.isFinite((calls[0] as {deadline:number}).deadline));
     assert.equal((await f.repo.transaction([], tx => tx.get("requests", held.requestId)))?.status, "EXPIRED");
     assert.equal((await f.repo.transaction([], tx => tx.find("allocations", { requestId: held.requestId })))[0]?.status, "RELEASED");
     assert.equal((await f.repo.transaction([], tx => tx.get("operations", FINANCIAL_WORKER_ID)))?.payload.source, "cron");
@@ -109,8 +111,8 @@ test("expired-hold cleanup has a global batch cap and does not double-count a ro
 test("financial mode denies missing release gates, serializes concurrent runs and recovers after a crashed lease", async () => {
     const repo = new MemoryRepository(); let calls = 0, unblock!: () => void, began!: () => void;
     const barrier = new Promise<void>(r => { unblock = r; }), started = new Promise<void>(r => { began = r; });
-    const ops = { run: async () => { calls++; began(); await barrier; return { operations: 0, refunds: 0 }; } } as unknown as PaymentOperations;
-    const booking = { reconcile: async () => 0 } as unknown as BookingService;
+    const ops = { ...idleOperations,run: async (_now:Date,options:{processRefunds:boolean}) => { if(options.processRefunds)return {operations:0,refunds:0,refundRows:0};calls++; began(); await barrier; return { operations: 0, refunds: 0 }; } } as unknown as PaymentOperations;
+    const booking = idleBooking as unknown as BookingService;
     for (const field of ["JOBFRAY_WORKER_MODE", "JOBFRAY_DATABASE_ENABLED", "JOBFRAY_RELEASE_DB_VERIFIED", "JOBFRAY_PRODUCTION_PROVIDERS", "JOBFRAY_PROVIDER_OPERATIONS_ENABLED", "JOBFRAY_RELEASE_PROVIDERS_VERIFIED"]) await assert.rejects(financialWorker(repo, ops, booking, { send: async () => {} }, { ...accepted, [field]: "0" }, now), /not authorized/);
     const first = financialWorker(repo, ops, booking, { send: async () => {} }, accepted, now); await started;
     const concurrent = await financialWorker(repo, ops, booking, { send: async () => {} }, accepted, now); assert.equal(concurrent.skipped, true); assert.equal(calls, 1); unblock(); await first;
@@ -120,8 +122,8 @@ test("financial mode denies missing release gates, serializes concurrent runs an
 
 test("failed financial run records sanitized durable failure and permits a later retry", async () => {
     const repo = new MemoryRepository(); let fail = true;
-    const ops = { run: async () => { if (fail) throw Error("private detail"); return { operations: 0, refunds: 0 }; } } as unknown as PaymentOperations;
-    const booking = { reconcile: async () => 0 } as unknown as BookingService;
+    const ops = { ...idleOperations,run: async () => { if (fail) throw Error("private detail"); return { operations: 0, refunds: 0 }; } } as unknown as PaymentOperations;
+    const booking = idleBooking as unknown as BookingService;
     await assert.rejects(financialWorker(repo, ops, booking, { send: async () => {} }, accepted, now));
     assert.equal((await repo.transaction([], tx => tx.get("operations", FINANCIAL_WORKER_ID)))?.payload.failure, "FINANCIAL_WORKER_FAILED");
     fail = false; await financialWorker(repo, ops, booking, { send: async () => {} }, accepted, at);
@@ -142,8 +144,8 @@ test("authenticated deployed worker route selects financial processing with publ
     let ran = 0;
     Object.assign(process.env, settings);
     Object.defineProperty(globalThis, "jobfrayRuntime", { configurable: true, writable: true, value: Promise.resolve({ repo: new MemoryRepository(), sandbox: false,
-        paymentOperations: { run: async (_now: Date, options: { processRefunds: boolean }) => { ran++; assert.equal(options.processRefunds, true); return { operations: 0, refunds: 0 }; } },
-        booking: { reconcile: async () => 0 }, notifications: { send: async () => {} }, get storage() { throw Error("Media cleanup is forbidden"); },
+        paymentOperations: { ...idleOperations,run: async (_now: Date, options: { processRefunds: boolean }) => { if(options.processRefunds){ran++;return { operations: 0, refunds: 0,refundRows:0 };} return {operations:0,refunds:0}; } },
+        booking: idleBooking, notifications: { send: async () => {} }, get storage() { throw Error("Media cleanup is forbidden"); },
     }) });
     try {
         const headers = { Authorization: "Bearer " + key, "x-jobfray-worker-mode": "financial", "x-jobfray-scheduled-at": String(now.getTime()) };

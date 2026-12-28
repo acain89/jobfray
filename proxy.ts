@@ -18,8 +18,9 @@ export function proxy(request:NextRequest) {
  const redirect=(url:URL)=>{const response=NextResponse.redirect(url,308);response.headers.set("Cache-Control","private, no-store");return response;};
  if(host==="www."+base){platform.pathname=path;platform.search=request.nextUrl.search;return redirect(platform);}
  const slug=hostSlug(host,base);
+ if(path==="/privacy"||path==="/privacy/")return redirect(new URL("/terms#privacy",platform));
  if(slug){
-  if(path==="/")return next(); // Root server route dispatches by validated host, without an internal-origin rewrite.
+  if(path==="/"||path==="/robots.txt"||path==="/sitemap.xml")return next(); // Discovery stays on its owning host.
   if(path.startsWith("/sites/")){if(path!=="/sites/"+slug)return new NextResponse("Not found",{status:404});return redirect(new URL(websiteUrl(slug)));}
   platform.pathname=path;platform.search=request.nextUrl.search;return redirect(platform);
  }

@@ -6,6 +6,11 @@ import {renderToStaticMarkup} from "react-dom/server";
 import {WORKER_COPY,BOOKING_FEE_COPY,MARKETPLACE_MESSAGE} from "../lib/public-copy";
 import {CustomerMarketing,BookingFeeExplanation} from "../components/MarketplaceCopy";
 import {BookingFeeHelp} from "../components/BookingFeeHelp";
+import {PaymentDisclosures} from "../components/PaymentDisclosures";
+import {BookingReview} from "../components/core/BookingReview";
+import {confirmDeclarations,declarations} from "../lib/domain/declarations";
+import {content} from "../lib/core/validation";
+import {EMPTY_CONTENT} from "../lib/core/model";
 import WorkerPage from "../app/for-businesses/page";
 import FeePage from "../app/booking-fee/page";
 import {pageMetadata} from "../lib/site";
@@ -13,10 +18,31 @@ import {isInstallationRoute} from "../lib/pwaVisibility";
 const html=(component:()=>React.ReactNode)=>renderToStaticMarkup(createElement(component));
 test("owner-approved worker copy is concise and free, with one registration action",()=>{
  assert.equal(WORKER_COPY.heading,"Your skills. Your business. Your website. Free.");
- assert.deepEqual(WORKER_COPY.paragraphs,["You don't need expensive software or a big advertising budget. Create your own professional website in about 15 minutes, and share your link wherever you already advertise."]);
- assert.deepEqual(WORKER_COPY.benefits,["List your services and prices.","Set your schedule and availability.","Show customers where you work.","Receive free quote requests.","Accept appointment bookings.","Keep your personal phone number private.","Collect payments however you prefer."]);
- const source=html(WorkerPage);for(const text of ["yourbusiness",".jobfray.com","No registration or renewal fees.","Advertise your link wherever you already advertise.","Get your own personalized web address.","Get Started","No subscriptions.","No commissions.","No card required."])assert.ok(source.includes(text),text);
+ assert.deepEqual(WORKER_COPY.paragraphs,["You don't need expensive software or a big advertising budget. Create your own professional website in minutes, and share your link wherever you already advertise."]);
+ assert.deepEqual(WORKER_COPY.benefits,["List your services and prices.","Set your schedule and availability.","Show customers where you work.","Receive free quote requests.","Accept appointment bookings.","Keep your phone number off your public website.","Collect service payments directly."]);
+ const source=html(WorkerPage);for(const text of ["yourbusiness",".jobfray.com","Create your own professional website in minutes.","Keep your phone number off your public website.","Collect service payments directly.","No registration or renewal fees.","Advertise your link wherever you already advertise.","Get your own personalized web address.","Get Started","No subscriptions.","No commissions.","No card required."])assert.ok(source.includes(text),text);
+ for(const copy of [source,JSON.stringify(WORKER_COPY)])assert.doesNotMatch(copy,/about 15 minutes|Keep your personal phone number private|Collect payments however you prefer/);
  assert.equal((source.match(/href="\/register"/g)??[]).length,1);assert.doesNotMatch(source,/Setup time is an estimate/);
+});
+test("active disclosures and customer review copy describe verified reviews without a testimonial feature",()=>{
+ const fees=html(PaymentDisclosures),review=renderToStaticMarkup(createElement(BookingReview,{requestId:"synthetic-copy-review"}));
+ assert.match(fees,/Licensing and insurance are self-reported, not independently verified/);
+ assert.match(fees,/Verified-booking reviews come from eligible paid, completed appointments/);
+ assert.match(fees,/Customer cancellations are nonrefundable by default/);
+ assert.match(fees,/pending until provider confirmation/);
+ assert.match(review,/Your verified-booking review/);assert.match(review,/For this paid, completed appointment only\. No additional fee\./);
+ for(const copy of [fees,review])assert.doesNotMatch(copy,/testimonial/i);
+ assert.throws(()=>content({...EMPTY_CONTENT,testimonials:[{name:"Historical",text:"Unsupported content",genuine:false}]}),/Unsupported website content/);
+});
+test("Render review template retains build tools in production without provisioning approval",()=>{
+ const source=readFileSync("docs/render.example.yaml","utf8");
+ assert.match(source,/^\s*buildCommand: npm ci --include=dev --ignore-scripts && npm run db:generate && npm run build\s*$/m);
+ for(const safeguard of ["REVIEW TEMPLATE ONLY","Do not provision these","autoDeployTrigger: off","PLACEHOLDER_APPROVED_WEB_PLAN","APPLICATION role only","JOBFRAY_CHECKOUT_ENABLED"])assert.ok(source.includes(safeguard),safeguard);
+});
+test("launch declarations retain licensing and liability insurance without a background-check declaration",()=>{
+ const confirmed=confirmDeclarations("YES","NO",new Date("2026-12-27T12:00:00Z"));assert.deepEqual(Object.keys(declarations(confirmed)).sort(),["insured","licensed"]);
+ assert.throws(()=>declarations({...confirmed,backgroundCheck:{answer:"YES",confirmedAt:"2026-12-27T12:00:00.000Z"}}));
+ for(const file of ["components/core/Onboarding.tsx","components/core/WorkerDetails.tsx"]){const source=readFileSync(file,"utf8");assert.ok(source.includes("Are you licensed to perform your services?"));assert.ok(source.includes("Do you carry business liability insurance?"));assert.doesNotMatch(source,/background.?check/i);}
 });
 test("customer guide is concise, free to browse and quote, and separates the booking fee",()=>{
  const source=html(CustomerMarketing);for(const text of ["Need a job done? Find someone on JobFray.","free to browse.","Compare services and prices.","free to request a quote.","No appointment necessary.","Ready to book?","Just a $3 booking fee.","it."])assert.ok(source.includes(text),text);
@@ -33,7 +59,7 @@ test("worker attribution stays canonical and new public page cannot invite insta
 
 test("public launch disclosures retain privacy, refund and tax safeguards without obsolete preview claims",()=>{
  const terms=readFileSync("app/terms/page.tsx","utf8"),fees=readFileSync("components/PaymentDisclosures.tsx","utf8");
- for(const text of ["self-reported, not independently verified","180 days","not promises of automatic deletion","helpdesk@rentfray.com","does not establish tax exemption","pending until provider confirmation","Effective date: December 21, 2026","Andrew Cain, a sole proprietor in Texas, United States","Cloudflare Turnstile"])assert.ok(terms.includes(text),text);
+ for(const text of ["self-reported, not independently verified","180 days","not promises of automatic deletion","helpdesk@rentfray.com","does not establish tax exemption","pending until provider confirmation","Effective date: December 27, 2026","Andrew Cain, a sole proprietor in Texas, United States","Cloudflare Turnstile"])assert.ok(terms.includes(text),text);
  for(const source of [terms,fees,html(FeePage)])for(const obsolete of ["Private preview","Public Checkout remains disabled","Draft Terms","not legally reviewed"])assert.ok(!source.includes(obsolete),obsolete);
  assert.ok(fees.includes("nonrefundable by default"));assert.ok(fees.includes("recorded booking fee"));assert.ok(terms.includes("Historical transactions retain their recorded amounts"));
 });

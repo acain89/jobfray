@@ -18,9 +18,10 @@ export const FUTURE_SERVE_OPTIONS: readonly {value: FutureServeMethod;label:stri
 export function serveOptions(mode: BusinessMode) { return SERVE_OPTIONS.filter(o => mode === "RENTAL" ? o.value === "DELIVERY" || o.value === "PICKUP" : o.value === "VISIT" || o.value === "TRAVEL"); }
 export const STEPS = ["Business information", "Services", "Service location", "Licensing and insurance", "Availability", "Website preparation"] as const;
 export function setupTimeZoneLabel(zone:string):string {
- try{return new Intl.DateTimeFormat("en-US",{timeZone:zone,timeZoneName:"long"}).formatToParts(new Date()).find(p=>p.type==="timeZoneName")?.value??zone;}
- catch{return "Choose a valid time zone";}
+ const labels:Record<string,string>={"America/New_York":"Eastern Time","America/Chicago":"Central Time","America/Denver":"Mountain Time (daylight saving)","America/Phoenix":"Arizona Time (no daylight saving)","America/Los_Angeles":"Pacific Time","America/Anchorage":"Alaska Time","Pacific/Honolulu":"Hawaii Time","UTC":"Coordinated Universal Time"};
+ try{new Intl.DateTimeFormat("en-US",{timeZone:zone}).format(0);return labels[zone]??zone.replaceAll("_"," ");}catch{return "Choose a valid time zone";}
 }
+
 export interface OnboardingDraft {
  flowVersion?:2; workerName?:string; declarations?:{licensed:DeclarationChoice|null;insured:DeclarationChoice|null}; additionalServices?:SetupService[];
  step: number; entry: BusinessEntryContext | null;
@@ -33,7 +34,7 @@ export interface SetupService {key:string;item:OnboardingDraft["item"];serving:S
 /** A newly added service inherits the worker's explicit shared settings only. */
 export function newSetupService(d:OnboardingDraft,key:string):SetupService {
  const item=emptyOnboarding().draft.item;
- return {key,serving:[],item:d.schedule.hours?.startIntervalMinutes===undefined&&!d.schedule.hours?.appointments&&d.schedule.sharedSettings?{...item,before:d.item.before,after:d.item.after,notice:d.item.notice}:item};
+ return {key,serving:[],item:d.schedule.hours?.startIntervalMinutes===undefined&&!d.schedule.hours?.appointments&&d.schedule.sharedSettings?{...item,notice:d.item.notice}:item};
 }
 export interface OnboardingRecord {locationConfirmation?:{fingerprint:string;confirmedAt:string};locationValidation?:LocationValidation;preparedInputHash?:string;legacyOfferingId?:string;legacyDraft?:OnboardingDraft;declarationConfirmations?:Declarations;serviceIds?:Record<string,string>;version:1;revision:number;draft:OnboardingDraft;businessId:string|null;resourceId:string|null;offeringId:string|null;completedAt:string|null}
 export function legacyEmptyOnboarding(entry: BusinessEntryContext | null = null): OnboardingRecord {
@@ -84,7 +85,7 @@ export function setupConfiguration(d:OnboardingDraft): ModeConfig {
  const money=(value:string)=>{if(!/^\d+(?:\.\d{1,2})?$/.test(value))throw new AppError("Enter a price with up to two decimal places");const[a="0",b=""]=value.split(".");return Number(a)*100+Number(b.padEnd(2,"0"));};
  const price=i.priceKind==="QUOTE_REQUIRED"?{kind:"QUOTE_REQUIRED"}:i.priceKind==="ESTIMATED"?{kind:"ESTIMATED",minimumCents:money(i.amount),maximumCents:money(i.maximumAmount??"")}:i.priceKind==="FIXED"?{kind:"FIXED",cents:money(i.amount)}:null;
  if(!price)throw new AppError("Choose fixed price, estimated price range or custom quote required");
- return configuration({mode:"SERVICE",price,fulfillments,radiusMiles:fulfillments.includes("MOBILE")?Number(d.schedule.travelRadius??i.radius):0,durationMinutes:Number(i.duration),bufferBefore:d.schedule.hours?.startIntervalMinutes!==undefined||d.schedule.hours?.appointments?0:Number(i.before),bufferAfter:d.schedule.hours?.startIntervalMinutes!==undefined||d.schedule.hours?.appointments?0:Number(i.after),noticeMinutes:d.schedule.hours?.appointments?.noticeMinutes??Number(i.notice)});
+ return configuration({mode:"SERVICE",price,fulfillments,radiusMiles:fulfillments.includes("MOBILE")?Number(d.schedule.travelRadius??i.radius):0,durationMinutes:duration+whole(Number(i.before),0,1440)+whole(Number(i.after),0,1440),bufferBefore:0,bufferAfter:0,noticeMinutes:d.schedule.hours?.appointments?.noticeMinutes??Number(i.notice)});
 }
 
 export function setupHours(d:OnboardingDraft):Hours {
@@ -107,7 +108,7 @@ export function validateSetupStep(d:OnboardingDraft,step:number):void {
  if(step===1)for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])]){string(s.item.name,120,true,"a service name");string(s.item.description,2000,false);publicText(s.item.name,d.profile.address);publicText(s.item.description,d.profile.address);setupConfiguration({...d,...s,item:{...s.item,radius:"10",before:"0",after:"0",notice:"60"}});}
  if(step===2){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])if(s.serving.includes("TRAVEL"))number(Number(d.schedule.travelRadius??s.item.radius),0.01,500);publicText(d.profile.city,d.profile.address);string(d.profile.address,250,true,"your operating address");string(d.profile.city,100,true,"your city");if(!/^\d{5}$/.test(d.profile.zip))throw new AppError("Enter a five-digit ZIP code");new Intl.DateTimeFormat("en-US",{timeZone:d.profile.timeZone}).format(0);}
  if(step===3){declarationChoice(d.declarations?.licensed);declarationChoice(d.declarations?.insured);}
- if(step===4){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])setupConfiguration({...d,...s});if(d.schedule.hours?.startIntervalMinutes===undefined&&!d.schedule.hours?.appointments&&d.schedule.sharedSettings&&(d.additionalServices??[]).some(s=>s.item.before!==d.item.before||s.item.after!==d.item.after||s.item.notice!==d.item.notice))throw new AppError("Shared appointment settings must match across services");setupHours(d);whole(Number(d.schedule.capacity),1,10000);{if(!d.schedule.storefrontHours)throw new AppError("Configure business hours before finalizing appointments.");const opening=hours(d.schedule.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");}}
+ if(step===4){for(const s of [{item:d.item,serving:d.serving},...(d.additionalServices??[])])setupConfiguration({...d,...s});if(d.schedule.hours?.startIntervalMinutes===undefined&&!d.schedule.hours?.appointments&&d.schedule.sharedSettings&&(d.additionalServices??[]).some(s=>s.item.notice!==d.item.notice))throw new AppError("Shared appointment settings must match across services");setupHours(d);whole(Number(d.schedule.capacity),1,10000);{if(!d.schedule.storefrontHours)throw new AppError("Configure business hours before finalizing appointments.");const opening=hours(d.schedule.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");}}
 }
 export function setupIssue(d:OnboardingDraft,through=4):{step:number;message:string}|null {
  for(let step=0;step<=through;step++)try{validateSetupStep(d,step);}catch(e){return {step,message:(e as Error).message};}return null;

@@ -14,7 +14,7 @@ import type {PaymentIntent} from "../lib/core/providers";
 import type {RequestRecord} from "../lib/core/model";
 import CurrentTerms from "../app/terms/page";
 import ArchivedTerms from "../app/terms/versions/2026-11-28/page";
-import VersionedTerms from "../app/terms/versions/2026-12-21/page";
+import VersionedTerms from "../app/terms/versions/2026-12-27/page";
 import PreviousTerms from "../app/terms/versions/2026-12-09/page";
 import {phone} from "../lib/core/validation";
 import {PaymentOperations} from "../lib/core/payment-operations";
@@ -45,7 +45,8 @@ test("verified payment just before the 900-second boundary confirms; boundary an
 test("unpaid 900-second holds release capacity and their sessions expire through existing reconciliation",async()=>{
  const f=await fixture(),intent=await f.service.intent(f.booking.requestId,f.booking.confirmationToken,now,bookingAcceptance());let expirations=0;
  const stripe=new StripeAdapter({key:"sk_test_synthetic_hold",account:"acct_synthetichold",live:false,origin:"https://jobfray.example.test",integrationId:"jobfray_holdabcdefgh",webhookSecrets:["whsec_synthetic_hold"]},async()=>{throw Error("Unexpected network call");});
- stripe.status=async id=>f.payments.status(id);stripe.expire=async id=>{expirations++;await f.payments.expire(id);};
+ const expire=f.payments.expire.bind(f.payments);f.payments.expire=async id=>{expirations++;await expire(id);};
+ stripe.status=async id=>f.payments.status(id);stripe.expire=async id=>f.payments.expire(id);
  const operations=new PaymentOperations(f.repo,stripe,f.service),held=(await f.repo.transaction([],tx=>tx.get("requests",f.booking.requestId)))!;
  await operations.track(intent.id,f.business.id,held.expiresAt,now);
  await operations.run(new Date(now.getTime()+899000),{processRefunds:false});assert.equal(expirations,0);
@@ -125,7 +126,7 @@ test("actual booking API rejects absent, false, and stale consent before creatin
 
 test("revised policies match the immutable version, preserve refund rules, and retain the old text",()=>{
  const current=renderToStaticMarkup(createElement(CurrentTerms)),archived=renderToStaticMarkup(createElement(ArchivedTerms)),versioned=renderToStaticMarkup(createElement(VersionedTerms));
- assert.equal(current,versioned);assert.match(current,/Effective date: December 21, 2026/);assert.match(current,/Free quote requests require one to three photos\./);assert.doesNotMatch(current,/worker-provided testimonials|gallery images|optional photos/);
+ assert.equal(current,versioned);assert.match(current,/Effective date: December 27, 2026/);assert.match(current,/Free quote requests require one to three photos\./);assert.doesNotMatch(current,/worker-provided testimonials|gallery images|optional photos/);
  assert.match(archived,/Effective date: November 28, 2026/);assert.match(archived,/Quote requests may include optional photos\./);assert.match(archived,/worker-provided testimonials/);
  for(const text of ["Customer cancellations are nonrefundable by default, subject to applicable law.","Worker cancellations and verified worker no-shows qualify for a booking-fee refund.","No-show claims require administrative verification.","Historical transactions retain their recorded fees and policy."])assert.ok(current.includes(text)&&archived.includes(text),text);
  assert.ok(readFileSync("lib/core/model.ts","utf8").includes('APPOINTMENT_DISCLOSURE_VERSION="jf-appointments-v1-2026-11-28"'));
@@ -135,7 +136,7 @@ test("interrupted Checkout binding retains consent and verified payment recovery
  const f=await fixture(),booking=new BookingService(f.repo,f.geo,f.payments,"synthetic-confirmation-signing-key-123456789","v1",{},true),originalCreate=f.payments.create.bind(f.payments),originalTransaction=f.repo.transaction.bind(f.repo);let created:PaymentIntent|null=null,interrupt=true;
  f.payments.create=async value=>{created=await originalCreate(value);return created;};
  f.repo.transaction=async(locks,fn)=>originalTransaction(locks,async tx=>fn({...tx,put:async(table,row)=>{if(interrupt&&table==="requests"&&(row as RequestRecord).paymentIntentId){interrupt=false;throw new Error("Synthetic interruption after provider creation");}return tx.put(table,row);}}));
- await assert.rejects(booking.intent(f.booking.requestId,f.booking.confirmationToken,now,bookingAcceptance()),/Synthetic interruption/);f.repo.transaction=originalTransaction;
+ await assert.rejects(booking.intent(f.booking.requestId,f.booking.confirmationToken,now,bookingAcceptance()),/checking your payment/);f.repo.transaction=originalTransaction;
  const intent=created as PaymentIntent|null;assert.ok(intent);
  const accepted=(await f.repo.transaction([],tx=>tx.find("audits",{requestId:f.booking.requestId,action:"BOOKING_POLICY_ACCEPTED"})))[0]!;
  assert.equal((await f.repo.transaction([],tx=>tx.get("requests",f.booking.requestId)))!.paymentIntentId,null);

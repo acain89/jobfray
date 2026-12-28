@@ -20,7 +20,7 @@ async function confirm(f:Awaited<ReturnType<typeof fixture>>){const intent=await
 test("pending redirects and repeated receipt reads cannot confirm, charge, allocate twice, or disclose business contacts",async()=>{
  const f=await fixture();let creates=0;const create=f.payments.create.bind(f.payments);f.payments.create=async value=>{creates++;return create(value);};
  const before=await f.repo.transaction([],tx=>tx.find("allocations",{requestId:f.booking.requestId}));
- for(let n=0;n<5;n++){const receipt=await f.service.confirmation(f.booking.confirmationToken,now);assert.equal(receipt.paymentResolution,"VERIFYING");assert.equal("request" in receipt,false);assert.doesNotMatch(JSON.stringify(receipt),/business@example.test|19365550123/);}
+ for(let n=0;n<5;n++){const receipt=await f.service.confirmation(f.booking.confirmationToken,now);assert.equal(receipt.paymentResolution,"NOT_STARTED");assert.equal("request" in receipt,false);assert.doesNotMatch(JSON.stringify(receipt),/business@example.test|19365550123/);}
  assert.equal(creates,0);assert.deepEqual(await f.repo.transaction([],tx=>tx.find("allocations",{requestId:f.booking.requestId})),before);
  assert.equal((await f.repo.transaction([],tx=>tx.find("outbox",{kind:"QUOTE_BOOKING_CONFIRMED"}))).length,0);
 });

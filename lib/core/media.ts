@@ -1,5 +1,6 @@
 import {screenLogo} from "./logo-screening";
-import { receiptAccess } from "./receipt-capability";
+import {assertMediaAttachable} from "./retention-policy";
+import { receiptAccess,legacyReceiptExpiry } from "./receipt-capability";
 import { quoteCapability,getFreeQuote } from "./quotes";
 import { requestCapability } from "./request-capability";
 import type { MediaStorage } from "../integrations/cloudinary";
@@ -75,25 +76,34 @@ export async function uploadImage(repo: Repository, input: {
     });
     if (storage) {
         const asset = await storage.put(input.businessId, result.id, bytes);
-        await repo.transaction(["tenant:" + input.businessId], async (tx) => {
+        try{await repo.transaction(["tenant:" + input.businessId], async (tx) => {
             const image = await tx.get("media", result.id);
             if (!image)
                 throw new AppError("Upload reservation expired", 409);
+            await assertMediaAttachable(tx,result.id);
             await tx.put("media", { ...image, storage: asset, bytes: "" });
             const job = (await tx.get("operations", "media-orphan:" + result.id))!;
             await tx.put("operations", { ...job, state: "DONE" });
-        });
+        });}catch(error){await repo.transaction(["tenant:"+input.businessId],async tx=>{const job=await tx.get("operations","media-orphan:"+result.id);if(job)await tx.put("operations",{...job,state:"PENDING",leaseUntil:null,availableAt:now.toISOString(),payload:{...job.payload,asset,deletionCommitted:true}});});throw error;}
     }
     return result;
 }
 export async function readImage(repo: Repository, id: string, sessionToken: string | undefined, confirmationToken: string | undefined, now: Date,quoteToken?:string) {
     return repo.transaction([], async (tx) => {
         const image = await tx.get("media", id);
-        if (!image || image.expiresAt && Date.parse(image.expiresAt) <= now.getTime())
+        await assertMediaAttachable(tx,id);
+        if (!image)
             throw new AppError("Image not found", 404);
         const business = await tx.get("businesses", image.businessId);
         if (!business)
             throw new AppError("Image not found", 404);
+        if(image.expiresAt&&Date.parse(image.expiresAt)<=now.getTime()){
+            // Expiration of temporary upload metadata does not revoke a longer,
+            // independently authorized confirmed-receipt window. Never makes media public.
+            if(image.kind==="QUOTE"&&confirmationToken){const r=await receiptAccess(tx,confirmationToken,now).catch(()=>null);if(r?.confirmedAt&&r.businessId===image.businessId&&r.photos.includes(id))return image;}
+            if(image.kind==="QUOTE"&&sessionToken){try{await ownerScope(tx,sessionToken,image.businessId,now);const rows=await tx.find("requests",{businessId:image.businessId},{limit:10,containsPhoto:id,ranges:[{field:"confirmedAt",operator:"notNull"}]});for(const r of rows){if(Date.parse(legacyReceiptExpiry(r))>now.getTime())return image;const state=await tx.get("operations","receipt-state:"+r.id);if(state?.payload.revoked!==true&&(await tx.find("tokens",{purpose:"REQUEST_CAPABILITY",subject:r.id,context:"receipt:"+r.id,usedAt:null},{limit:1,ranges:[{field:"expiresAt",operator:"gt",value:now.toISOString()}]})).length)return image;}}catch{/* no existence disclosure */}}
+            throw new AppError("Image not found",404);
+        }
         if (image.kind === "BUSINESS" && business.status === "PUBLISHED" && business.published) {
             const offerings = await tx.find("offerings", { businessId: business.id });
             if (business.published.logo === id && business.published.logoScreening===1 && image.logoScreening?.version===1 || offerings.some(o => o.active && o.configurations.some(c => business.modes.includes(c.mode)) && o.photos.includes(id)))

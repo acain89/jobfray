@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { StripeAdapter, STRIPE_API_VERSION } from "../lib/integrations/stripe";
 import { fixture, input, now } from "./provider-fixtures";
 import { BookingService } from "../lib/core/booking";
-import type { PaymentIntent } from "../lib/core/providers";
+import {MockPaymentAdapter,type PaymentIntent} from "../lib/core/providers";
 const config = { key: "sk_test_synthetic", account: "acct_synthetic", live: false, webhookSecrets: ["whsec_synthetic"], origin: "https://jobfray.example.test", integrationId: "jobfray_checkout_abcdefgh" };
 const json = (v: unknown) => new Response(JSON.stringify(v));
 const paidSession = () => ({ id: "cs_test_synthetic", livemode: false, mode: "payment", currency: "usd", client_reference_id: "request", metadata: { jobfray_request_id: "request" }, subscription: null, payment_method_types: ["card"], amount_total: 300, payment_status: "paid", payment_intent: { id: "pi_synthetic", amount: 300, amount_received: 300, status: "succeeded", currency: "usd", livemode: false, metadata: { jobfray_request_id: "request" }, latest_charge: { id: "ch_synthetic", payment_intent: "pi_synthetic", livemode: false, paid: true, currency: "usd", amount: 300, payment_method_details: { type: "card", card: { brand: "visa" } } } } });
@@ -49,11 +49,13 @@ test("explicit provider expiry keeps idempotent creation parameters stable as th
 });
 test("BookingService supplies the same request-bound provider deadline on intent retries", async () => {
     const f = await fixture(); const captured: Omit<PaymentIntent, "id">[] = [];
-    const service = new BookingService(f.repo, f.geo, { create: async value => { captured.push(value); return { ...value, id: "test-intent" }; }, verify: () => { throw new Error("unused"); } }, "synthetic-confirmation-signing-key-123456789", "v1", {}, true);
+    const provider=new MockPaymentAdapter("synthetic-checkout-provider-key-123456789"),create=provider.create.bind(provider);provider.create=async value=>{captured.push(value);return create(value);};
+    const service = new BookingService(f.repo, f.geo, provider, "synthetic-confirmation-signing-key-123456789", "v1", {}, true);
     const c = await service.checkout(input(f), f.capability, "expiry", now, "synthetic-browser-capability-binding");
-    await service.intent(c.requestId, c.confirmationToken, now,bookingAcceptance());
-    await service.intent(c.requestId, c.confirmationToken, new Date(now.getTime() + 30000),bookingAcceptance());
-    assert.equal(captured.length, 2);
-    assert.equal(captured[0]!.providerExpiresAt, captured[1]!.providerExpiresAt);
-    assert.equal(captured[0]!.providerExpiresAt, Math.floor(now.getTime() / 1000) + 3600);
+    const first=await service.intent(c.requestId, c.confirmationToken, now,bookingAcceptance());
+    const resumed=await service.intent(c.requestId, c.confirmationToken, new Date(now.getTime() + 30000),bookingAcceptance());
+    assert.equal(captured.length, 1);
+    assert.equal(first.id,resumed.id);
+    assert.equal(first.providerExpiresAt,resumed.providerExpiresAt);
+    assert.equal(captured[0]!.providerExpiresAt, Math.floor(now.getTime() / 1000) + 2760);
 });

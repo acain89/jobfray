@@ -53,7 +53,7 @@ test("account closure closes submitted and responded quotes while preserving res
 });
 
 test("obsolete rescheduling rejects at service boundary without changing financial or scheduling history",async()=>{
- const f=await fixture(),r=await confirmed(f),before=await f.service.confirmation(r.confirmationToken);await assert.rejects(new Appointments(f.repo,f.geo).worker(f.owner.token,f.business.id,r.requestId,"reschedule",{version:0},now),/no longer/);assert.deepEqual(await f.service.confirmation(r.confirmationToken),before);
+ const f=await fixture(),r=await confirmed(f),before=await f.service.confirmation(r.confirmationToken,now);await assert.rejects(new Appointments(f.repo,f.geo).worker(f.owner.token,f.business.id,r.requestId,"reschedule",{version:0},now),/no longer/);assert.deepEqual(await f.service.confirmation(r.confirmationToken,now),before);
 });
 
 test("saved published content, themes and profile wording become live atomically without republishing",async()=>{
@@ -171,7 +171,7 @@ test("shared intervals validate integer minutes and opening windows never bridge
 
 
 test("simplified onboarding ignores stale available days and keeps independent service durations",async()=>{
- const {validateSetupStep,setupHours,setupConfiguration}=await import("../lib/domain/onboarding"),d=emptyOnboarding().draft;d.item.amount="10.00";d.serving=["VISIT"];d.schedule.days=[];d.schedule.sharedSettings=true;d.schedule.hours={weekly:{},exceptions:{},blocked:[],startIntervalMinutes:60};d.schedule.storefrontHours={weekly:{2:[{start:540,end:1080}]},exceptions:{},blocked:[]};d.additionalServices=[{key:"long",item:{...d.item,name:"Three-hour service",duration:"180",before:"30"},serving:["VISIT"]}];validateSetupStep(d,4);assert.deepEqual(setupHours(d).weekly,d.schedule.storefrontHours.weekly);const first=setupConfiguration(d),second=setupConfiguration({...d,...d.additionalServices[0]!});assert.equal(first.mode==="SERVICE"&&first.durationMinutes,60);assert.equal(second.mode==="SERVICE"&&second.durationMinutes,180);
+ const {validateSetupStep,setupHours,setupConfiguration}=await import("../lib/domain/onboarding"),d=emptyOnboarding().draft;d.item.amount="10.00";d.serving=["VISIT"];d.schedule.days=[];d.schedule.sharedSettings=true;d.schedule.hours={weekly:{},exceptions:{},blocked:[],startIntervalMinutes:60};d.schedule.storefrontHours={weekly:{2:[{start:540,end:1080}]},exceptions:{},blocked:[]};d.additionalServices=[{key:"long",item:{...d.item,name:"Three-hour service",duration:"180",before:"30"},serving:["VISIT"]}];validateSetupStep(d,4);assert.deepEqual(setupHours(d).weekly,d.schedule.storefrontHours.weekly);const first=setupConfiguration(d),second=setupConfiguration({...d,...d.additionalServices[0]!});assert.equal(first.mode==="SERVICE"&&first.durationMinutes,60);assert.equal(second.mode==="SERVICE"&&second.durationMinutes,210);assert.equal(second.mode==="SERVICE"&&second.bufferBefore,0);assert.equal(d.additionalServices[0]!.item.before,"30");
 });
 
 
@@ -180,6 +180,6 @@ test("cached business-local time parts stay immutable and distinguish zones and 
 });
 
 
-test("shared service editor displays saved duration without adding retained buffers a second time",async()=>{
- const f=await fixture(),html=renderToStaticMarkup(createElement(OfferingForm,{business:{...f.business,schedulingResourceId:f.resource.id},resources:[f.resource],offering:f.offering,onSaved:()=>{}}));assert.match(html,/name="SERVICE-duration" value="60"/);assert.match(html,/name="SERVICE-before" value="15"/);assert.match(html,/name="SERVICE-after" value="15"/);
+test("shared service editor displays total occupied duration and removes separate buffer controls",async()=>{
+ const f=await fixture(),html=renderToStaticMarkup(createElement(OfferingForm,{business:{...f.business,schedulingResourceId:f.resource.id},resources:[f.resource],offering:f.offering,onSaved:()=>{}}));assert.match(html,/name="SERVICE-duration" value="90"/);assert.doesNotMatch(html,/name="SERVICE-before"|name="SERVICE-after"/);const c=f.offering.configurations[0]!;assert.equal(c.mode==="SERVICE"&&c.durationMinutes,60);assert.equal(c.mode==="SERVICE"&&c.bufferBefore,15);assert.equal(c.mode==="SERVICE"&&c.bufferAfter,15);
 });

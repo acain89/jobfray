@@ -42,6 +42,11 @@ export interface PaymentIntent {
     checkoutUrl?: string;
     /** Stable absolute provider deadline, preserved across idempotent creation retries. */
     providerExpiresAt?: number;
+    /** Frozen, non-secret provider request. Never rebuild an uncertain POST with new parameters. */
+    providerParameters?: Record<string,string>;
+    providerApiVersion?: string;
+    providerAccount?: string;
+    providerLive?: boolean;
 }
 export interface VerifiedPayment {
     eventId: string;
@@ -50,23 +55,36 @@ export interface VerifiedPayment {
     requestId: string;
     amountCents: number;
     currency: "USD";
+    /** Verified provider charge occurrence, not webhook delivery time. */
+    occurredAt?: string;
 }
+export type CheckoutInput = Omit<PaymentIntent,"id">;
+export interface CheckoutState {status:string;paid:boolean;checkoutUrl?:string;paymentPending?:boolean}
 export interface PaymentAdapter {
+    prepare?(input:CheckoutInput):CheckoutInput;
+    inspect?(id:string,input:CheckoutInput):Promise<CheckoutState>;
+    findCheckout?(input:CheckoutInput,startedAt:string):Promise<PaymentIntent|null>;
+    paid?(id:string,eventId?:string):Promise<VerifiedPayment>;
     status?(id:string):Promise<{status:string;paid:boolean}>;
-    expire?(id:string):Promise<void>;
+    expire?(id:string,idempotencyKey?:string):Promise<void>;
     create(input: Omit<PaymentIntent, "id">): Promise<PaymentIntent>;
     verify(payload: string, signature: string): VerifiedPayment | Promise<VerifiedPayment>;
 }
 /** Test adapter only. Signing material is never exposed to the browser. No financial operation. */
 export class MockPaymentAdapter implements PaymentAdapter {
     readonly statuses=new Map<string,{status:string;paid:boolean}>();
+    readonly checkouts=new Map<string,PaymentIntent>();
+    readonly payments=new Map<string,VerifiedPayment>();
+    async inspect(id:string,input:CheckoutInput){const s=this.checkouts.get(id);if(!s||s.requestId!==input.requestId||s.amountCents!==input.amountCents)throw new AppError("Mock checkout mismatch",403);return this.status(id);}
+    async findCheckout(input:CheckoutInput){return [...this.checkouts.values()].find(s=>s.requestId===input.requestId)??null;}
+    async paid(id:string){const event=this.payments.get(id);if(!event)throw new AppError("Mock payment not settled",409);return event;}
     async status(id:string){return this.statuses.get(id)??{status:"open",paid:false};}
     async expire(id:string){const status=await this.status(id);if(status.paid)throw new AppError("Payment already completed",409);this.statuses.set(id,{status:"expired",paid:false});}
     constructor(private key: string) {
         if (key.length < 32)
             throw new Error("Mock signing key too short");
     }
-    async create(input: Omit<PaymentIntent, "id">): Promise<PaymentIntent> { return { ...input, id: "mock_" + createHmac("sha256", this.key).update(input.idempotencyKey).digest("hex") }; }
+    async create(input: Omit<PaymentIntent, "id">): Promise<PaymentIntent> { const intent={ ...input, id: "mock_" + createHmac("sha256", this.key).update(input.idempotencyKey).digest("hex") };this.checkouts.set(intent.id,intent);return intent; }
     signed(event: VerifiedPayment) { const payload = JSON.stringify(event); return { payload, signature: createHmac("sha256", this.key).update(payload).digest("hex") }; }
     verify(payload: string, signature: string): VerifiedPayment {
         const expected = Buffer.from(createHmac("sha256", this.key).update(payload).digest("hex"), "hex"), received = Buffer.from(signature, "hex");
@@ -77,10 +95,12 @@ export class MockPaymentAdapter implements PaymentAdapter {
             throw new AppError("Invalid payment event");
         return event;
     }
-    event(intent: PaymentIntent) { return this.signed({ eventId: randomUUID(), intentId: intent.id, paymentId: "mock_charge_" + intent.id, requestId: intent.requestId, amountCents: intent.amountCents, currency: "USD" }); }
+    /** Signing an injected event does not change the independently controlled provider status fixture. */
+    event(intent: PaymentIntent) { const event:VerifiedPayment={ eventId: randomUUID(), intentId: intent.id, paymentId: "mock_charge_" + intent.id, requestId: intent.requestId, amountCents: intent.amountCents, currency: "USD" };this.payments.set(intent.id,event);return this.signed(event); }
 }
+export interface DeliveryContext {confirmationDetails?:string;shouldYield?:()=>boolean}
 export interface NotificationTransport {
-    send(item: Outbox,context?:{confirmationDetails?:string}): Promise<void|{providerId:string}>;
+    send(item: Outbox,context?:DeliveryContext): Promise<void|{providerId:string}>;
 }
 export class MockNotificationTransport implements NotificationTransport {
     readonly delivered = new Map<string, Outbox>();

@@ -1,8 +1,9 @@
 // Offline fixture builder. Starts ONLY a new disposable loopback PostgreSQL 17 cluster.
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
+if(existsSync("scripts/phase6b/baseline.json"))throw Error("Approved baseline already exists. This historical builder cannot overwrite approval evidence.");
 const bin='C:/Program Files/PostgreSQL/17/bin/',root=resolve('artifacts/phase6b-baseline');
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!k.toUpperCase().startsWith('PG')&&!/DATABASE_URL/i.test(k)));
 mkdirSync(root,{recursive:true});

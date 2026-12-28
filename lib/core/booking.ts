@@ -1,10 +1,12 @@
+import {SERVICE_BOOKING_DAYS} from "../domain/scheduling-policy";
 import {serviceSchedulingResource} from "./appointment-capacity";
+import {CheckoutRecovery} from "./checkout-recovery";
 import {reconcileClosureRefunds} from "./appointments";
 import {capacity} from "./allocation-capacity";
 import {paymentProgress} from "./payment-progress";
-import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment} from "./policy-consent";
+import {recordPolicyAcceptance,recordedPolicyAcceptance,bindPolicyPayment,receiptPolicyHref} from "./policy-consent";
 import { customerSnapshot } from "./customer-snapshot";
-import { receiptAccess, receiptDelivery, assertReceiptIssuance } from "./receipt-capability";
+import { receiptAccess, receiptDelivery, assertReceiptIssuance, legacyReceiptExpiry } from "./receipt-capability";
 import { GeographicAdmission } from "./geographic-admission";
 import {financialFacts,financialTotals} from "../domain/financial-facts";
 import { ProviderFailure } from "../integrations/provider-failure";
@@ -76,6 +78,7 @@ export class BookingService {
         const validateCapability = (tx: Transaction) => requestCapability(tx, capability, s.businessId, browser, now);
         const payloadHash = hash(JSON.stringify(quote?{selection:s,quoteId:quote.id,version:quote.version,response:quote.response}:s));
         const replay = async (tx: Transaction): Promise<CheckoutResult | null> => {
+            if(retryOf&&retryToken){const parent=await receiptAccess(tx,retryToken,now,retryOf);if(parent&&parent.payment!=="REFUNDED"&&await paymentProgress(tx,parent,false,now)!=="UNPAID")throw new AppError("Check the previous payment status before choosing another appointment",409);}
             if(retryOf){const parent=await receiptAccess(tx,retryToken??"",now,retryOf).catch(error=>{if(error instanceof AppError&&error.status===404)throw new AppError("Retry unavailable",409);throw error;});if(!parent||parent.businessId!==s.businessId||parent.offeringId!==s.offeringId||!retryToken||parent.confirmedAt||Date.parse(parent.expiresAt)>now.getTime())throw new AppError("Retry unavailable",409);const child=(await tx.find("requests",{businessId:s.businessId,retryOf}))[0];if(child){if(child.payloadHash!==payloadHash)throw new AppError("Retry already used for different appointment details",409);const snapshot=(await tx.find("snapshots",{requestId:child.id,businessId:s.businessId}))[0]!;return {requestId:child.id,confirmationToken:this.confirmationToken(child.id,child.confirmationKeyVersion??"v1"),snapshot,status:child.status};}}
             const previous = (await tx.find("requests", { businessId: s.businessId, idempotencyKey: key }))[0];
             if (previous) {
@@ -214,8 +217,8 @@ export class BookingService {
                 validDate = addDays(date, 0) === date;
             }
             catch { }
-            if (!validDate || date < firstDate || date > addDays(firstDate, c.mode==="SERVICE"?13:29))
-                throw new AppError("Choose a date within the appointment booking window");
+            if (!validDate || date < firstDate || date > addDays(firstDate, (c.mode==="SERVICE"?SERVICE_BOOKING_DAYS:30)-1))
+                throw new AppError(c.mode==="SERVICE"?`Choose a date within the ${SERVICE_BOOKING_DAYS}-day booking window`:"Choose a date within the appointment booking window");
             const dayStart = startOfDay(date, b.timeZone), dayEnd = startOfDay(addDays(date, 1), b.timeZone);
             const before = c.mode === "SERVICE" ? c.bufferBefore : 0, after = c.mode === "SERVICE" ? c.durationMinutes + c.bufferAfter : c.slotMinutes;
             const allocations = await schedulingCapacity(tx, shared?.business??b, r.id, { oneOf: { field: "status", values: ["HELD", "CONFIRMED"] }, ranges: [{ field: "end", operator: "gt", value: new Date(dayStart - before * 60000).toISOString() }, { field: "start", operator: "lt", value: new Date(dayEnd + after * 60000).toISOString() }] });
@@ -225,6 +228,7 @@ export class BookingService {
         });
     }
     async intent(requestId: string, token: string, now: Date = new Date(), policyAcceptance?:unknown) {
+        if(this.durableCheckout&&await this.repo.transaction([],async tx=>(await receiptAccess(tx,token,now,requestId))?.mode==="SERVICE"))return new CheckoutRecovery(this.repo,this.payments,(event,at)=>this.acceptVerifiedPayment(event,at)).start(requestId,token,now,policyAcceptance);
         const result = await this.repo.transaction(["request:" + requestId], async (tx) => {
             const request = await receiptAccess(tx,token,now,requestId);
             if (!request)
@@ -269,11 +273,17 @@ export class BookingService {
         if(!requestId)return;
         const old=await this.repo.transaction([],tx=>tx.get("requests",requestId));if(!old||(old.quoteId??null)!==quoteId)throw new AppError("Booking retry unavailable",409);if(old.confirmedAt)throw new AppError("This quote already has a confirmed booking",409);if(Date.parse(old.expiresAt)>now.getTime()&&old.status==="PENDING_PAYMENT")return;
         if(old.payment!=="CREATED"&&old.payment!=="REFUNDED")throw new AppError("Previous payment requires reconciliation before retry",409);
-        if(old.paymentIntentId&&old.payment!=="REFUNDED"){
+        let recovery=await this.repo.transaction([],tx=>tx.get("operations","checkout-create:"+requestId));
+        if(recovery?.payload.version===2&&old.payment!=="REFUNDED"&&recovery.payload.phase!=="UNPAID"){
+            await new CheckoutRecovery(this.repo,this.payments,(event,at)=>this.acceptVerifiedPayment(event,at)).recoverRequest(requestId,now);
+            recovery=await this.repo.transaction([],tx=>tx.get("operations","checkout-create:"+requestId));
+            if(recovery?.payload.phase!=="UNPAID")throw new AppError("Previous payment is being reconciled. Check payment status before trying again.",409);
+        }
+        if(old.paymentIntentId&&old.payment!=="REFUNDED"&&recovery?.payload.phase!=="UNPAID"){
             if(!this.payments.status||!this.payments.expire)throw new AppError("Previous checkout requires reconciliation",503);
             let status=await this.payments.status(old.paymentIntentId);if(status.paid)throw new AppError("Previous payment is being reconciled",409);if(status.status==="open"){await this.payments.expire(old.paymentIntentId);status=await this.payments.status(old.paymentIntentId);}if(status.paid||status.status!=="expired")throw new AppError("Previous checkout is not safely closed",409);
         }
-        await this.repo.transaction(["tenant:"+old.businessId],async tx=>{const current=await tx.get("requests",requestId),op=await tx.get("operations","checkout-create:"+requestId);if(!current||(current.quoteId??null)!==quoteId||current.confirmedAt||current.paymentIntentId!==old.paymentIntentId)throw new AppError("Booking changed during retry",409);if(!current.paymentIntentId&&op&&op.state!=="DONE"&&op.state!=="FAILED")throw new AppError("An earlier checkout creation is still uncertain",409);if(op)await tx.put("operations",{...op,payload:{...op.payload,quoteRetrySafe:true}});});
+        await this.repo.transaction(["tenant:"+old.businessId],async tx=>{const current=await tx.get("requests",requestId),op=await tx.get("operations","checkout-create:"+requestId);if(!current||(current.quoteId??null)!==quoteId||current.confirmedAt||current.paymentIntentId!==old.paymentIntentId)throw new AppError("Booking changed during retry",409);if(!current.paymentIntentId&&op&&op.payload.phase!=="UNPAID")throw new AppError("An earlier checkout creation is still uncertain",409);if(op)await tx.put("operations",{...op,payload:{...op.payload,quoteRetrySafe:true}});if(current.paymentIntentId&&current.payment==="CREATED"&&recovery?.payload.version!==2){await tx.put("requests",{...current,status:"EXPIRED"});for(const a of await tx.find("allocations",{businessId:current.businessId,requestId:current.id}))if(a.status==="HELD")await tx.put("allocations",{...a,status:"RELEASED",expiresAt:null});const id="checkout:"+current.paymentIntentId,closed=await tx.get("operations",id);await tx.put("operations",{id,businessId:current.businessId,kind:"CHECKOUT_RECONCILE",state:"DONE",availableAt:now.toISOString(),attempts:closed?.attempts??0,leaseUntil:null,payload:{...closed?.payload,sessionId:current.paymentIntentId,expiresAt:current.expiresAt}});}});
     }
     async paymentEvent(payload: string, signature: string, now: Date) {
         const event = await this.payments.verify(payload, signature);
@@ -310,8 +320,22 @@ export class BookingService {
                 return { status: request.status };
             const allocations = await tx.find("allocations", { businessId, requestId: request.id });
             const missingAllocation = request.mode !== "QUOTE" && allocations.length !== 1;
-            const expired = Date.parse(request.expiresAt) <= now.getTime() || allocations.some(a => a.status !== "HELD");
+            const occurred=event.occurredAt===undefined?now.getTime():Date.parse(event.occurredAt);
+            // Stripe charge timestamps have whole-second precision; request timestamps retain milliseconds.
+            if(!Number.isFinite(occurred)||occurred>now.getTime()+5000||occurred<Math.floor(Date.parse(request.createdAt)/1000)*1000)throw new AppError("Invalid payment occurrence",403);
+            let expired = occurred >= Date.parse(request.expiresAt) || allocations.some(a => a.status !== "HELD");
             const business = await tx.get("businesses", businessId);
+            // After the bounded protection period, recheck shared capacity under the tenant lock.
+            // Never revive a released allocation or displace another customer's reservation.
+            if(!expired&&!missingAllocation&&allocations.some(a=>Date.parse(a.expiresAt??"")<=now.getTime())){
+                if(!business)expired=true;
+                else try{
+                    const shared=await serviceSchedulingResource(tx,business),a=allocations[0]!;
+                    const candidate={...a,resourceId:shared.resource.id,expiresAt:new Date(now.getTime()+60000).toISOString()};
+                    const existing=(await schedulingCapacity(tx,shared.business,shared.resource.id,{ranges:[{field:"end",operator:"gt",value:a.start},{field:"start",operator:"lt",value:a.end}]})).filter(row=>row.requestId!==request.id);
+                    capacity(existing,candidate,shared.resource.capacity,now);
+                }catch{expired=true;}
+            }
             const quoteRecord=request.quoteId?await getFreeQuote(tx,request.quoteId):null;
             const quoteConflict=quoteRecord&&(quoteRecord.state!=="RESPONDED"||quoteRecord.pendingBookingId!==request.id||snapshot.acceptedQuote?.version!==quoteRecord.version);
             const failure = missingAllocation ? "JF_ALLOCATION_MISSING" : event.amountCents !== snapshot.platformFeeCents ? "PAYMENT_AMOUNT_MISMATCH" : prior ? "DUPLICATE_CHARGE" : quoteConflict ? "HOLD_EXPIRED" : request.status !== "PENDING_PAYMENT" || expired ? "HOLD_EXPIRED" : business?.status !== "PUBLISHED" ? "BUSINESS_UNAVAILABLE" : null;
@@ -339,7 +363,7 @@ export class BookingService {
                 for (const id of request.photos) {
                     const media = await tx.get("media", id);
                     if (media)
-                        await tx.put("media", { ...media, expiresAt: new Date(now.getTime() + 180 * 86400000).toISOString() });
+                        await tx.put("media", { ...media, expiresAt: new Date(Math.max(now.getTime() + 180 * 86400000, Date.parse(legacyReceiptExpiry(request)))).toISOString() });
                 }
                 await enqueue(tx, { businessId, destination: (await tx.get("accounts", business!.ownerId))!.email, channel: "EMAIL", kind: "CONFIRMED_REQUEST", body: `${request.reference}: ${request.offeringName}. Open your authenticated JobFray dashboard for details.`, key: "confirmed-email:" + request.id }, now);
                 if (business?.pushEnabled)
@@ -362,20 +386,25 @@ export class BookingService {
             if (!request)
                 throw new AppError("Confirmation not found", 404);
             const snapshot = customerSnapshot((await tx.find("snapshots", { businessId: request.businessId, requestId: request.id }))[0]!);
+            const policyHref=await receiptPolicyHref(tx,request,now);
             const refunds = await tx.find("refunds", { businessId: request.businessId, requestId: request.id });
             let refundState = refunds.some(r => r.state === "FAILED") ? "FAILED" as const
                 : refunds.some(r => r.state === "REQUIRED" || r.state === "PROCESSING") ? "PENDING" as const
                 : refunds.some(r => r.state === "REFUNDED") ? "REFUNDED" as const : null;
             const financialRow=request.settledPaymentId?await tx.get("operations","financial:"+hash(request.settledPaymentId)):null;
             const totals=financialRow?financialTotals(financialFacts(financialRow.payload.facts)):null;
-            if(totals&&totals.refundedCents===snapshot.platformFeeCents)refundState="REFUNDED";
+            if(totals&&totals.refundedCents===snapshot.platformFeeCents&&!refunds.some(r=>r.state!=="REFUNDED"))refundState="REFUNDED";
             const financialSummary=totals?{refundedCents:totals.refundedCents,pendingRefundCents:totals.pendingRefundCents,refundStatus:totals.refundStatus,underReview:totals.refundRestricted}:null;
-            const business=await tx.get("businesses",request.businessId),bookingHref=request.quoteId?"/quote#appointment":business?"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE":null;
-            const paymentResolution=await paymentProgress(tx,request,Boolean(refundState));
+            const business=await tx.get("businesses",request.businessId),bookingHref=business?.status!=="PUBLISHED"?"/find":request.quoteId?"/quote#appointment":"/request/"+business.slug+"/"+request.offeringId+"?mode=SERVICE";
+            let paymentResolution=await paymentProgress(tx,request,Boolean(refundState),now);
+            if(business?.status!=="PUBLISHED"){if(paymentResolution==="PAYABLE")paymentResolution="VERIFYING";if(paymentResolution==="NOT_STARTED")paymentResolution="UNPAID";}
+            const held=["NOT_STARTED","PAYABLE"].includes(paymentResolution)?await tx.find("allocations",{businessId:request.businessId,requestId:request.id}):[];
+            const canContinuePayment=business?.status==="PUBLISHED"&&held.length===1&&held[0]!.status==="HELD"&&Date.parse(held[0]!.expiresAt??"")>now.getTime()&&Boolean(await recordedPolicyAcceptance(tx,request,now).catch(()=>null));
+            const canChooseAppointment=paymentResolution==="UNPAID"||!request.confirmedAt&&request.payment==="REFUNDED"&&refundState==="REFUNDED"&&refunds.every(r=>r.state==="REFUNDED");
             if (!request.confirmedAt)
-                return { bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution };
-            const appointment=await appointmentView(tx,request);
-            return { accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution, appointment, request:{...request,businessName:business?.name??request.businessName,businessPhone:business?.phone??request.businessPhone,businessEmail:business?.email??request.businessEmail,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
+                return { policyHref,requestId:request.id,canContinuePayment,canChooseAppointment,retryContact:paymentResolution==="NOT_STARTED"||canChooseAppointment?request.contact:null,bookingHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution };
+            const appointment=await appointmentView(tx,request,now);
+            return { policyHref,accessToken: token, status: request.status, reference: request.reference, snapshot, refundState,financialSummary,paymentResolution, appointment, request:{...request,businessName:business?.name??request.businessName,businessPhone:business?.phone??request.businessPhone,businessEmail:business?.email??request.businessEmail,originalStart:request.start,originalEnd:request.end,start:appointment?.start??request.start,end:appointment?.end??request.end} };
         });
     }
     /** QuoteService validates the protected quote capability before requesting this exact binding. */
@@ -399,6 +428,10 @@ export class BookingService {
                 let changed = 0;
                 for (const r of await tx.find("requests", { businessId, status: "PENDING_PAYMENT" }, { limit: limit - count, ranges: [{ field: "expiresAt", operator: "lte", value: now.toISOString() }] }))
                     if (Date.parse(r.expiresAt) <= now.getTime()) {
+                        const checkout=await tx.get("operations","checkout-create:"+r.id);
+                        // A provider session (including an uncertain creation) must be resolved first.
+                        const closed=r.paymentIntentId?await tx.get("operations","checkout:"+r.paymentIntentId):null;
+                        if((checkout||r.paymentIntentId)&&checkout?.payload.phase!=="UNPAID"&&closed?.state!=="DONE")continue;
                         await tx.put("requests", { ...r, status: "EXPIRED" });
                         for (const a of await tx.find("allocations", { businessId, requestId: r.id }))
                             await tx.put("allocations", { ...a, status: "RELEASED", expiresAt: null });
@@ -411,6 +444,7 @@ export class BookingService {
         }
         return count;
     }
+    async recoverCheckouts(now:Date,limit=5,deadline=Infinity){return new CheckoutRecovery(this.repo,this.payments,(event,at)=>this.acceptVerifiedPayment(event,at)).run(now,limit,deadline);}
     async release(token: string | undefined, businessId: string, requestId: string, now: Date) {
         return this.repo.transaction(["tenant:" + businessId], async (tx) => {
             const scope = await ownerScope(tx, token, businessId, now), request = await tx.get("requests", requestId);
@@ -429,34 +463,38 @@ export class BookingService {
         });
     }
 }
-export async function deliverNotifications(repo: Repository, transport: import("./providers").NotificationTransport, now: Date, limit = 50) {
+export async function deliverNotifications(repo: Repository, transport: import("./providers").NotificationTransport, now: Date, limit = 50,options:{deadline?:number;concurrency?:number;clock?:()=>number}={}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError("Invalid notification batch limit");
-    const began = performance.now();
+    const clock=options.clock??(()=>performance.now()),concurrency=options.concurrency??1,deadline=options.deadline??Infinity;
+    if(!Number.isInteger(concurrency)||concurrency<1||concurrency>4||Number.isNaN(deadline))throw new AppError("Invalid notification processing budget");
+    const began = clock();if(began>=deadline)return 0;
     const batch = await repo.transaction(["outbox-worker"], async (tx) => {
-        const rows = [...await tx.find("outbox", { state: "PENDING" }, { limit, oneOf: { field: "channel", values: ["EMAIL", "PUSH"] }, ranges: [{ field: "availableAt", operator: "lte", value: now.toISOString() }] }), ...await tx.find("outbox", { state: "SENDING" }, { limit, oneOf: { field: "channel", values: ["EMAIL", "PUSH"] }, ranges: [{ field: "availableAt", operator: "lte", value: now.toISOString() }, { field: "leaseUntil", operator: "lte", value: now.toISOString() }] })].filter(r => r.state !== "SENT" && Date.parse(r.availableAt) <= now.getTime() && (!r.leaseUntil || Date.parse(r.leaseUntil) <= now.getTime())).slice(0, limit);
+        const rows = [...await tx.find("outbox", { state: "PENDING" }, { limit,orderBy:"availableAt", oneOf: { field: "channel", values: ["EMAIL", "PUSH"] }, ranges: [{ field: "availableAt", operator: "lte", value: now.toISOString() }] }), ...await tx.find("outbox", { state: "SENDING" }, { limit,orderBy:"availableAt", oneOf: { field: "channel", values: ["EMAIL", "PUSH"] }, ranges: [{ field: "availableAt", operator: "lte", value: now.toISOString() }, { field: "leaseUntil", operator: "lte", value: now.toISOString() }] })].filter(r => r.state !== "SENT" && Date.parse(r.availableAt) <= now.getTime() && (!r.leaseUntil || Date.parse(r.leaseUntil) <= now.getTime())).sort((a,b)=>a.availableAt.localeCompare(b.availableAt)||a.id.localeCompare(b.id)).slice(0, limit);
         const leased = rows.map(row => ({ ...row, state: "SENDING" as const, leaseUntil: new Date(now.getTime() + 60000).toISOString(), leaseToken: randomUUID() }));
         for (const row of leased)
             await tx.put("outbox", row);
         return leased;
     });
-    for (const row of batch) {
+    let next=0,attempted=0;
+    await Promise.all(Array.from({length:Math.min(concurrency,batch.length)},async()=>{while(next<batch.length){const row=batch[next++]!;
+        if(clock()>=deadline){await repo.transaction(["outbox:"+row.id],async tx=>{const current=await tx.get("outbox",row.id);if(current?.state==="SENDING"&&current.leaseToken===row.leaseToken)await tx.put("outbox",{...current,state:"PENDING",leaseUntil:null});});continue;}
         const owned = await repo.transaction(["outbox:" + row.id], async (tx) => { const current = await tx.get("outbox", row.id); if (!current || current.state !== "SENDING" || current.leaseToken !== row.leaseToken)
-            return false; await tx.put("outbox", { ...current, leaseUntil: new Date(now.getTime() + performance.now() - began + 60000).toISOString() }); return true; });
+            return false; await tx.put("outbox", { ...current, leaseUntil: new Date(now.getTime() + clock() - began + 60000).toISOString() }); return true; });
         if (!owned)
             continue;
-        let sent = false,permanent=false,code="TRANSIENT_DELIVERY";
+        let sent = false,permanent=false,code="TRANSIENT_DELIVERY",yielded=false;attempted++;
         try {
-            await transport.send(row);
+            await transport.send(row,{shouldYield:()=>clock()>=deadline});
             sent = true;
         }
-        catch(error) { if(error instanceof ProviderFailure){permanent=!error.retryable;code=error.code;} /* no private data in logs */ }
+        catch(error) { if(error instanceof ProviderFailure){permanent=!error.retryable;code=error.code;yielded=code==="WORKER_YIELD";} /* no private data in logs */ }
         await repo.transaction(["outbox:" + row.id], async (tx) => {
             const current = await tx.get("outbox", row.id);
             if (!current || current.state === "SENT" || current.leaseToken !== row.leaseToken)
                 return;
-            const terminal=!sent&&(permanent||current.attempts+1>=8);
-            await tx.put("outbox", { ...current, state: sent ? "SENT" : terminal?"FAILED":"PENDING", ...(terminal?{failureCode:code,failedAt:now.toISOString(),retryable:!permanent}:{}), attempts: current.attempts + 1, leaseUntil: null, availableAt: new Date(now.getTime() + Math.min(3600000, 30000 * 2 ** Math.min(current.attempts, 7))).toISOString() });
+            const terminal=!sent&&!yielded&&(permanent||current.attempts+1>=8);
+            await tx.put("outbox", { ...current, state: sent ? "SENT" : terminal?"FAILED":"PENDING", ...(terminal?{failureCode:code,failedAt:now.toISOString(),retryable:!permanent}:{}), attempts: current.attempts + (yielded?0:1), leaseUntil: null, availableAt: new Date(now.getTime()+clock()-began+(yielded?1000:Math.min(3600000, 30000 * 2 ** Math.min(current.attempts, 7)))).toISOString() });
         });
-    }
-    return batch.length;
+    }}));
+    return attempted;
 }

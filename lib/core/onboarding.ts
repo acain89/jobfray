@@ -26,7 +26,8 @@ export async function saveOnboarding(repo:Repository,token:string|undefined,inpu
   if(draft.step>=5&&!current.businessId)throw new AppError("Finish your business details before designing your website");
   if(current.businessId){const business=await tx.get("businesses",current.businessId);if(!business||business.ownerId!==account.id)throw new AppError("Business not found",404);}
   const declarationConfirmations=draft.flowVersion===2&&draft.step>=4?confirmDeclarations(declarationChoice(draft.declarations?.licensed),declarationChoice(draft.declarations?.insured),now,current.declarationConfirmations):current.declarationConfirmations;
-  const next:OnboardingRecord={...current,...(!current.draft.schedule.hours?.appointments&&draft.schedule.hours?.appointments?{legacyDraft:current.legacyDraft??structuredClone(current.draft)}:{}),draft,revision:current.revision+1,...(declarationConfirmations?{declarationConfirmations}:{})};account.onboarding=next;await tx.put("accounts",account);return next;
+  const changedLegacyDuration=[current.draft.item,...(current.draft.additionalServices??[]).map(s=>s.item)].some(i=>Number(i.before)!==0||Number(i.after)!==0)&&JSON.stringify([current.draft.item,current.draft.additionalServices])!==JSON.stringify([draft.item,draft.additionalServices]);
+  const next:OnboardingRecord={...current,...(changedLegacyDuration||!current.draft.schedule.hours?.appointments&&draft.schedule.hours?.appointments?{legacyDraft:current.legacyDraft??structuredClone(current.draft)}:{}),draft,revision:current.revision+1,...(declarationConfirmations?{declarationConfirmations}:{})};account.onboarding=next;await tx.put("accounts",account);return next;
  });
 }
 export async function upgradeOnboarding(repo:Repository,token:string|undefined,revision:number,now:Date) {

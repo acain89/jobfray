@@ -8,7 +8,7 @@ export function PaymentDisclosures() {
       <p>Quote requests are free. Accepting a quote does not itself incur a charge. No quote-only payment can be started. Customers pay businesses directly for services. JobFray collects only its booking fee and absorbs processing expenses. Workers pay no subscriptions or commissions.</p>
       <p>The accepted service-price information, booking fee, and pricing-policy version are saved at checkout. Later pricing changes do not recalculate historical transactions. Earlier transactions retain their original recorded fees and refund eligibility.</p>
       <p><Link href="/booking-fee">A small fee. A meaningful difference.</Link></p>
-      <p>Licensing and insurance are self-reported, not independently verified. Verified-booking reviews come from eligible paid, completed appointments; testimonials are separate. JobFray does not guarantee workmanship, insure services, or guarantee a quote response.</p>
+      <p>Licensing and insurance are self-reported, not independently verified. Verified-booking reviews come from eligible paid, completed appointments. JobFray does not guarantee workmanship, insure services, or guarantee a quote response.</p>
       <p>Customer cancellations are nonrefundable by default, subject to applicable law. Worker cancellations and administratively verified worker no-shows qualify for a refund of the recorded booking fee. Refunds remain pending until provider confirmation. <Link href="/terms">Terms, privacy and refund information</Link>.</p>
     </section>
   </div></details>;

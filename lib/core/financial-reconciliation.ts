@@ -12,6 +12,18 @@ export async function recordFinancialFacts(repo:Repository,input:FinancialFacts,
  const localRefunds=await tx.find("refunds",{businessId:request.businessId,requestId:request.id,paymentId:facts.paymentId});
  for(const local of localRefunds){const job=await tx.get("operations","refund-operation:"+local.id),generation=Number(job?.payload.retryGeneration??0),key="jf-refund:"+hash(local.id+(generation?":"+generation:""));const remote=facts.refunds.find(r=>r.id===local.providerId||!local.providerId&&job&&r.key===key);if(!remote||job?.payload.retryRequested===true&&["failed","canceled"].includes(remote.status))continue;const target=typeof job?.payload.amountCents==="number"?job.payload.amountCents:facts.amountCents;if(remote.amountCents!==target)continue;const next=remote.status==="succeeded"?"REFUNDED":remote.status==="pending"||remote.status==="requires_action"?"PROCESSING":"FAILED";if(local.state!==next||!local.providerId){await tx.put("refunds",{...local,providerId:remote.id,state:next,amountCents:remote.amountCents,providerStatus:remote.status,resolvedAt:next==="REFUNDED"?now.toISOString():null});if(job&&next==="REFUNDED")await tx.put("operations",{...job,state:"DONE",leaseUntil:null});await audit(tx,request.businessId,"REFUND_PROVIDER_RECONCILED:"+remote.id+":"+next,"STRIPE",now,request.id);}}
 
+
+ // A lost refund response can settle through observations rather than the creating worker.
+ // Project the primary charge consistently, while retaining every duplicate-charge refund.
+ const allRefunds=await tx.find("refunds",{businessId:request.businessId,requestId:request.id});
+ const currentRequest=await tx.get("requests",request.id);
+ if(currentRequest&&currentRequest.payment!=="REFUNDED"&&allRefunds.length){
+  const primary=currentRequest.settledPaymentId?allRefunds.find(r=>r.paymentId===currentRequest.settledPaymentId):null;
+  const unresolved=allRefunds.some(r=>r.state!=="REFUNDED");
+  const payment=currentRequest.confirmedAt?(primary?.state==="REFUNDED"?"REFUNDED":unresolved?"REFUND_REQUIRED":"SUCCEEDED"):unresolved?"REFUND_REQUIRED":"REFUNDED";
+  if(currentRequest.payment!==payment)await tx.put("requests",{...currentRequest,payment});
+ }
+
  const alert="financial-attention:"+hash(facts.paymentId),old=await tx.get("operations",alert);
  const external=facts.refunds.some(r=>r.status==="succeeded"&&!localRefunds.some(l=>l.providerId===r.id||r.key==="jf-refund:"+hash(l.id)));
  const failed=facts.refunds.some(r=>r.status==="requires_action"||r.status==="failed"&&totals.refundedCents<facts.amountCents);

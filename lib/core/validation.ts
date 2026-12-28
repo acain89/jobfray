@@ -57,7 +57,7 @@ export function content(input: unknown): WebsiteContent {
             const r = record(item);
             keys(r, ["name", "text", "genuine"]);
             if (r.genuine !== true)
-                throw new AppError("Only genuine testimonials may be published");
+                throw new AppError("Unsupported website content");
             return { name: string(r.name, 80), text: string(r.text, 500), genuine: true };
         }),
         theme: { ...(t.componentColor!==undefined?{componentColor:String(t.componentColor)}:{}), page: whole(t.page, 0, 19), components: whole(t.components, 0, 19), trim: whole(t.trim, 0, 19), letters: whole(t.letters, 0, 4), button: t.button as WebsiteContent["theme"]["button"] } };

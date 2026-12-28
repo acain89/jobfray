@@ -2,11 +2,14 @@ import { verifiedReview } from "../domain/reviews";
 import { indexedReviewSummaries } from "./review-summary";
 import { indexedWorkerJobs } from "./worker-dashboard";
 import { Prisma, PrismaClient } from "@prisma/client";
+import {historyJob} from "./historical-financial";
 import type { Table, Tables } from "./model";
 import type { Repository, Transaction } from "./repository";
 import { SQL_TABLES, indexedColumns, queryLimit } from "./repository";
 import { storedDocument } from "./documents";
 import { AppError } from "./validation";
+import {DatabaseAdmission} from "./database-admission";
+const admission=new WeakMap<PrismaClient,DatabaseAdmission>();
 /** Construction is side-effect free. Runtime is disabled unless separately configured after DB verification. */
 import { indexedDirectory, type DirectoryQuery } from "./discovery";
 export class PrismaRepository implements Repository {
@@ -23,12 +26,17 @@ export class PrismaRepository implements Repository {
     searchDirectory(query: DirectoryQuery) { return indexedDirectory(this.client, query); }
     constructor(private client: PrismaClient, private onRetry: () => void = () => { }) { }
     async transaction<T>(locks: readonly string[], fn: (tx: Transaction) => Promise<T>): Promise<T> {
+        let gate=admission.get(this.client);if(!gate){gate=new DatabaseAdmission();admission.set(this.client,gate);}
+        const started=performance.now();
         for (let attempt = 0; attempt < 8; attempt++) {
             try {
-                return await this.client.$transaction(async (sql) => {
+                const release=await gate.acquire();
+                try{return await this.client.$transaction(async (sql) => {
+                    await sql.$queryRaw`SELECT set_config('lock_timeout','2000',true), set_config('statement_timeout','10000',true)`;
                     for (const key of [...new Set(locks)].sort())
                         await sql.$queryRaw `SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`;
                     const tx: Transaction = {
+                        async enqueueHistory(ids,now){if(ids.length>500)throw new AppError("Invalid history page");const rows=[...new Set(ids)].map(id=>historyJob(id,now));if(!rows.length)return 0;return sql.$executeRaw`INSERT INTO "JfOperation" ("id","businessId","kind","state","availableAt","document") SELECT d->>'id',NULL,'FINANCIAL_HISTORY','PENDING',${now},d FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) d ON CONFLICT ("id") DO UPDATE SET "state"='PENDING',"availableAt"=EXCLUDED."availableAt","document"=EXCLUDED."document" WHERE "JfOperation"."kind"='FINANCIAL_HISTORY' AND "JfOperation"."state"='DONE' AND "JfOperation"."availableAt"<=${new Date(now.getTime()-86400000)}`;},
                         async count(table, filter) {
                             const columns = new Set(["id", ...Object.keys(indexedColumns(table, {} as Tables[typeof table]))]);
                             const values: unknown[] = [];
@@ -72,7 +80,7 @@ export class PrismaRepository implements Repository {
                             });
                             if (options?.containsPhoto) {
                                 values.push(JSON.stringify([options.containsPhoto]));
-                                clauses.push(`("document"->'photos') @> $${values.length}::jsonb`);
+                                clauses.push(`(${table==="operations"?'"document"->\'payload\'':'"document"'}->'photos') @> $${values.length}::jsonb`);
                             }
                             if (options?.oneOf) {
                                 const { field, values: matches } = options.oneOf;
@@ -86,8 +94,8 @@ export class PrismaRepository implements Repository {
                                 if (options.orderBy) {
                                     if (!options.afterValue)
                                         throw new AppError("Invalid query cursor");
-                                    values.push(options.afterValue, options.afterId);
-                                    clauses.push(`("document"->>'createdAt',"id") < ($${values.length - 1},$${values.length})`);
+                                    values.push(options.orderBy==="availableAt"?new Date(options.afterValue):options.afterValue, options.afterId);
+                                    clauses.push(options.orderBy==="availableAt"?`("availableAt","id") > ($${values.length - 1},$${values.length})`:`("document"->>'createdAt',"id") < ($${values.length - 1},$${values.length})`);
                                 }
                                 else {
                                     values.push(options.afterId);
@@ -113,7 +121,7 @@ export class PrismaRepository implements Repository {
                             values.push(limit + (options?.limit ? 0 : 1));
                             const rows = await sql.$queryRawUnsafe<{
                                 document: Tables[K];
-                            }[]>(`SELECT "document" FROM "${SQL_TABLES[table]}"${clauses.length ? " WHERE " + clauses.join(" AND ") : ""} ORDER BY ${options?.orderBy ? `("document"->>'createdAt') DESC,"id" DESC` : '"id"'} LIMIT $${values.length}`, ...values);
+                            }[]>(`SELECT "document" FROM "${SQL_TABLES[table]}"${clauses.length ? " WHERE " + clauses.join(" AND ") : ""} ORDER BY ${options?.orderBy==="availableAt"?'"availableAt" ASC,"id" ASC':options?.orderBy ? `("document"->>'createdAt') DESC,"id" DESC` : '"id"'} LIMIT $${values.length}`, ...values);
                             if (!options?.limit && rows.length > limit)
                                 throw new AppError("Collection requires pagination", 503);
                             return rows.map(r => storedDocument(table, r.document));
@@ -140,14 +148,15 @@ export class PrismaRepository implements Repository {
                         },
                     };
                     return fn(tx);
-                }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });
+                }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 15000 });}finally{release();}
             }
             catch (error) {
-                if (isRetryableTransactionError(error) && attempt < 7) {
+                if (isRetryableTransactionError(error) && attempt < 7 && performance.now()-started<12000) {
                     this.onRetry();
                     await new Promise(resolve => setTimeout(resolve, Math.min(1000, 25 * 2 ** attempt) + Math.random() * 100));
                     continue;
                 }
+                if(isRetryableTransactionError(error))throw new AppError("The service is busy. Please try again.",503);
                 throw error;
             }
         }
@@ -158,5 +167,5 @@ export class PrismaRepository implements Repository {
 export function isRetryableTransactionError(error: unknown): boolean {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError))
         return false;
-    return error.code === "P2034" || error.code === "P2028" && typeof error.meta?.error==="string" && /^Unable to start a transaction in the given time\.?$/.test(error.meta.error) || error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code));
+    return error.code === "P2034" || error.code === "P2028" && typeof error.meta?.error==="string" && /^Unable to start a transaction in the given time\.?$/.test(error.meta.error) || error.code === "P2010" && ["40001", "40P01", "55P03", "57014"].includes(String(error.meta?.code));
 }

@@ -43,6 +43,15 @@ export async function recordedPolicyAcceptance(tx:Transaction,request:RequestRec
  for(const release of BOOKING_POLICY_RELEASES){const id="booking-consent:"+digest(request.id+":"+JSON.stringify(release.versions)),row=await tx.get("audits",id);if(row){await assertSnapshot(tx,request,row);return validatePolicyEvidence(row,request,now);}}
  throw new AppError("Agree to the Terms of Service and Cancellation & Refund Policy before payment.",403);
 }
+/** Confirmation navigation follows recorded agreement evidence, never today's writer version. */
+export async function receiptPolicyHref(tx:Transaction,request:RequestRecord,now:Date):Promise<string|null>{
+ const prepared=await tx.get("operations","checkout-create:"+request.id);
+ let acceptanceId=typeof prepared?.payload.policyAcceptanceId==="string"?prepared.payload.policyAcceptanceId:null;
+ if(!acceptanceId&&request.paymentIntentId){const bindings=await tx.find("audits",{businessId:request.businessId,requestId:request.id,action:"BOOKING_POLICY_PAYMENT_BOUND"},{limit:10});acceptanceId=bindings.find(row=>row.policyPayment?.sessionId===request.paymentIntentId)?.policyPayment?.acceptanceId??null;}
+ if(acceptanceId){const row=await tx.get("audits",acceptanceId);if(!row)throw new AppError("Recorded booking policy is unavailable",503);return validatePolicyEvidence(row,request,now).policyAcceptance!.policyHref;}
+ for(const release of BOOKING_POLICY_RELEASES){const row=await tx.get("audits","booking-consent:"+digest(request.id+":"+JSON.stringify(release.versions)));if(row)return validatePolicyEvidence(row,request,now).policyAcceptance!.policyHref;}
+ return null; // Pre-consent historical records must not be represented as accepting current terms.
+}
 function snapshotVersions(snapshot:Snapshot){return {snapshotId:snapshot.id,pricingPolicyVersion:snapshot.pricingPolicyVersion,bookingDisclosureVersion:snapshot.policyDisclosureVersion??null};}
 export async function bindPolicyPayment(tx:Transaction,request:RequestRecord,acceptance:Audit,sessionId:string,now:Date){
  validatePolicyEvidence(acceptance,request,now);

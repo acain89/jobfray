@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "identities": [
+    {
+      "name": "20261124000100_four_mode_foundation",
+      "approvedChecksum": "af1469a17cbee1d604f5806e0e46a185cfdb5c9f98cbf48fdd1ae72bedaf25f7",
+      "lfChecksum": "4cb732e0ac0c1f6d98adc2a76693f1396bcdb197a3ac2f5773b3a37984423140",
+      "introductionCommit": "40a1f60d6934dacd831a12fcc7cdff0fe0f24d99"
+    },
+    {
+      "name": "20261124000200_persistence_hardening",
+      "approvedChecksum": "809f557ca5a7a41a6a563ea1813181271016ed7081e923654bcbd963a9b7b867",
+      "lfChecksum": "aec5763816c05641f37d8a9dc34733ad86bf4953d959fd6aa3843f9a3906686c",
+      "introductionCommit": "40a1f60d6934dacd831a12fcc7cdff0fe0f24d99"
+    },
+    {
+      "name": "20261124000300_provider_operations_and_discovery",
+      "approvedChecksum": "5baec47d61fe8a8370da4a427ea7097de6e7a8bf850483653017764613bb9d36",
+      "lfChecksum": "280cdec547f14a2c02fda7aa51595090c342cd6315f8b8f8cace8cc34bc574be",
+      "introductionCommit": "9edc0e791d08b1ccb12ce4515b4d48eea5effbce"
+    },
+    {
+      "name": "20261124000400_browser_request_capabilities",
+      "approvedChecksum": "d654fcaca6f9a240bc12adf49749fb9e8169e22bf4918b868f73d85a7d716c80",
+      "lfChecksum": "0d1db7ad0beaa3573a2c60b9a8d57ba35cb43a1c694213c5b654a5ad235a1912",
+      "introductionCommit": "55a82829cea4350f203d10d9d1becf98044cdadb"
+    },
+    {
+      "name": "20261127000200_service_catalog_v2",
+      "approvedChecksum": "a5a1697a94d752f6aa6c579dd2472914e26a70c901ffab0ef1e844226d51b2d1",
+      "lfChecksum": "910072e987e61969698d65d867f5773936c9b6295817e1647e33f9ede1030dea",
+      "introductionCommit": "a6f6b3a17d11cce9622916550999add156dddaff"
+    },
+    {
+      "name": "20261127000300_worker_onboarding_v2",
+      "approvedChecksum": "3b7def9a2d37819c37b03b6b9f18ed255806c2b458e43f04b406df3e2e033ab5",
+      "lfChecksum": "f889fa5241263acb796d2522bc987430894b24c0c082203593052a7cb96260a5",
+      "introductionCommit": "679c9ba604c4101e5ca570185ba758cd935680c3"
+    }
+  ],
+  "baselineChecksum": "8711c99261f510d78b4d82cd8a2b7559d0fb0ea564639005d89a03966e66266e",
+  "catalogFunctionIdentities": [
+    {
+      "function": "jf_refresh_directory",
+      "arguments": "bid text",
+      "approvedRowChecksum": "5cfe6ccb66d7c5e7524d8e85060121daf0e688aac37c8e3a6d6e2116e000fe1b",
+      "lfRowChecksum": "820ae35638b88d1ae96fe06fc3be9e1d96930cd5b061cf13b6d7b34eeab555fe",
+      "sources": [
+        "20261124000300_provider_operations_and_discovery",
+        "20261127000200_service_catalog_v2",
+        "20261127000300_worker_onboarding_v2"
+      ]
+    },
+    {
+      "function": "jf_service_cents",
+      "arguments": "v jsonb",
+      "approvedRowChecksum": "4ac0ef325220b805b8300130598e6dfa4109062c9663d74b56f0832ccaf3145d",
+      "lfRowChecksum": "94f376880bcf653d52b024cd7a0153a21a046702c00d4d237eecf291700c3416",
+      "sources": [
+        "20261127000200_service_catalog_v2",
+        "20261127000300_worker_onboarding_v2"
+      ]
+    },
+    {
+      "function": "jf_service_offering",
+      "arguments": "",
+      "approvedRowChecksum": "19cba44f99186fab0bdbcb011eb0a167bc01d6f2723e6ab1293176cff5132241",
+      "lfRowChecksum": "4425b1eac033f6ec8d6ceaac93688e4ba84c99279a21fdc369371da1eae1cb9a",
+      "sources": [
+        "20261127000200_service_catalog_v2",
+        "20261127000300_worker_onboarding_v2"
+      ]
+    },
+    {
+      "function": "jf_service_price",
+      "arguments": "p jsonb",
+      "approvedRowChecksum": "a761680080883f146d289752fa6fa6581e8726afed685c9285e8ed47b43af954",
+      "lfRowChecksum": "ec8568d24a4339146a82b68cbe0787c6a800aa4696073d8dc5d667f90a1d6933",
+      "sources": [
+        "20261127000200_service_catalog_v2",
+        "20261127000300_worker_onboarding_v2"
+      ]
+    },
+    {
+      "function": "jf_snapshot_service_price",
+      "arguments": "",
+      "approvedRowChecksum": "3678cdad23b1f00f95f51c8a214612df84bf6a7350e3c5bb3fe77ec67b0c4afa",
+      "lfRowChecksum": "716e6e5d9236e01bb80439a2bd2b6c13dc274a429b1132a2bf08938ff5d98b2a",
+      "sources": [
+        "20261127000200_service_catalog_v2",
+        "20261127000300_worker_onboarding_v2"
+      ]
+    }
+  ]
+}

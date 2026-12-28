@@ -72,6 +72,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         hours(v.hours);
     }
     if (table === "accounts") {
+        if(v.retiredEmail!==undefined){if(!v.deletedAt||v.verifiedAt)throw new AppError("Invalid retired account identity",503);email(v.retiredEmail);}
         if(v.deletedAt!==undefined&&(typeof v.deletedAt!=="string"||!Number.isFinite(Date.parse(v.deletedAt))||new Date(v.deletedAt).toISOString()!==v.deletedAt))throw new AppError("Invalid deletion record",503);
         if (v.onboarding !== undefined) onboardingRecord(v.onboarding);
         email(v.email);

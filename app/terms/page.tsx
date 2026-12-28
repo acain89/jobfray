@@ -5,7 +5,7 @@ export const metadata = pageMetadata("Terms of Service and Privacy Policy", "Job
 export default function TermsPage() {
   return <article className="legal-copy">
     <h1>Terms of Service and Privacy Policy</h1>
-    <p>Effective date: December 21, 2026. JobFray is operated by Andrew Cain, a sole proprietor in Texas, United States.</p>
+    <p>Effective date: December 27, 2026. JobFray is operated by Andrew Cain, a sole proprietor in Texas, United States.</p>
     <h2>What JobFray provides</h2>
     <p>JobFray helps customers discover independent local service providers, request quotes, and book appointments. Worker accounts and JobFray websites are free. Searching, requesting a quote, responding to a quote, and accepting a quote are free. No customer account or mandatory email or SMS verification is required.</p>
     <p>Workers independently describe, price, schedule, and perform their services. Workers collect service payments directly and are responsible for their applicable service-related tax, licensing, and insurance obligations. JobFray does not employ workers, collect their service payments, guarantee workmanship, or insure service performance. Quote requests do not guarantee a response.</p>
@@ -23,7 +23,7 @@ export default function TermsPage() {
     <h2 id="cancellations-refunds">Booking fees, cancellations, and refunds</h2>
     <p>{DISCLOSURE}</p>
     <p>The worker&apos;s fixed price or estimated range is separate from JobFray&apos;s booking fee. An estimated range is not a guaranteed fixed price. The fee and service-price information are disclosed before Checkout. An appointment is confirmed only after verified booking-fee payment, not merely a return from Checkout.</p>
-    <p>Customers can request cancellation and report worker no-shows through their protected confirmation. Arrange date or time changes directly with the other party. JobFray does not manage those arrangements and does not charge an additional fee for them. A no-show report alone does not establish refund eligibility. Refunds remain pending until provider confirmation. JobFray cannot refund service payments it never collected. Applicable legal rights and required refunds are preserved.</p>
+    <p>Customers may cancel through their protected confirmation before the appointment starts. Cancellation is unavailable at or after its start. Customers can report worker no-shows through their protected confirmation. Arrange date or time changes directly with the other party. JobFray does not manage those arrangements and does not charge an additional fee for them. A no-show report alone does not establish refund eligibility. Refunds remain pending until provider confirmation. JobFray cannot refund service payments it never collected. Applicable legal rights and required refunds are preserved.</p>
     <p>JobFray absorbs processing expenses on its own booking fee and maintains transaction records for external accounting and tax compliance. JobFray manages its own applicable tax obligations; workers manage theirs. This does not establish tax exemption or displace applicable collection, disclosure, or marketplace-provider obligations. Historical transactions retain their recorded amounts, policies, and disclosures.</p>
     <p><Link href="/booking-fee">Why JobFray charges a $3 booking fee</Link></p>
     <h2>Accounts, websites, and responsible use</h2>

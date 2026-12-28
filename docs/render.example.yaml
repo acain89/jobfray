@@ -1,11 +1,13 @@
 # REVIEW TEMPLATE ONLY. Resource names/plans are placeholders, not deployment authorization.
+# Existing-service operations are documented in RENDER.md. Do not provision these
+# placeholders or add a second scheduler to adopt the current implementation.
 services:
   - type: web
     name: jobfray-new-web-placeholder
     runtime: node
     plan: PLACEHOLDER_APPROVED_WEB_PLAN
     autoDeployTrigger: off
-    buildCommand: npm ci && npm run db:generate && npm run build
+    buildCommand: npm ci --include=dev --ignore-scripts && npm run db:generate && npm run build
     startCommand: npm run start -- --hostname 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
@@ -47,4 +49,6 @@ databases:
 # Add the remaining validated variables from production.env.example before any authorized provisioning.
 # Migrations run in a separately authorized job with a distinct owner secret, never the web service.
 
-# Customer contact uses browser-bound capabilities; no customer delivery service is required.
+# Customer booking access uses browser-bound capabilities, not required accounts
+# or phone verification. Customer/worker notification email still needs the
+# configured delivery provider. Retention and indexing require separate activation.

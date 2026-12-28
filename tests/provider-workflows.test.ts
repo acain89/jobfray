@@ -19,11 +19,13 @@ async function setup(mode: BusinessMode) {
     const f = await fixture(), idempotencyKey = "production-" + mode, capability = (await createRequestCapability(f.repo, f.business.id, "synthetic-browser-capability-binding", now)).capability;
     let paid = false, delay = 0, requestId = "", amount = 0, refundCalls = 0;
     let refundAmountOverride: number | undefined;
+    let expiresAt=0,expired=false;
     const sid = "cs_test_" + f.business.id;
     const adapter = new StripeAdapter({ key: "sk_test_synthetic", webhookSecrets: [webhook], account: "acct_synthetic", live: false, origin: "https://jobfray.example.test", integrationId: "synthetic" }, async (url, init) => {
         if (delay)
             await new Promise(r => setTimeout(r, delay));
         let value: unknown;
+        if(url.endsWith("/expire"))expired=true;
         if (url.endsWith("/account"))
             value = { id: "acct_synthetic" };
         else if (url.endsWith("/refunds")) {
@@ -35,8 +37,9 @@ async function setup(mode: BusinessMode) {
                 const params = new URLSearchParams(String(init.body));
                 requestId = params.get("client_reference_id")!;
                 amount = Number(params.get("line_items[0][price_data][unit_amount]"));
+                expiresAt=Number(params.get("expires_at"));
             }
-            value = { id: sid, mode: "payment", livemode: false, currency: "usd", client_reference_id: requestId, metadata: { jobfray_request_id: requestId }, payment_method_types: ["card"], amount_total: amount, url: "https://checkout.stripe.com/c/pay/synthetic", status: paid ? "complete" : "open", payment_status: paid ? "paid" : "unpaid", payment_intent: { id: "pi_synthetic", status: "succeeded", currency: "usd", livemode: false, amount: amount, amount_received: amount, metadata: { jobfray_request_id: requestId }, latest_charge: { id: "ch_synthetic", payment_intent: "pi_synthetic", livemode: false, paid: true, currency: "usd", amount, payment_method_details: { type: "card", card: { brand: "visa" } } } } };
+            value = { id: sid, mode: "payment", livemode: false, currency: "usd", client_reference_id: requestId, metadata: { jobfray_request_id: requestId }, payment_method_types: ["card"], amount_total: amount, url: "https://checkout.stripe.com/c/pay/synthetic", expires_at:expiresAt,status: paid ? "complete" : expired?"expired":"open", payment_status: paid ? "paid" : "unpaid", payment_intent: { id: "pi_synthetic", status: paid?"succeeded":"requires_payment_method", currency: "usd", livemode: false, amount: amount, amount_received: amount, metadata: { jobfray_request_id: requestId }, latest_charge: { id: "ch_synthetic", payment_intent: "pi_synthetic", livemode: false, paid: true, currency: "usd", amount, payment_method_details: { type: "card", card: { brand: "visa" } } } } };
         }
         return new Response(JSON.stringify(value));
     }, () => now.getTime());

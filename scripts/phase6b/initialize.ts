@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { libpqTLS, prismaMigrationURL } from './tls';
 import baselineData from './baseline.json';
 import { diagnose, failure, sanitize } from './diagnostics';
+import {verifyMigrationBytes,migrationChecksums,canonicalCatalog,canonicalCatalogSQL} from './migration-integrity.mjs';
 
-export interface Migration { name: string; checksum: string; sql: string }
+export interface Migration { name: string; checksum: string; sql: string; approvedChecksums?:string[] }
 export interface Baseline { postgresMajor: number; schemaChecksum:string; migrations: {name:string; checksum:string}[]; snapshots: unknown[] }
 export interface Target { url: URL; password: string }
 export interface Driver { sql(input:string, target:Target, stage:string):string; secret(candidate:string,roleExists:boolean):string; log(message:string):void }
@@ -33,9 +34,9 @@ export function migrationsFromDisk(base:Baseline):Migration[] {
   if(names.length!==base.migrations.length || base.snapshots.length!==names.length+1 || names.length!==15 || base.postgresMajor!==17) throw new Error('Expected fifteen pinned migrations and sixteen PostgreSQL 17 catalog fixtures.');
   if(createHash('sha256').update(readFileSync('prisma/schema.prisma')).digest('hex')!==base.schemaChecksum)throw new Error('Prisma schema differs from the schema verified against this catalog fixture.');
   return names.map((name,i)=>{
-    const bytes=readFileSync(`prisma/migrations/${name}/migration.sql`),checksum=createHash('sha256').update(bytes).digest('hex');
-    if(base.migrations[i]?.name!==name || base.migrations[i]?.checksum!==checksum) throw new Error('Migration differs from reviewed catalog fixture.');
-    return {name,checksum,sql:bytes.toString('utf8')};
+    if(base.migrations[i]?.name!==name)throw new Error('Migration ordering differs from reviewed fixture.');
+    const bytes=readFileSync(`prisma/migrations/${name}/migration.sql`),approved=base.migrations[i]!.checksum,checksum=verifyMigrationBytes(name,bytes,approved);
+    return {name,checksum,sql:bytes.toString('utf8'),approvedChecksums:migrationChecksums(name,approved)};
   });
 }
 export function scram(password:string):string {
@@ -54,7 +55,7 @@ function ledgerCheck(migrations:Migration[]):string {
     ${assertion('n<='+migrations.length,'Unexpected migration ledger size')}
     FOR r IN SELECT * FROM public._prisma_migrations ORDER BY migration_name LOOP
       i:=i+1;
-      ${assertion(`r.migration_name=(ARRAY[${migrations.map(m=>quote(m.name)).join(',')}])[i] AND r.checksum=(ARRAY[${migrations.map(m=>quote(m.checksum)).join(',')}])[i] AND r.finished_at IS NOT NULL AND r.rolled_back_at IS NULL AND r.applied_steps_count=1`,'Unexpected, incomplete, failed or changed migration ledger')}
+      ${assertion(`r.migration_name=(ARRAY[${migrations.map(m=>quote(m.name)).join(',')}])[i] AND (${migrations.map((m,j)=>`(i=${j+1} AND r.checksum IN (${(m.approvedChecksums??[m.checksum]).map(quote).join(',')}))`).join(' OR ')}) AND r.finished_at IS NOT NULL AND r.rolled_back_at IS NULL AND r.applied_steps_count=1`,'Unexpected, incomplete, failed or changed migration ledger')}
     END LOOP;
   END IF;`;
 }
@@ -67,7 +68,8 @@ export function preflight(migrations:Migration[],base:Baseline):string {
     ${assertion(`(SELECT datconnlimit=-1 OR datconnlimit>=6 FROM pg_database WHERE datname='jobfray')`,'Database connection limit is too small for initial pools and maintenance')}
     ${ledgerCheck(migrations)}
     SELECT (${catalog()}) INTO actual;
-    ${assertion(`actual=(${quote(JSON.stringify(base.snapshots))}::jsonb->n)`,'Catalog does not match committed migration boundary')}
+    actual:=${canonicalCatalogSQL('actual')};
+    ${assertion(`actual=(${quote(JSON.stringify(base.snapshots.map(canonicalCatalog)))}::jsonb->n)`,'Catalog does not match committed migration boundary')}
     FOR r IN SELECT c.relname FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND c.relname<>'_prisma_migrations' LOOP
       EXECUTE format('LOCK TABLE public.%I IN ACCESS EXCLUSIVE MODE',r.relname);
       EXECUTE format('SELECT EXISTS(SELECT FROM public.%I LIMIT 1)',r.relname) INTO STRICT r;

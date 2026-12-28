@@ -1,59 +1,51 @@
-# Render release preparation ? no settings changed
+# Render deployment and operations
 
-This branch is foundation-only and must not replace production without approval.
-Existing JobFray Render service identity, live commit, environment groups, database,
-backup status, jobs, callbacks and auto-deploy remain unverified. The public apex
-and www domains served Squarespace at inventory time. Do not infer Render routing
-from application metadata or alter DNS during foundation work.
+Current operational guide. Earlier foundation-only descriptions are superseded by the implemented service marketplace, durable payments, notifications, retention safeguards and host-specific public discovery. Local acceptance does not verify actual live service settings, credentials, DNS, backups or provider access.
 
-## Proposed web-service settings, after verification/approval
+## Existing-service release prerequisites
 
-| Setting            | Intended value                                                     |
-| ------------------ | ------------------------------------------------------------------ |
-| Resource           | Existing JobFray Node web service, if verified and suitable        |
-| Repository         | acain89/jobfray                                                    |
-| Branch             | Release branch to be approved; never switch during this task       |
-| Root directory     | Repository root                                                    |
-| Node               | 22.x (`.node-version` and package engines)                         |
-| Build command      | `npm ci --ignore-scripts && npm run build`                         |
-| Start command      | `npm run start`                                                    |
-| Health-check path  | `/api/health` (liveness only)                                      |
-| Pre-deploy command | Blank for this foundation; no migration or seed                    |
-| Auto-deploy        | Inspect existing setting before any future push; do not change now |
+Use the existing approved JobFray Node web service, PostgreSQL and authenticated minute scheduler. Do not change live settings merely to match this guide. Verify service/repository/branch identity, current deployment, environment groups, auto-deploy status and rollback ownership before a separately authorized release.
 
-Normal `next start` is used; no mixed standalone output/asset-copy setup. The
-foundation has no database client runtime import and does not need Prisma client
-generation to serve. A later database adapter will require an explicitly reviewed
-client-generation/release step. No persistent disk or scheduled job is needed for
-this foundation. Do not retire existing jobs until their ownership is verified.
+| Setting | Current application requirement |
+|---|---|
+| Runtime | Node 22.x |
+| Install/build | Reviewed `npm ci --include=dev --ignore-scripts`, `npm run db:generate`, then `npm run build`; build tooling must be present even when `NODE_ENV=production` |
+| Start | `npm run start` / normal Next start |
+| Liveness | `/api/health`; not proof of database/provider readiness |
+| Database | Existing verified PostgreSQL identity, TLS CA and restricted application role |
+| Connections | One Prisma connection per web process, role limit two; verify deployment overlap |
+| Worker | Existing authenticated HTTP minute invocation, financial mode and release gates |
+| Pre-deploy | No automatic database mutation implied; review migration acceptance and any new migration separately |
+| Persistent storage | Do not rely on local sandbox files for production data; PostgreSQL and approved media provider are authoritative |
 
-## Environment variables
+Prisma client generation is required by the implemented database adapter. Database initialization commands are not routine deployment commands. Read [migration integrity](MIGRATION_INTEGRITY.md), verify existing ledger/catalog read-only, review grants and take verified backups before any separately authorized existing-database work. Never repair a ledger by replacing hashes.
 
-| Name                      | Foundation requirement                                                                                                                                                                                                                                                                           |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `JOBFRAY_PUBLIC_ORIGIN`   | Exact verified HTTPS public origin, with no path, query, credentials or fragment; local default is http://localhost:3000. `https://www.jobfray.com` is only a future candidate until domain routing is approved. Set before build; static canonical metadata requires a rebuild when it changes. |
-| `NODE_ENV`                | production at runtime; normally supplied by the platform                                                                                                                                                                                                                                         |
-| `NEXT_TELEMETRY_DISABLED` | 1 for verification/builds                                                                                                                                                                                                                                                                        |
-| `PORT`                    | Render-managed; do not replace with a hard-coded port                                                                                                                                                                                                                                            |
-| `DATABASE_URL`            | NOT used by the serving foundation. Only required for explicit Prisma CLI validation/generation; use isolated local credentials for those checks. Preserve any existing production value/settings without copying or overwriting them.                                                           |
+## Configuration review
 
-No Stripe, Cloudinary, Mapbox, JWT or admin-password variables are needed
-by the new serving application. Do not delete existing values, shared environment
-groups, keys or provider accounts: verify ownership, legacy obligations and
-retention first. No new payment/auth/provider secret is generated in this task.
+Review canonical public origin, signing/rotation/receipt capabilities, database URL and TLS identity, release acceptance gates, Stripe account/mode/API version and webhook secret, Resend sender, Turnstile, Cloudinary, geocoding, push keys, trusted ingress/edge secret, worker key, administrator allowlist and service-specific callback origins. Do not print secrets. Ensure sandbox/local test switches are off in public environments. Never mix production and test provider identities.
 
-## Before an eventual release
+No new required environment variable or paid service is introduced by Assignment 5. Existing financial mode uses safe bounded defaults after an authorized deployment. Optional `JOBFRAY_WORKER_*` limits and their validation are listed in [infrastructure operations](INFRASTRUCTURE_OPERATIONS.md); do not add arbitrary high values. Keep one scheduler source. HTTP invocation reuses the web Prisma pool and does not warrant a separate persistent database connection.
 
-- Verify current remote main and the Render live commit; preserve intervening work.
-- Confirm the correct web service/database, custom domains, callbacks and backups.
-- Resolve legacy provider obligations and the product/auth/payment design gates.
-- Review noindex policy; it is deliberately enforced by metadata, robots and HTTP
-  headers throughout this foundation, including private route stubs.
-- Re-run isolated verification; inspect the release diff and obtain approval.
-- Do not merge, push, deploy, seed or apply migrations from these instructions now.
-- Rollback would restore the recorded prior application commit/configuration.
-  Preserve database contents; do not reset or remove tables to roll back code.
+## Worker operations
 
-References: https://render.com/docs/deploy-nextjs-app and
-https://render.com/docs/deploys . These describe platform capabilities, not proof
-of the actual JobFray settings.
+The financial worker serializes Checkout recovery, payment events, refunds, financial reconciliation and hold cleanup. Notifications have an independent delivery budget; historical verification has a separate durable cursor/queue. Provider calls stay outside database transactions; processing leases and fenced writes remain required. The default target is 45 seconds, notifications 100 attempts/tick with concurrency two, historical census 100 rows/tick and historical observation 20 payments/tick. These ceilings depend on provider quotas and latency; they are not production capacity guarantees.
+
+Use the administrator operational console for cached worker health and existing evidence-required retries. Monitor last successful tick, backlog scheduled age, failed/refund review, stale leases and historical progress. Inspect sanitized scheduler/worker logs; do not log contact information, credentials or provider payloads. A failed tick preserves the last successful summary. A silent worker beyond the default five-minute threshold requires investigation. See [payment recovery](PAYMENT_RECOVERY.md) before intervening in unresolved payments.
+
+## Optional activation boundaries
+
+Destructive cleanup remains disabled by default and is independently controlled by the [retention runbook](RETENTION_OPERATIONS.md) and [approval matrix](RETENTION_APPROVAL_MATRIX.md). Review preview counts/protected records, owner-approved scope and a rollback/disable procedure before a separate activation. Deployment alone must not enable cleanup.
+
+Public indexing remains in its existing configured state. Before any separate activation, verify host-specific robots, canonical and sitemap behavior on platform and business hosts, publication/privacy eligibility, wildcard DNS/TLS, no private URLs and preview/local exclusions. Sitemap implementation does not submit to search engines. Do not enable indexing merely to test a release.
+
+## Release acceptance and rollback
+
+Run the full Node suite, guarded build followed sequentially by type checking, ESLint, schema validation, migration/ledger acceptance, disposable payment/retention/lifecycle/appointment tests, database-connection acceptance and relevant HTTP/browser checks. Report unavailable production verification and independently tracked browser acceptance limitations. Never weaken assertions to release.
+
+Confirm live webhook verification/delivery, idempotency account identity, scheduler authorization, notification retry behavior, provider quotas, connection pressure and graceful deployment drain. No mocked test proves these production properties.
+
+Record PostgreSQL backup retention and restore ownership, recovery-point/recovery-time objectives, external-media recovery and a successful isolated restore drill. On rollback, restore reviewed code/configuration while preserving all financial records and operation identities; external charges and refunds are not undone by reverting code. Pause risky mutations if required, reconcile authoritative provider facts, then reopen deliberately. Do not reset database tables as rollback.
+
+## Scaling
+
+Current one-connection processes and a two-slot role support a single active web instance plus deployment overlap. A third connected process is intentionally rejected. More web/worker processes require a separately approved database-wide budget, maintenance reserve and new overlap/pressure acceptance. [Infrastructure operations](INFRASTRUCTURE_OPERATIONS.md) provides workload assumptions, measurement-based upgrade triggers and staged vertical/horizontal/pooler review. No live Render changes or additional recurring costs are required by the local implementation.

@@ -17,9 +17,10 @@ export class ProductionNotifications implements NotificationTransport {
         vapidPrivate?: string;
         vapidSubject?: string;
     }, private transport: Transport = networkTransport,private clock:()=>number=Date.now) { }
-    async send(item: Outbox) {
+    async send(item: Outbox,budget?:import("../core/providers").DeliveryContext) {
+        if(budget?.shouldYield?.())throw new ProviderFailure("WORKER_YIELD",true);
         if (item.channel === "PUSH") {
-            await this.push(item);
+            await this.push(item,budget);
             return;
         }
         if (item.channel !== "EMAIL")
@@ -54,7 +55,7 @@ export class ProductionNotifications implements NotificationTransport {
         try{receipt=await this.email.send(item,context);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
         await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE",payload:{...row.payload,...(receipt?{providerId:receipt.providerId}:{})} }); });
     }
-    private async push(item: Outbox) {
+    private async push(item: Outbox,budget?:import("../core/providers").DeliveryContext) {
         const { vapidPublic, vapidPrivate, vapidSubject } = this.config;
         if (!vapidPublic || !vapidPrivate || !vapidSubject)
             throw new ProviderFailure("PUSH_NOT_CONFIGURED",false);
@@ -62,6 +63,7 @@ export class ProductionNotifications implements NotificationTransport {
             throw new AppError("Push tenant required");
         const devices = await this.repo.transaction([], tx => tx.find("push", { businessId: item.businessId!, accountId: item.destination, active: true }, { limit: 100 }));
         for (const device of devices) {
+            if(budget?.shouldYield?.())throw new ProviderFailure("WORKER_YIELD",true);
             const alive = await this.repo.transaction([], async (tx) => { const sessions = await tx.find("sessions", { accountId: device.accountId, tokenHash: device.sessionHash }); return sessions.some(s => Date.parse(s.expiresAt) > this.clock()); });
             if (!alive) {
                 await this.repo.transaction(["push:" + device.id], tx => tx.put("push", { ...device, active: false }));

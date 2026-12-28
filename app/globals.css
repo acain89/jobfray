@@ -43,6 +43,7 @@ select {
   width: min(1120px, calc(100% - 3rem));
   margin-inline: auto;
 }
+#privacy { scroll-margin-top: 7rem; }
 .site-header {
   background: #fff;
   border-bottom: 1px solid var(--line);
@@ -956,3 +957,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,tex
 .workspace-ui .workspace-quote-history button:enabled:hover:not(.business-site *){background:var(--workspace-line);color:var(--workspace-ink);border-color:var(--workspace-accent)}
 .business-site .button:not(.secondary){background:var(--site-trim);color:var(--site-button-ink);border-color:var(--site-trim);border-radius:var(--site-radius)}
 .business-site .button:not(.secondary):hover{background:var(--site-trim);color:var(--site-button-ink);border-color:var(--site-trim)}
+
+/* Service photos keep a compact, scrollable row; the native dialog preserves keyboard focus. */
+.business-site .service-photos{display:flex;gap:.5rem;overflow-x:auto;max-width:100%;padding:.25rem 0 .5rem;scroll-snap-type:x proximity}
+.business-site .service-photos button{flex:0 0 auto;min-width:44px;padding:0;border:0;border-radius:.4rem;overflow:hidden;scroll-snap-align:start}
+.business-site .service-photos img{display:block;width:clamp(120px,18vw,180px);height:100px;object-fit:cover}
+.service-photo-large{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain}
+.account-settings{margin-top:1rem}
