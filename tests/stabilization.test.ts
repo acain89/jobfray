@@ -93,7 +93,7 @@ test("all administrator reasons have authority-checked, idempotent financial pro
         assert.deepEqual(await f.repo.transaction([], async tx => ({ events: await tx.find("events", {}), snapshots: await tx.find("snapshots", {}) })), facts);
     }
 });
-test("refund authority rejects non-admin, cross-tenant, malformed, missing and revoked issuers", async () => {
+test("refund authority rejects invalid or unbound issuers while preserving previously bound obligations", async () => {
     const f = await settled(), admins = ["owner@example.test"];
     await assert.rejects(requestRefund(f.repo, f.owner.token, [], f.business.id, f.checkout.requestId, "DISCRETIONARY", now));
     await assert.rejects(requestRefund(f.repo, f.owner.token, admins, "other-business", f.checkout.requestId, "DISCRETIONARY", now));
@@ -101,9 +101,14 @@ test("refund authority rejects non-admin, cross-tenant, malformed, missing and r
     const row = await requestRefund(f.repo, f.owner.token, admins, f.business.id, f.checkout.requestId, "DISCRETIONARY", now);
     assert.equal(await f.repo.transaction([], tx => refundAuthorized(tx, row, admins)), true);
     assert.equal(await f.repo.transaction([], tx => refundAuthorized(tx, { ...row, id: "forged", businessId: "other-business" }, admins)), false);
-    assert.equal(await f.repo.transaction([], tx => refundAuthorized(tx, row, [])), false);
-    let calls = 0; await new PaymentOperations(f.repo, adapter({ refund: async () => { calls++; throw Error("forbidden"); } }), f.service, []).run(now);
-    assert.equal(calls, 0); assert.equal((await f.service.confirmation(f.checkout.confirmationToken)).refundState, "FAILED");
+    assert.equal(await f.repo.transaction([], tx => refundAuthorized(tx, row, [])), true, "Issued bound obligations survive grant rotation");
+    const legacy={...row,id:"legacy-unbound-refund"},missing={...row,id:"missing-issuer-refund"};
+    await f.repo.transaction([],async tx=>{for(const [id,actor] of [[legacy.id,f.business.ownerId],[missing.id,"missing-account"]])await tx.put("audits",{id:"audit-"+id,businessId:f.business.id,requestId:f.checkout.requestId,actor:actor!,action:"REFUND_AUTHORIZED:"+id+":DISCRETIONARY",at:now.toISOString()});});
+    assert.equal(await f.repo.transaction([],tx=>refundAuthorized(tx,legacy,admins)),true);
+    assert.equal(await f.repo.transaction([],tx=>refundAuthorized(tx,legacy,[])),false,"Legacy evidence still requires original administrator eligibility");
+    assert.equal(await f.repo.transaction([],tx=>refundAuthorized(tx,missing,admins)),false,"A missing issuer cannot authorize a refund");
+    let calls = 0; await new PaymentOperations(f.repo, adapter({ refund: async () => { calls++; return {id:"re_bound_obligation",state:"succeeded",amountCents:300}; } }), f.service, []).run(now);
+    assert.equal(calls, 1); assert.equal((await f.service.confirmation(f.checkout.confirmationToken)).refundState, "REFUNDED");
     assert.throws(() => storedDocument("refunds", { ...row, state: "succeeded" }));
 });
 test("failed provider refunds project attention without claiming completion", async () => {

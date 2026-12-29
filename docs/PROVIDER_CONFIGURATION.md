@@ -24,7 +24,9 @@ No provider account was connected during Phase 5. In particular, Stripe was not 
 | `JOBFRAY_CONFIRMATION_KEY` | Random secret of at least 32 characters; secure confirmation capabilities |
 | `JOBFRAY_CONFIRMATION_KEY_VERSION` | Signing-key identifier, e.g. `v1` |
 | `JOBFRAY_CONFIRMATION_PREVIOUS_KEYS` | JSON map of preserved old signing versions; default `{}` |
-| `JOBFRAY_ADMIN_EMAILS` | Comma-separated exact verified account emails |
+| `JOBFRAY_ADMIN_EMAILS` | Email eligibility and historical refund validation; never an identity grant alone |
+| `JOBFRAY_ADMIN_ACCOUNT_IDS` | Private comma-separated exact active verified account IDs explicitly granted by the trusted operator; required for interactive administration |
+| `JOBFRAY_EMAIL_REUSE_ENABLED` | Default `0`; set `1` only after compatible code is deployed and every old reader/worker has drained |
 | `JOBFRAY_WORKER_KEY` | Separate random secret, at least 32 characters; Bearer worker authentication |
 | `JOBFRAY_WORKER_MODE` | Default `read_only`; explicitly accepted `nonfinancial` mode handles notifications without payment/cleanup jobs |
 | `JOBFRAY_EDGE_SECRET` | Separate random secret, at least 32 characters; authenticated ingress headers |
@@ -85,3 +87,5 @@ Ingress must strip incoming `x-jf-edge-secret` and `x-jf-client-ip`, derive the 
 Stripe sandbox owner execution and the exact production activation requirements are documented in [STRIPE_SANDBOX_ACTIVATION.md](STRIPE_SANDBOX_ACTIVATION.md). Preparation uses mocks only; actual sandbox interoperability requires owner execution.
 
 Cloudflare/Render infrastructure is now staged in maintenance with the obsolete origin suspended. See [CLOUDFLARE_RENDER_INFRASTRUCTURE.md](CLOUDFLARE_RENDER_INFRASTRUCTURE.md) for configured DNS/TLS, recovery evidence, global ingress enforcement and remaining deployed acceptance. Trusted ingress remains unverified against a deployed rebuild.
+
+For safe staged activation, independent administrator recovery without a business, notification quarantine and the minimum compatible rollback reader, follow [email reuse and administrator recovery](EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md). No migration or new service is required.

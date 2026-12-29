@@ -1,3 +1,4 @@
+import {administratorAllowed} from "./administrator-identity";
 import {assertGeographyWritesAllowed} from "./geography-rollout";
 import {publishedBusiness} from "./public-site-eligibility";
 import {simplifiedServiceHours} from "./time";
@@ -246,7 +247,7 @@ export async function unpublish(repo: Repository, token: string | undefined, bus
 export async function suspend(repo: Repository, token: string | undefined, businessId: string, reason: string, admins: readonly string[], now: Date) {
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const { account } = await session(tx, token, now);
-        if (!admins.includes(account.email))
+        if (!administratorAllowed(account,admins))
             throw new AppError("Forbidden", 403);
         const b = await tx.get("businesses", businessId);
         if (!b)

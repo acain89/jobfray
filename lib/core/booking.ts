@@ -1,3 +1,4 @@
+import {emailDeliveryAllowed} from "./email-recipient";
 import {SERVICE_BOOKING_DAYS} from "../domain/scheduling-policy";
 import {serviceSchedulingResource} from "./appointment-capacity";
 import {CheckoutRecovery} from "./checkout-recovery";
@@ -463,7 +464,7 @@ export class BookingService {
         });
     }
 }
-export async function deliverNotifications(repo: Repository, transport: import("./providers").NotificationTransport, now: Date, limit = 50,options:{deadline?:number;concurrency?:number;clock?:()=>number}={}) {
+export async function deliverNotifications(repo: Repository, transport: import("./providers").NotificationTransport, now: Date, limit = 50,options:{deadline?:number;concurrency?:number;clock?:()=>number;onQuarantined?:()=>void}={}) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new AppError("Invalid notification batch limit");
     const clock=options.clock??(()=>performance.now()),concurrency=options.concurrency??1,deadline=options.deadline??Infinity;
     if(!Number.isInteger(concurrency)||concurrency<1||concurrency>4||Number.isNaN(deadline))throw new AppError("Invalid notification processing budget");
@@ -479,7 +480,10 @@ export async function deliverNotifications(repo: Repository, transport: import("
     await Promise.all(Array.from({length:Math.min(concurrency,batch.length)},async()=>{while(next<batch.length){const row=batch[next++]!;
         if(clock()>=deadline){await repo.transaction(["outbox:"+row.id],async tx=>{const current=await tx.get("outbox",row.id);if(current?.state==="SENDING"&&current.leaseToken===row.leaseToken)await tx.put("outbox",{...current,state:"PENDING",leaseUntil:null});});continue;}
         const owned = await repo.transaction(["outbox:" + row.id], async (tx) => { const current = await tx.get("outbox", row.id); if (!current || current.state !== "SENDING" || current.leaseToken !== row.leaseToken)
-            return false; await tx.put("outbox", { ...current, leaseUntil: new Date(now.getTime() + clock() - began + 60000).toISOString() }); return true; });
+            return false;
+            if(!await emailDeliveryAllowed(tx,current,new Date(now.getTime()+clock()-began))){const blocked={...current,state:"FAILED" as const,failedAt:now.toISOString(),failureCode:"RECIPIENT_IDENTITY_REVIEW",retryable:false,leaseUntil:null};delete blocked.leaseToken;await tx.put("outbox",blocked);return "quarantined" as const;}
+            await tx.put("outbox", { ...current, leaseUntil: new Date(now.getTime() + clock() - began + 60000).toISOString() }); return true; });
+        if(owned==="quarantined"){options.onQuarantined?.();continue;}
         if (!owned)
             continue;
         let sent = false,permanent=false,code="TRANSIENT_DELIVERY",yielded=false;attempted++;
@@ -490,7 +494,7 @@ export async function deliverNotifications(repo: Repository, transport: import("
         catch(error) { if(error instanceof ProviderFailure){permanent=!error.retryable;code=error.code;yielded=code==="WORKER_YIELD";} /* no private data in logs */ }
         await repo.transaction(["outbox:" + row.id], async (tx) => {
             const current = await tx.get("outbox", row.id);
-            if (!current || current.state === "SENT" || current.leaseToken !== row.leaseToken)
+            if (!current || current.state !== "SENDING" || current.leaseToken !== row.leaseToken)
                 return;
             const terminal=!sent&&!yielded&&(permanent||current.attempts+1>=8);
             await tx.put("outbox", { ...current, state: sent ? "SENT" : terminal?"FAILED":"PENDING", ...(terminal?{failureCode:code,failedAt:now.toISOString(),retryable:!permanent}:{}), attempts: current.attempts + (yielded?0:1), leaseUntil: null, availableAt: new Date(now.getTime()+clock()-began+(yielded?1000:Math.min(3600000, 30000 * 2 ** Math.min(current.attempts, 7)))).toISOString() });

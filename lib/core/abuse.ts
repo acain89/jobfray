@@ -1,3 +1,4 @@
+import {administratorAllowed} from "./administrator-identity";
 import {markQuoteWorkflow} from "./quote-workflow";
 import { randomUUID } from "node:crypto";
 import type { Repository,Transaction } from "./repository";
@@ -71,5 +72,5 @@ export class AbuseProtection {
  }
  async list(token:string|undefined,business:string,now:Date,after?:string){return this.repo.transaction([],async tx=>{await ownerScope(tx,token,business,now);const rows=await tx.find("operations",{businessId:business,kind:"ABUSE_BLOCK"},{limit:100,afterId:after,ranges:[{field:"availableAt",operator:"gt",value:now.toISOString()}]});return {items:rows.map(r=>({id:r.id,requestId:String(r.payload.requestId),active:r.payload.active===true,reason:String(r.payload.reason),expiresAt:r.availableAt})),next:rows.length===100?rows.at(-1)!.id:null};});}
 }
-export async function abuseReports(repo:Repository,token:string|undefined,admins:readonly string[],now:Date,after?:string){return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);if(!admins.includes(account.email))throw new AppError("Forbidden",403);return tx.find("operations",{kind:"ABUSE_REPORT"},{limit:100,afterId:after,ranges:[{field:"availableAt",operator:"gt",value:now.toISOString()}]});});}
+export async function abuseReports(repo:Repository,token:string|undefined,admins:readonly string[],now:Date,after?:string){return repo.transaction([],async tx=>{const {account}=await session(tx,token,now);if(!administratorAllowed(account,admins))throw new AppError("Forbidden",403);return tx.find("operations",{kind:"ABUSE_REPORT"},{limit:100,afterId:after,ranges:[{field:"availableAt",operator:"gt",value:now.toISOString()}]});});}
 export async function expireAbuseRecords(repo:Repository,now:Date){return repo.transaction(["abuse-cleanup"],async tx=>{const rows=await tx.find("operations",{},{limit:100,oneOf:{field:"kind",values:["ABUSE_BLOCK","ABUSE_REPORT","ABUSE_QUOTE","ABUSE_RETRY"]},ranges:[{field:"availableAt",operator:"lte",value:now.toISOString()}]});for(const row of rows)await tx.remove("operations",row.id);return rows.length;});}

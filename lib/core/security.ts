@@ -1,3 +1,5 @@
+import {emailBinding} from "./email-recipient";
+import {emailRetirementKey,releaseDeletedEmail,registrationAddress} from "./account-email";
 import { emptyOnboarding } from "../domain/onboarding";
 import { newPasswordError } from "../domain/password";
 import { validEntryContext } from "../marketing";
@@ -51,7 +53,8 @@ export async function audit(tx: Transaction, businessId: string | null, action: 
 export async function enqueue(tx: Transaction, mail: Omit<Outbox, "id" | "state" | "attempts" | "availableAt" | "leaseUntil" | "leaseToken">, now: Date) {
     if ((await tx.find("outbox", { key: mail.key })).length)
         return;
-    await tx.put("outbox", { ...mail, id: randomUUID(), state: "PENDING", attempts: 0, availableAt: now.toISOString(), leaseUntil: null });
+    const recipientAccountId=mail.channel==="EMAIL"?await emailBinding(tx,mail):undefined,retirement=mail.channel==="EMAIL"?await tx.get("operations",emailRetirementKey(mail.destination)):null;
+    await tx.put("outbox", { ...mail,...(recipientAccountId?{recipientAccountId}:{}),...(typeof retirement?.payload.generation==="string"?{emailGeneration:retirement.payload.generation}:{}),createdAt:now.toISOString(), id: randomUUID(), state: "PENDING", attempts: 0, availableAt: now.toISOString(), leaseUntil: null });
 }
 export async function rateLimit(repo: Repository, key: string, limit: number, now: Date, minutes = 15, cost = 1) {
     if(!Number.isSafeInteger(cost)||cost<1||cost>limit)throw new AppError("Invalid request budget");
@@ -73,11 +76,12 @@ export async function register(repo: Repository, input: unknown, now: Date,brows
         email?: unknown;
         password?: unknown;
         entry?: unknown;
-    }, address = email(v.email);
+    }, address = registrationAddress(email(v.email));
     const entry = v.entry === undefined || v.entry === null ? null : validEntryContext(v.entry);
     if (entry === undefined) throw new AppError("Choose a valid starting point");
     await rateLimit(repo, "register:" + address, 4, now, 60);
     const encoded = await passwordHash(v.password);
+    await releaseDeletedEmail(repo,address,now);
     await mailCooldown(repo, "verification", address, now);
     return repo.transaction(["account:" + address], async (tx) => {
         const existing = (await tx.find("accounts", { email: address }))[0];
@@ -219,7 +223,8 @@ async function issueRegistrationTicket(tx:Transaction,accountId:string|null,enco
 }
 /** Browser-bound correction of an unverified registration; never merges into another account. */
 export async function correctRegistrationEmail(repo:Repository,raw:string|undefined,browserProof:string,address:unknown,now:Date){
- const normalized=email(address);await rateLimit(repo,"registration-correction:"+hash(browserProof),4,now,60);
+ const normalized=registrationAddress(email(address));await rateLimit(repo,"registration-correction:"+hash(browserProof),4,now,60);
+ await releaseDeletedEmail(repo,normalized,now);
  await mailCooldown(repo,"verification",normalized,now);
  const hint=await repo.transaction([],async tx=>{const token=raw?(await tx.find("tokens",{hash:hash(raw),purpose:"REQUEST_CAPABILITY"}))[0]:undefined;return {token,account:token?await tx.get("accounts",token.subject):null};});
  await repo.transaction(["account:"+normalized,...(hint.account?["account:"+hint.account.id,"account:"+hint.account.email]:[])],async tx=>{

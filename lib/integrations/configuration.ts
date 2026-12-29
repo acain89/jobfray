@@ -14,6 +14,7 @@ export function providerConfiguration(env: Readonly<Record<string, string | unde
     const admins = required("JOBFRAY_ADMIN_EMAILS").split(",");
     if (admins.some(v => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)))
         throw new Error("Invalid administrator allowlist");
+    if(env.JOBFRAY_ADMIN_ACCOUNT_IDS&&env.JOBFRAY_ADMIN_ACCOUNT_IDS.split(",").some(id=>!/^[A-Za-z0-9_-]{1,100}$/.test(id)))throw new Error("Invalid administrator identity pins");
     const host = required("JOBFRAY_BASE_HOST");
     if (!/^[a-z0-9.-]+$/.test(host) || new URL(origin).hostname !== host)
         throw new Error("Canonical domain and base host must match");

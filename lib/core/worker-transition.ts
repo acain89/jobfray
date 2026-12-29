@@ -14,7 +14,7 @@ export async function nonfinancialWorker(
     if (env.JOBFRAY_WORKER_MODE !== "nonfinancial" || env.JOBFRAY_PRODUCTION_PROVIDERS !== "1"
         || env.JOBFRAY_PROVIDER_OPERATIONS_ENABLED !== "1" || env.JOBFRAY_RELEASE_PROVIDERS_VERIFIED !== "1")
         throw new AppError("Nonfinancial worker transition is not authorized", 403);
-    const {attempted}=await drainNotifications(repo,notifications,workerConfiguration(env),now);
-    return { mode: "nonfinancial", authenticated: true, notificationAttempts: attempted,
-        financialOperationsExecuted: false, mutationsExecuted: attempted > 0 };
+    const {attempted,quarantined}=await drainNotifications(repo,notifications,workerConfiguration(env),now);
+    return { mode: "nonfinancial", authenticated: true, notificationAttempts: attempted, notificationQuarantined:quarantined,
+        financialOperationsExecuted: false, mutationsExecuted: attempted+quarantined > 0 };
 }

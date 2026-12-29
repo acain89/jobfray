@@ -1,3 +1,4 @@
+import {retireAccountEmail} from "./account-email";
 import {notifyQuoteClosure} from "./quote-notifications";
 import type {Repository,Transaction} from "./repository";
 import {session,verificationCredentials,verifyPassword,rateLimit,audit,hash} from "./security";
@@ -27,7 +28,7 @@ export async function deleteUnverifiedAccount(repo:Repository,address:unknown,pa
 }
 async function retireAccount(repo:Repository,owner:import("./model").Account,token:string|undefined,businessId:string|null|undefined,now:Date,unverified=false,attempt=0,completionId?:string,clock?:()=>Date):Promise<{deleted:boolean}>{
  const hint=await repo.transaction([],async tx=>(await tx.find("businesses",{ownerId:owner.id},{limit:2}))[0]);
- return repo.transaction(["account:"+owner.id,...(hint?["tenant:"+hint.id]:[])],async tx=>{
+ return repo.transaction(["account:"+owner.email,"account:"+owner.id,...(hint?["tenant:"+hint.id]:[])],async tx=>{
   now=clock?.()??now;
   if(!unverified&&(await session(tx,token,now)).account.id!==owner.id)throw new AppError("Sign in again",401);
   const current=await tx.get("accounts",owner.id),businesses=await tx.find("businesses",{ownerId:owner.id},{limit:2}),business=businesses[0];
@@ -47,7 +48,7 @@ async function retireAccount(repo:Repository,owner:import("./model").Account,tok
   // Retained business row reserves this slug forever, even if the site was never published.
   await tx.put("businesses",{...business,status:"SUSPENDED",directory:false,pushEnabled:false,suspensionReason:"Account deleted; website address permanently retired.",revision:business.revision+1});
   }
-  await tx.put("accounts",{...current,...(unverified?{retiredEmail:current.email,email:"deleted+"+current.id+"@accounts.invalid"}:{}),deletedAt:now.toISOString(),passwordHash:"scrypt-v2-32768-8-3:deleted:"+"0".repeat(128)});
+  await retireAccountEmail(tx,{...current,deletedAt:now.toISOString(),passwordHash:"scrypt-v2-32768-8-3:deleted:"+"0".repeat(128)},now);
   await revoke(tx,"sessions",{accountId:owner.id},row=>tx.remove("sessions",row.id));
   await revoke(tx,"tokens",{subject:owner.id},row=>row.usedAt?Promise.resolve():tx.put("tokens",{...row,usedAt:now.toISOString()}));
   await revoke(tx,"push",{accountId:owner.id},row=>tx.put("push",{...row,active:false}));

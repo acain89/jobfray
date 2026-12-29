@@ -1,3 +1,4 @@
+import {pinFixtureAdministrator} from "./administrator-fixture";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
@@ -23,7 +24,7 @@ async function fixture(){
 }
 async function records(f:Awaited<ReturnType<typeof fixture>>){return f.repo.transaction([],async tx=>({request:await tx.get("requests",f.request.id),appointment:await appointmentRecord(tx,f.request),events:await tx.find("events",{}),snapshots:await tx.find("snapshots",{}),refunds:await tx.find("refunds",{}),allocations:await tx.find("allocations",{}),outbox:await tx.find("outbox",{})}));}
 async function close(f:Awaited<ReturnType<typeof fixture>>,at:Date){return deleteAccount(f.repo,f.owner.token,f.business.id,password,"DELETE",at);}
-async function admin(f:Awaited<ReturnType<typeof fixture>>){const email="support@example.test";await register(f.repo,{email,password},now);const body=await f.repo.transaction([],async tx=>(await tx.find("outbox",{kind:"VERIFY_EMAIL",destination:email}))[0]!.body);await consumeAccountToken(f.repo,body,"VERIFY_EMAIL",null,now);return {...await login(f.repo,email,password,now),email};}
+async function admin(f:Awaited<ReturnType<typeof fixture>>){const email="support@example.test";await register(f.repo,{email,password},now);const body=await f.repo.transaction([],async tx=>(await tx.find("outbox",{kind:"VERIFY_EMAIL",destination:email}))[0]!.body);await consumeAccountToken(f.repo,body,"VERIFY_EMAIL",null,now);const signed=await login(f.repo,email,password,now);await pinFixtureAdministrator(f.repo,signed.token,now);return {...signed,email};}
 
 for(const [label,offset,expected]of [["one millisecond before start",-1,"FUTURE"],["exactly at start",0,"IN_PROGRESS"],["after start",1,"IN_PROGRESS"]]as const)test("closure boundary: "+label,async()=>{
  const f=await fixture(),at=new Date(Date.parse(f.request.start!)+offset),before=await records(f);assert.equal(appointmentTiming(before.appointment,at),expected);await close(f,at);const after=await records(f);

@@ -242,6 +242,10 @@ export interface PaymentEvent {
     processedAt: string;
 }
 export interface Outbox {
+    recipientAccountId?:string;
+    emailGeneration?:string;
+    recipientReauthorized?:boolean;
+    createdAt?:string;
     id: string;
     businessId: string | null;
     destination: string;

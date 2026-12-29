@@ -111,3 +111,7 @@ Failures were retained and investigated, not skipped or suppressed:
 - The optional checkpoint comparison initially paused geography before an asynchronous shared synthetic fixture finished preparing. Awaiting fixture readiness before applying the pause corrected the diagnostic; the gate continued rejecting paused geographic writes as intended.
 
 No dependency updates, environment-file edits, schema changes, migrations, historical financial/policy rewrites, staging, commits, pushes or deployments were performed. Production pending obligations and live administrator/provider readiness require the owner checks above. Existing authorized refunds remain processable; do not infer that deployment cancels previously queued obligations.
+
+## Assignment 29 deployment addendum
+
+The no-new-environment statement above describes Assignment 28 only. Assignment 29 adds staged email retirement and explicit administrator ID pins; use [the identity recovery runbook](EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md) for current deployment/rollback instructions. Email allowlisting alone no longer grants administrator access. Keep original administrator email eligibility for outstanding legacy refund authorizations; new bound audit evidence preserves new obligations through retirement/grant rotation. The appointment classification, preserved historical refunds and independent claim resolution described above remain unchanged.

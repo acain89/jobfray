@@ -67,3 +67,7 @@ Warm-cache isolated discovery measurements (three measured iterations, five quer
 No production database, provider, configuration, indexing or retention activation was performed. Production statuses and provider behavior remain unverified locally. Historical migrations, schema, environment files and powershell_script.txt were not changed.
 
 Assignment 28 supersedes the retained-checkpoint recommendation: deploy and retain the corrected refund-protection checkpoint before normal activation. Current terms/consent now link the December 29 release; all December 28 readers and archives remain supported. See [the incremental refund-protection runbook](ACCOUNT_DELETION_REFUND_PROTECTION.md).
+
+## Assignment 29 rollback compatibility
+
+Directory/geography checkpoint settings remain supported. After verified email retirement writes, a rollback must also retain the new retired-identity readers, notification recipient guards and explicit administrator-ID checks. The old 228477a/53d6a2e binaries are not compatible rollback artifacts. See [identity rollout and recovery](EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md). This does not activate directory policy acceptance, geographic writes, retention or external indexing.

@@ -1,3 +1,4 @@
+import {emailDeliveryAllowed} from "../core/email-recipient";
 import {displayPhone} from "../domain/presentation";
 import { ProviderFailure } from "./provider-failure";
 import { randomUUID } from "node:crypto";
@@ -27,6 +28,7 @@ export class ProductionNotifications implements NotificationTransport {
         if (item.channel !== "EMAIL")
             throw new AppError("Unsupported notification channel", 400);
         const id = "notification:" + hash(item.key), now = new Date(this.clock());
+        if(!await this.repo.transaction([],tx=>emailDeliveryAllowed(tx,item,now)))throw new ProviderFailure("RECIPIENT_IDENTITY_REVIEW",false);
         const state = await this.repo.transaction([id], async (tx) => {
             const previous = await tx.get("operations", id);
             if (previous?.state === "DONE")
@@ -53,7 +55,7 @@ export class ProductionNotifications implements NotificationTransport {
             throw new ProviderFailure("DELIVERY_UNCERTAIN",false);
         let receipt:void|{providerId:string};
         const context=await this.repo.transaction([],async tx=>{const row=await tx.get("operations",id);return typeof row?.payload.confirmationDetails==="string"?{confirmationDetails:row.payload.confirmationDetails}:undefined;});
-        try{receipt=await this.email.send(item,context);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
+        try{if(!await this.repo.transaction([],tx=>emailDeliveryAllowed(tx,item,new Date(this.clock()))))throw new ProviderFailure("RECIPIENT_IDENTITY_REVIEW",false);receipt=await this.email.send(item,context);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
         await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE",payload:{...row.payload,...(receipt?{providerId:receipt.providerId}:{})} }); });
     }
     private async push(item: Outbox,budget?:import("../core/providers").DeliveryContext) {

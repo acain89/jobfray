@@ -29,7 +29,11 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         if(v.kind==="RECEIPT_STATE"){keys(p,["legacyDisabled","revoked","changedAt"]);if(p.legacyDisabled!==true||typeof p.revoked!=="boolean"||typeof p.changedAt!=="string"||!Number.isFinite(Date.parse(p.changedAt))||!v.businessId)throw new AppError("Invalid receipt revocation",503);}
     }
     if(table==="operations"&&(v.kind==="FINANCIAL_FACT"||v.kind==="FINANCIAL_STATE")){const p=record(v.payload);financialFacts(p.facts);if(!v.businessId||v.state!=="DONE")throw new AppError("Invalid financial scope",503);}
-    if(table==="outbox"){if(!["PENDING","SENDING","SENT","FAILED"].includes(String(v.state)))throw new AppError("Invalid delivery state",503);if(v.failureCode!==undefined)string(v.failureCode,80);}
+    if(table==="operations"&&v.kind==="EMAIL_RETIREMENT"){
+        const p=record(v.payload);keys(p,["accountId","generation","retiredAt"]);string(p.accountId,100);string(p.generation,100);
+        if(!/^email-retirement:[a-f0-9]{64}$/.test(v.id as string)||v.businessId!==null||v.state!=="DONE"||v.attempts!==0||v.leaseUntil!==null||typeof p.retiredAt!=="string"||!Number.isFinite(Date.parse(p.retiredAt)))throw new AppError("Invalid email retirement evidence",503);
+    }
+    if(table==="outbox"){if(!["PENDING","SENDING","SENT","FAILED"].includes(String(v.state)))throw new AppError("Invalid delivery state",503);if(v.failureCode!==undefined)string(v.failureCode,80);if(v.recipientAccountId!==undefined)string(v.recipientAccountId,100);if(v.emailGeneration!==undefined)string(v.emailGeneration,100);if(v.recipientReauthorized!==undefined&&typeof v.recipientReauthorized!=="boolean")throw new AppError("Invalid recipient authorization",503);if(v.createdAt!==undefined&&(typeof v.createdAt!=="string"||!Number.isFinite(Date.parse(v.createdAt))))throw new AppError("Invalid notification creation time",503);}
     if(table==="operations"&&v.kind==="REVIEW_REPORT"){reviewReport(v.payload);if(!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid report scope",503);}
     if(table==="operations"&&v.kind==="VERIFIED_REVIEW"){const r=verifiedReview(v.payload);if(v.id!=="review:"+r.requestId||!v.businessId||v.state!=="DONE"||v.leaseUntil!==null)throw new AppError("Invalid review scope",503);}
     if(table==="operations"&&v.kind==="APPOINTMENT"){const a=appointmentDocument(v.payload);if(v.businessId!==a.businessId||v.id!=="appointment:"+a.requestId||v.state!=="DONE")throw new AppError("Invalid appointment scope",503);}
@@ -72,7 +76,7 @@ export function storedDocument<K extends Table>(table: K, input: unknown): Table
         hours(v.hours);
     }
     if (table === "accounts") {
-        if(v.retiredEmail!==undefined){if(!v.deletedAt||v.verifiedAt)throw new AppError("Invalid retired account identity",503);email(v.retiredEmail);}
+        if(v.retiredEmail!==undefined){if(!v.deletedAt||typeof v.email!=="string"||!v.email.endsWith("@accounts.invalid"))throw new AppError("Invalid retired account identity",503);email(v.retiredEmail);}
         if(v.deletedAt!==undefined&&(typeof v.deletedAt!=="string"||!Number.isFinite(Date.parse(v.deletedAt))||new Date(v.deletedAt).toISOString()!==v.deletedAt))throw new AppError("Invalid deletion record",503);
         if (v.onboarding !== undefined) onboardingRecord(v.onboarding);
         email(v.email);

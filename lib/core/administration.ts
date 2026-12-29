@@ -1,3 +1,4 @@
+import {administratorAllowed} from "./administrator-identity";
 import {retentionBatch} from "./retention";
 import { isAdminRefundReason, refundAuthorizationAction } from "./refund-authorization";
 import { randomUUID } from "node:crypto";
@@ -10,7 +11,7 @@ export async function adminOverview(repo: Repository, token: string | undefined,
 } = {}) {
     return repo.transaction([], async (tx) => {
         const { account } = await session(tx, token, now);
-        if (!admins.includes(account.email))
+        if (!administratorAllowed(account,admins))
             throw new AppError("Forbidden", 403);
         const businesses = await tx.find("businesses", {}, { limit: 100, afterId: cursors.business }), refunds = await tx.find("refunds", {}, { limit: 100, afterId: cursors.refund });
         return { alerts: await tx.find("operations", { state: "FAILED" }, { limit: 100 }), businesses: businesses.map(b => ({ id: b.id, name: b.name, status: b.status })), refunds, businessCursor: cursors.business ?? null, refundCursor: cursors.refund ?? null, nextBusinessCursor: businesses.length === 100 ? businesses.at(-1)!.id : null, nextRefundCursor: refunds.length === 100 ? refunds.at(-1)!.id : null };
@@ -21,7 +22,7 @@ export async function requestRefund(repo: Repository, token: string | undefined,
         throw new AppError("Invalid remediation reason");
     return repo.transaction(["tenant:" + businessId], async (tx) => {
         const { account } = await session(tx, token, now);
-        if (!admins.includes(account.email))
+        if (!administratorAllowed(account,admins))
             throw new AppError("Forbidden", 403);
         const request = await tx.get("requests", requestId);
         if (!request || request.businessId !== businessId)
@@ -40,6 +41,7 @@ export async function requestRefund(repo: Repository, token: string | undefined,
         await tx.put("refunds", refund);
         await tx.put("requests", { ...request, payment: "REFUND_REQUIRED", refundReason: reason });
         await audit(tx, businessId, refundAuthorizationAction(refund), account.id, now, requestId);
+        await audit(tx,businessId,"REFUND_ADMINISTRATOR_BOUND:"+refund.id,account.id,now,requestId);
         return refund;
     });
 }
@@ -47,7 +49,7 @@ export async function simulateRefund(repo: Repository, token: string | undefined
     string(refundId, 80);
     return repo.transaction(["refund:" + refundId], async (tx) => {
         const { account } = await session(tx, token, now);
-        if (!admins.includes(account.email))
+        if (!administratorAllowed(account,admins))
             throw new AppError("Forbidden", 403);
         const refund = await tx.get("refunds", refundId);
         if (!refund)

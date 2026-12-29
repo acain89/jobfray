@@ -112,3 +112,7 @@ For the final owner-run release procedure, use the [launch activation checklist]
 See [the refinement runbook](docs/POST_DEPLOYMENT_REFINEMENTS.md) for account recovery, actual private-location travel eligibility, ZIP-only discovery limits, permanent addresses, scheduling presentation and controlled release verification.
 
 Account closure and historical refund safeguards: see [the Assignment 28 runbook](docs/ACCOUNT_DELETION_REFUND_PROTECTION.md) before deploying or selecting a rollback checkpoint.
+
+## Email reuse and administrator recovery
+
+See [safe email reuse and administrator recovery](docs/EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md) before deployment. Private `JOBFRAY_ADMIN_ACCOUNT_IDS` pins are now required for interactive administrator access in addition to verified email eligibility. `JOBFRAY_EMAIL_REUSE_ENABLED` defaults to 0; enable 1 only after all old instances have drained. Deleted identities remain historical records; registration creates a fresh identity requiring new email verification, never restores ownership. Recovery does not require publishing a business. Older releases are not safe rollback targets after verified retirement writes.

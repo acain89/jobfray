@@ -1,3 +1,4 @@
+import {emailRetirementKey} from "../lib/core/account-email";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { nonfinancialWorker } from "../lib/core/worker-transition";
@@ -20,15 +21,15 @@ test("notification-only worker requires every independent opt-in before touching
 test("notification-only worker can deliver a synthetic outbox item with Checkout off and no payment or cleanup operations", async () => {
     const repo = new MemoryRepository(), now = new Date("2026-11-24T00:00:00Z");
     await repo.transaction([], tx => tx.put("outbox", { id: "synthetic", businessId: null, key: "synthetic-only", destination: "owner@example.test", channel: "EMAIL", kind: "TEST", body: "synthetic", state: "PENDING", attempts: 0, availableAt: now.toISOString(), leaseUntil: null }));
-    const original = repo.transaction.bind(repo);
+    const original = repo.transaction.bind(repo);let recipientChecks=0;
     repo.transaction = (locks, fn) => original(locks, tx => fn(new Proxy(tx, { get(target, property) {
         const value = Reflect.get(target, property);
         if (typeof value !== "function") return value;
-        return (...args: unknown[]) => { assert.equal(args[0], "outbox", "notification-only worker must not touch payment, refund or cleanup tables"); return Reflect.apply(value, target, args); };
+        return (...args: unknown[]) => { if(args[0]==="operations"){assert.equal(property,"get");assert.equal(args[1],emailRetirementKey("owner@example.test"));recipientChecks++;}else assert.equal(args[0], "outbox", "notification-only worker must not touch payment, refund or cleanup tables"); return Reflect.apply(value, target, args); };
     } })));
     let sent = 0;
     const result = await nonfinancialWorker(repo, { send: async () => { sent++; } }, accepted, now);
-    assert.equal(sent, 1); assert.equal(result.mode, "nonfinancial"); assert.equal(result.financialOperationsExecuted, false); assert.equal(result.mutationsExecuted, true);
+    assert.equal(sent, 1);assert.equal(recipientChecks,1); assert.equal(result.mode, "nonfinancial"); assert.equal(result.financialOperationsExecuted, false); assert.equal(result.mutationsExecuted, true);
     assert.equal((await repo.transaction([], tx => tx.get("outbox", "synthetic")))?.state, "SENT");
 });
 
@@ -70,3 +71,8 @@ test("authenticated worker route selects notification-only execution with Checko
         if (previousRuntime) Object.defineProperty(globalThis, "jobfrayRuntime", previousRuntime); else Reflect.deleteProperty(globalThis, "jobfrayRuntime");
     }
 });
+
+
+test("quarantined recipient decisions do not starve fresh mail and are observable",async()=>{const repo=new MemoryRepository(),now=new Date("2026-12-29T12:00:00Z");await repo.transaction([],async tx=>{for(let n=0;n<61;n++)await tx.put("outbox",{id:n===60?"z-fresh":"stale-"+String(n).padStart(3,"0"),businessId:null,key:"quarantine-fixture:"+n,destination:"owner@example.test",channel:"EMAIL",kind:n===60?"TEST":"SECURITY",body:"Synthetic fixture only",state:"PENDING",attempts:0,availableAt:now.toISOString(),leaseUntil:null});});const sent:string[]=[];const result=await nonfinancialWorker(repo,{send:async row=>{sent.push(row.id);}},accepted,now);assert.deepEqual(sent,["z-fresh"]);assert.equal(result.notificationAttempts,1);assert.equal(result.notificationQuarantined,60);assert.equal(result.mutationsExecuted,true);assert.equal(await repo.transaction([],tx=>tx.count("outbox",{state:"FAILED"})),60);});
+
+test("quarantine-only work obeys the worker quota and reports actual mutations",async()=>{const repo=new MemoryRepository(),now=new Date("2026-12-29T12:00:00Z");await repo.transaction([],async tx=>{for(let n=0;n<25;n++)await tx.put("outbox",{id:"stale-"+n,businessId:null,key:"bounded-quarantine:"+n,destination:"owner@example.test",channel:"EMAIL",kind:"SECURITY",body:"Synthetic fixture only",state:"PENDING",attempts:0,availableAt:now.toISOString(),leaseUntil:null});});const transport={send:async()=>{throw Error("Stale mail must not be dispatched");}},config={...accepted,JOBFRAY_WORKER_NOTIFICATION_LIMIT:"20"};const first=await nonfinancialWorker(repo,transport,config,now);assert.equal(first.notificationAttempts,0);assert.equal(first.notificationQuarantined,20);assert.equal(first.mutationsExecuted,true);assert.equal(await repo.transaction([],tx=>tx.count("outbox",{state:"PENDING"})),5);const second=await nonfinancialWorker(repo,transport,config,now);assert.equal(second.notificationQuarantined,5);assert.equal(second.notificationAttempts,0);assert.equal(second.mutationsExecuted,true);});

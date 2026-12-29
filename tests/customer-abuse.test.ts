@@ -1,3 +1,4 @@
+import {pinFixtureAdministrator} from "./administrator-fixture";
 import {bookingAcceptance} from "../lib/policies/booking-consent";
 import { confirmFixtureGeography } from "./public-geography-fixture";
 import test from "node:test";
@@ -17,7 +18,7 @@ import type { Selection } from "../lib/core/model";
 import { storedDocument } from "../lib/core/documents";
 const now=new Date("2026-11-27T12:00:00Z"),key="Synthetic customer abuse key ".repeat(3).trim(),password="Synthetic secure password 42!";
 async function fixture(repo=new MemoryRepository(),email="owner@example.test",slug="test-worker"){
- await register(repo,{email,password},now);const verification=await repo.transaction([],async tx=>(await tx.find("outbox",{destination:email,kind:"VERIFY_EMAIL"}))[0]!.body);await consumeAccountToken(repo,verification,"VERIFY_EMAIL",null,now);const owner=await login(repo,email,password,now);
+ await register(repo,{email,password},now);const verification=await repo.transaction([],async tx=>(await tx.find("outbox",{destination:email,kind:"VERIFY_EMAIL"}))[0]!.body);await consumeAccountToken(repo,verification,"VERIFY_EMAIL",null,now);const owner=await login(repo,email,password,now);await pinFixtureAdministrator(repo,owner.token,now);
  const b=await saveProfile(repo,owner.token,{name:"Synthetic worker",slug,category:"other",description:"Local care",email,phone:"+15125550123",address:"100 Test Lane, Austin, TX 78701",addressPublic:false,city:"Austin",zip:"78701",latitude:30.271,longitude:-97.743,timeZone:"America/Chicago",modes:["SERVICE"],directory:true},now);
  await saveWorkerDetails(repo,owner.token,b.id,{workerName:"Private worker",licensed:"NO",insured:"NO"},now);const resource=await saveResource(repo,owner.token,b.id,null,{name:"Appointments",capacity:100,hours:{weekly:Object.fromEntries(Array.from({length:7},(_,n)=>[n,[{start:0,end:1440}]])),exceptions:{},blocked:[]}},now);
  const offering=await saveOffering(repo,owner.token,b.id,null,{name:"Care",description:"Professional local care",active:true,resourceId:resource.id,photos:[],configurations:[{mode:"SERVICE",price:{kind:"FIXED",cents:5000},fulfillments:["STOREFRONT"],radiusMiles:0,durationMinutes:60,bufferBefore:0,bufferAfter:0,noticeMinutes:0}]},now);
