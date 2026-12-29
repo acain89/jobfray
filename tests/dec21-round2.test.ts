@@ -50,12 +50,12 @@ for(const change of ["duration","price","deactivate","add","increase-capacity","
 test("all curated banner and description colors retain readable contrast",()=>{for(const trim of TRIM_COLORS)assert.ok(contrastRatio(trim,foreground(trim))>=4.5);for(const color of [...COMPONENT_COLORS,...HISTORICAL_COMPONENT_COLORS]){const inset=descriptionSurface(color);assert.notEqual(inset.background.toLowerCase(),color.toLowerCase());assert.ok(contrastRatio(inset.background,inset.ink)>=4.5);}});
 
 
-test("deleting an appointment with a pending no-show claim preserves evidence and records cancellation rather than account closure",async()=>{
+test("deleting an appointment with a pending no-show claim preserves independent review without automatic refund",async()=>{
  const f=await fixture(),r=await book(f),later=new Date("2026-11-24T18:00:00Z");
  await new Appointments(f.repo,f.geo).customer(r.confirmationToken,r.requestId,"no-show",{evidence:"Synthetic arrival claim retained for audit"},later);
  await archiveJob(f.repo,f.owner.token,f.business.id,r.requestId,1,later);
- const c=await f.service.confirmation(r.confirmationToken);assert.equal(c.appointment?.state,"WORKER_CANCELLED");assert.equal(c.appointment?.noShowStatus,"RESOLVED_BY_CANCELLATION");
- const claim=await f.repo.transaction([],tx=>tx.get("operations","no-show:"+r.requestId));assert.equal(claim?.state,"DONE");assert.equal(claim?.payload.decision,"WORKER_CANCELLED");assert.equal(claim?.payload.evidence,"Synthetic arrival claim retained for audit");assert.equal(await f.repo.transaction([],tx=>tx.count("refunds",{requestId:r.requestId})),1);
+ const c=await f.service.confirmation(r.confirmationToken);assert.equal(c.appointment?.state,"NO_SHOW_REPORTED");assert.equal(c.appointment?.noShowStatus,"PENDING");
+ const claim=await f.repo.transaction([],tx=>tx.get("operations","no-show:"+r.requestId));assert.equal(claim?.state,"PENDING");assert.equal(claim?.payload.decision,undefined);assert.equal(claim?.payload.evidence,"Synthetic arrival claim retained for audit");assert.equal(await f.repo.transaction([],tx=>tx.count("refunds",{requestId:r.requestId})),0);
 });
 
 

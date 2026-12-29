@@ -61,7 +61,7 @@ test("public launch disclosures retain privacy, refund and tax safeguards withou
  const terms=readFileSync("app/terms/page.tsx","utf8"),fees=readFileSync("components/PaymentDisclosures.tsx","utf8");
  assert.match(readFileSync("app/terms/versions/2026-12-27/page.tsx","utf8"),/Effective date: December 27, 2026/);
  for(const text of ["automatically participates", "including businesses that previously chose not to appear", "straight-line distance", "inclusive of the configured travel limit", "perfect location secrecy is not guaranteed"])assert.ok(terms.includes(text),text);
- for(const text of ["self-reported, not independently verified","180 days","not promises of automatic deletion","helpdesk@rentfray.com","does not establish tax exemption","pending until provider confirmation","Effective date: December 28, 2026","Andrew Cain, a sole proprietor in Texas, United States","Cloudflare Turnstile"])assert.ok(terms.includes(text),text);
+ for(const text of ["self-reported, not independently verified","180 days","not promises of automatic deletion","helpdesk@rentfray.com","does not establish tax exemption","pending until provider confirmation","Effective date: December 29, 2026","Andrew Cain, a sole proprietor in Texas, United States","Cloudflare Turnstile"])assert.ok(terms.includes(text),text);
  for(const source of [terms,fees,html(FeePage)])for(const obsolete of ["Private preview","Public Checkout remains disabled","Draft Terms","not legally reviewed"])assert.ok(!source.includes(obsolete),obsolete);
  assert.ok(fees.includes("nonrefundable by default"));assert.ok(fees.includes("recorded booking fee"));assert.ok(terms.includes("Historical transactions retain their recorded amounts"));
 });

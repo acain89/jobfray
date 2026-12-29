@@ -10,13 +10,13 @@ import { storedDocument } from "./documents";
 import { localParts } from "./time";
 import { AppError } from "./validation";
 /** Atomic owner-authorized cancellation and archival; financial history is retained. */
-export async function archiveJob(repo:Repository,token:string|undefined,businessId:string,requestId:string,version:unknown,now:Date){
- return repo.transaction(["tenant:"+businessId],async tx=>{const scope=await ownerScope(tx,token,businessId,now),request=await tx.get("requests",requestId);
+export async function archiveJob(repo:Repository,token:string|undefined,businessId:string,requestId:string,version:unknown,now:Date,clock?:()=>Date){
+ return repo.transaction(["tenant:"+businessId],async tx=>{now=clock?.()??now;const scope=await ownerScope(tx,token,businessId,now),request=await tx.get("requests",requestId);
   if(!request||request.businessId!==businessId||!request.confirmedAt||request.mode!=="SERVICE")throw new AppError("Appointment unavailable",404);
   const id="job-archive:"+requestId,old=await tx.get("operations",id);if(old){if(old.businessId!==businessId||old.kind!=="JOB_ARCHIVE")throw new AppError("Invalid appointment archive",503);return {saved:true};}
   const appointment=await appointmentRecord(tx,request);
   if(version!==appointment.version)throw new AppError("Appointment changed. Refresh before continuing.",409);
-  await cancelConfirmedAppointment(tx,request,scope.accountId,now);
+  await cancelConfirmedAppointment(tx,request,scope.accountId,clock?.()??now);
   await tx.put("operations",{id,businessId,kind:"JOB_ARCHIVE",state:"DONE",attempts:0,leaseUntil:null,availableAt:now.toISOString(),payload:{requestId,actor:scope.accountId,createdAt:now.toISOString()}});
   await audit(tx,businessId,"APPOINTMENT_ARCHIVED",scope.accountId,now,requestId);return {saved:true};
  });

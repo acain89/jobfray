@@ -110,3 +110,5 @@ For the final owner-run release procedure, use the [launch activation checklist]
 ## Post-deployment interface and location refinements
 
 See [the refinement runbook](docs/POST_DEPLOYMENT_REFINEMENTS.md) for account recovery, actual private-location travel eligibility, ZIP-only discovery limits, permanent addresses, scheduling presentation and controlled release verification.
+
+Account closure and historical refund safeguards: see [the Assignment 28 runbook](docs/ACCOUNT_DELETION_REFUND_PROTECTION.md) before deploying or selecting a rollback checkpoint.
