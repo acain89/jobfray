@@ -1,4 +1,5 @@
 "use client";
+import {PhoneInput} from "./PhoneInput";
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
@@ -70,7 +71,7 @@ export function RequestForm({site,offeringId,sandbox,enabled=false,today,lastDat
  {editing&&<div className="stack booking-time-fields">{config.fulfillments.length>1&&<label>Where<select value={fulfillment} required onChange={e=>{setFulfillment(e.target.value==="MOBILE"?"MOBILE":"STOREFRONT");resetAvailability();}}><option value="" disabled>Choose Mobile or Storefront</option>{config.fulfillments.map(f=><option value={f} key={f}>{f==="MOBILE"?"Mobile":"Storefront"}</option>)}</select></label>}<label>Date<input type="date" value={date} min={today} max={lastDate} required onChange={e=>{setDate(e.target.value);resetAvailability();}}/></label><label>Available appointment<select value={slot} required onChange={e=>setSlot(e.target.value)}><option value="">Choose a time</option>{slots.map((s,i)=><option key={s.startLocal+s.ambiguity} value={i} disabled={s.remaining===0}>{s.label}{s.capacity&&s.capacity>1?` / ${s.remaining} available`:""}</option>)}</select></label></div>}
  {loading&&fulfillment&&<p role="status">Checking availability...</p>}
  {!loading&&fulfillment&&!slots.length&&<p role="status">No appointments are available on this date.</p>}
- <label>Name<input name="name" autoComplete="name" maxLength={100} value={draft.name} onChange={e=>setDraft(v=>({...v,name:e.target.value}))} required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} value={draft.email} onChange={e=>setDraft(v=>({...v,email:e.target.value}))} required/></label><label>Phone number<input type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
+ <label>Name<input name="name" autoComplete="name" maxLength={100} value={draft.name} onChange={e=>setDraft(v=>({...v,name:e.target.value}))} required/></label><label>Email address<input name="email" type="email" autoComplete="email" maxLength={254} value={draft.email} onChange={e=>setDraft(v=>({...v,email:e.target.value}))} required/></label><label>Phone number<PhoneInput type="tel" autoComplete="tel" value={phone} onChange={e=>setPhone(e.target.value)} required/></label>
  {fulfillment==="MOBILE"&&<ServiceAddressFields/>}
  <label>Notes (optional)<small id="booking-notes-guidance">Include any relevant details, such as size, square footage, hazards, access restrictions, or special instructions.</small><textarea name="notes" maxLength={1000} rows={3} value={draft.notes} onChange={e=>setDraft(v=>({...v,notes:e.target.value}))} aria-describedby="booking-notes-guidance"/></label>
  <div className="booking-payment"><p><strong>$3 booking fee.</strong> Pay your service provider directly.</p><BookingFeeHelp/></div>

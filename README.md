@@ -2,6 +2,8 @@
 
 JobFray is a service-only marketplace and free professional website builder for independent workers and small businesses. Worker accounts, websites, searches, quote requests and quote responses are free. Customers pay a flat **$3 booking fee**; service payments are arranged directly between the parties. There are no subscriptions, commissions, Stripe Connect accounts, required customer accounts, mandatory customer phone verification or in-app rescheduling.
 
+Every eligible published business automatically participates in the local directory; historical opt-out flags no longer exclude it. Suspended internal fixtures remain excluded through status, with no name or ID exceptions. See [mandatory directory rollout and policy sequencing](docs/DIRECTORY_PARTICIPATION.md).
+
 Published websites have permanent business subdomains and saved edits update them automatically. Scheduling uses business-wide hours, shared simultaneous appointment capacity, individual total service duration (including preparation and cleanup), configurable start intervals, minimum notice, exceptions and a **14-day service booking window**. Retail, rentals, reservations and employee calendars are outside the current product. Historical models and tests may preserve earlier records.
 
 ## Runtime and installation
@@ -104,3 +106,7 @@ Backups must cover PostgreSQL and required external media. Record restore owners
 Phase-numbered documentation and artifacts remain historical evidence. Their older phone-code, rental, reservation, Connect or checkout-review descriptions do not override this service-only application or its current business model.
 
 For the final owner-run release procedure, use the [launch activation checklist](docs/LAUNCH_ACTIVATION_CHECKLIST.md), [cumulative release inventory](docs/RELEASE_FILE_INVENTORY.md), and [remaining certification decisions](docs/FINAL_CERTIFICATION_DECISIONS.md). These documents do not authorize a deployment or production activation.
+
+## Post-deployment interface and location refinements
+
+See [the refinement runbook](docs/POST_DEPLOYMENT_REFINEMENTS.md) for account recovery, actual private-location travel eligibility, ZIP-only discovery limits, permanent addresses, scheduling presentation and controlled release verification.

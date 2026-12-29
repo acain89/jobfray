@@ -1,63 +1,32 @@
-﻿"use client";
-import {AccountDeletion} from "./AccountDeletion";
-import { useEffect, useRef, useState } from "react";
+"use client";
+import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { validEntryContext, onboardingContextKey, type BusinessEntryContext } from "@/lib/marketing";
-import { api, appSession } from "./api";
-import { newPasswordError, PASSWORD_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH, NEW_PASSWORD_PATTERN } from "@/lib/domain/password";
-type AuthMode = "login" | "register" | "recover" | "verify-email" | "reset-password";
-export function AuthForm({ mode, entryLabel, entry }: { mode: AuthMode; entryLabel?: string; entry?: BusinessEntryContext }) {
-  const router = useRouter();
-  const [message, setMessage] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [connectionFailed, setConnectionFailed] = useState(false), [token, setToken] = useState(""), [fromLink, setFromLink] = useState(false);
-  const [stage, setStage] = useState<"form" | "inbox" | "verified" | "reset">("form");
-  const heading = useRef<HTMLHeadingElement>(null);
-  const pendingToken = useRef("");
-  const connect = async () => {
-    setConnectionFailed(false); setError(""); setReady(false);
-    try { const session = await appSession(); if (!session.available) throw new Error("JobFray is temporarily unavailable. Please try again shortly."); if (pendingToken.current) { setToken(pendingToken.current); setFromLink(true); } setReady(true); }
-    catch (failure) { setConnectionFailed(true); setError(failure instanceof Error ? failure.message : "Unable to connect. Check your connection and try again."); }
-  };
-  useEffect(() => {
-    let active = true;
-    const value = new URLSearchParams(window.location.hash.slice(1)).get("token");
-    if (value) { pendingToken.current = value; history.replaceState(null, "", window.location.pathname); }
-    void appSession().then(session => { if (!active) return; if (!session.available) throw new Error("JobFray is temporarily unavailable. Please try again shortly."); if (pendingToken.current) { setToken(pendingToken.current); setFromLink(true); } setReady(true); }).catch(failure => { if (active) { setConnectionFailed(true); setError(failure instanceof Error ? failure.message : "Unable to connect. Check your connection and try again."); } });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => { if (stage !== "form") heading.current?.focus(); }, [stage]);
-  const title = mode === "login" ? "Welcome back." : mode === "register" ? "Create your free account." : mode === "recover" ? "Reset your password." : mode === "verify-email" ? "Verify your email." : "Choose a new password.";
-  return <section className="auth-panel">
-    <p className="eyebrow">{mode === "register" && entryLabel ? entryLabel : "JobFray"}</p>
-    {stage !== "form" ? <div className="auth-next-step" role="status">
-      <h1 ref={heading} tabIndex={-1}>{stage === "inbox" ? "Check your email." : stage === "verified" ? "Email verified." : "Password updated."}</h1>
-      {stage === "inbox" ? <><p>{message}</p><p>{mode === "register" ? "Open the JobFray verification email to continue setting up your Website." : "Open your recovery email and follow its secure link to choose a new password."}</p><p>Check your spam or junk folder if it has not arrived. Already verified? You can sign in below.</p></> : <p>{stage === "verified" ? "Your account is ready. Sign in to start your Website." : "Sign in with your new password."}</p>}
-      <Link className="button" href="/login">Sign in</Link>
-      {stage === "inbox" && <button type="button" className="text-button" onClick={() => { setStage("form"); setMessage(""); }}>Check or change your email</button>}
-    </div> : <><h1>{title}</h1><p>{mode === "register" ? "No card required. A free Website for what you do." : mode === "login" ? "Your Website, Quotes, and Appointments, all in one place." : "Secure access to your JobFray account."}</p>
-      <form className="stack" method="post" onInvalid={event => { const input = event.target; if (input instanceof HTMLInputElement) setError(input.name === "password" && mode !== "login" ? newPasswordError(input.value)??PASSWORD_HINT : input.type === "email" ? "Enter a valid email address." : input.name==="password"?"Enter your password.":input.name==="email"?"Enter a valid email address.":"Enter the verification token."); }} onSubmit={async event => {
-        event.preventDefault(); const form = event.currentTarget;
-        if (!ready) { setError("Connect to JobFray before submitting. Select Try connection again below."); return; }
-        setBusy(true); setError(""); setMessage(""); const fields = new FormData(form);
-        try {
-          let selectedEntry = entry;
-          if (mode === "register" && !selectedEntry) { try { selectedEntry = validEntryContext(sessionStorage.getItem(onboardingContextKey)); } catch { /* The URL remains the compatibility fallback. */ } }
-          const result = await api<{ message?: string }>(mode, { email: fields.get("email"), password: fields.get("password"), token, ...(mode === "register" && selectedEntry ? { entry: selectedEntry } : {}) });
-          if (mode === "login") router.push("/dashboard");
-          else { form.reset(); setMessage(result.message ?? "Your request was received."); setStage(mode === "verify-email" ? "verified" : mode === "reset-password" ? "reset" : "inbox"); }
-        } catch (failure) { setError(failure instanceof Error ? failure.message : "Your request could not be completed. Please try again."); }
-        finally { setBusy(false); }
-      }}>
-        {["login", "register", "recover"].includes(mode) && <label htmlFor="auth-email">Email<input id="auth-email" name="email" type="email" autoComplete="email" required maxLength={254} aria-describedby={error ? "auth-error" : undefined}/></label>}
-        {["login", "register", "reset-password"].includes(mode) && <div><label htmlFor="auth-password">Password</label><input id="auth-password" name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} pattern={mode === "login" ? undefined : NEW_PASSWORD_PATTERN} required aria-describedby={mode !== "login" ? "auth-password-help" : undefined}/>{mode !== "login" && <p id="auth-password-help" className="field-help">{PASSWORD_HINT}</p>}</div>}
-        {["verify-email", "reset-password"].includes(mode) && !fromLink && <label htmlFor="auth-token">Verification token<input id="auth-token" value={token} onChange={e => setToken(e.target.value)} autoComplete="off" required/></label>}
-        <button className="button" disabled={busy || !ready}>{busy ? "Please wait..." : !ready ? "Connecting securely..." : mode === "login" ? "Sign in" : mode === "register" ? "Create free account" : mode === "recover" ? "Send recovery instructions" : mode === "verify-email" ? "Verify email" : "Save new password"}</button>
-        {error && <p id="auth-error" role="alert" className="error-text">{error}</p>}
-      </form>
-      <noscript><p>Enable JavaScript in your browser to use your account securely.</p></noscript>
-    </>}
-    {connectionFailed && <button type="button" className="text-button" onClick={() => void connect()}>Try connection again</button>}
-    {(mode==="register"||mode==="login")&&<details><summary>Delete an unfinished account</summary><AccountDeletion unverified/></details>}
-    <div className="auth-links">{mode !== "login" && <Link href="/login">Sign in</Link>}{mode !== "register" && <Link href="/register">Create an account</Link>}{mode === "login" && <Link href="/recover">Forgot password?</Link>}</div>
-  </section>;
+import {useRouter} from "next/navigation";
+import {validEntryContext,onboardingContextKey,type BusinessEntryContext} from "@/lib/marketing";
+import {api,appSession,ApplicationResponseError} from "./api";
+import {PasswordInput} from "./PasswordInput";
+import {PASSWORD_HINT,PASSWORD_MIN_LENGTH,PASSWORD_MAX_LENGTH,NEW_PASSWORD_PATTERN} from "@/lib/domain/password";
+type AuthMode="login"|"register"|"recover"|"verify-email"|"reset-password";
+export function AuthForm({mode,entryLabel,entry}:{mode:AuthMode;entryLabel?:string;entry?:BusinessEntryContext}){
+ const router=useRouter(),mounted=useRef(true),running=useRef(false),generation=useRef(0),heading=useRef<HTMLHeadingElement>(null);
+ const [email,setEmail]=useState(""),[password,setPassword]=useState(""),[confirmation,setConfirmation]=useState(""),[token,setToken]=useState(""),[linkedToken,setLinkedToken]=useState(false);
+ const [error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[ready,setReady]=useState(false),[connectionFailed,setConnectionFailed]=useState(false),[changing,setChanging]=useState(false),[correctionEmail,setCorrectionEmail]=useState(""),[touched,setTouched]=useState(false),[verificationNeeded,setVerificationNeeded]=useState(false);
+ const [stage,setStage]=useState<"form"|"inbox"|"done">("form"),[until,setUntil]=useState(0),[clock,setClock]=useState(0);
+ const confirmRequired=mode==="register"||mode==="reset-password",mismatch=confirmRequired&&password!==confirmation,cooldown=Math.max(0,Math.ceil((until-clock)/1000));
+ const connect=async()=>{const id=++generation.current;setReady(false);setConnectionFailed(false);try{const s=await appSession();if(!s.available)throw Error();if(mounted.current&&id===generation.current){setReady(true);setError("");}}catch{if(mounted.current&&id===generation.current){setConnectionFailed(true);setError("Unable to connect. Please try again.");}}};
+ useEffect(()=>{mounted.current=true;queueMicrotask(()=>{if(!mounted.current)return;const value=new URLSearchParams(window.location.hash.slice(1)).get("token");if(value){setToken(value);setLinkedToken(true);history.replaceState(null,"",window.location.pathname);}void connect();});return()=>{mounted.current=false;};},[]);
+ useEffect(()=>{if(!until)return;const timer=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(timer);},[until]);
+ useEffect(()=>{if(stage!=="form")heading.current?.focus();},[stage]);
+ const startCooldown=()=>{const now=Date.now();setClock(now);setUntil(now+60000);};
+ const perform=async(op:string,data:unknown,success:()=>void)=>{if(running.current||!ready)return;running.current=true;setBusy(true);setError("");setMessage("");try{await api(op,data);if(mounted.current)success();}catch(e){if(mounted.current){setError(e instanceof Error?e.message:"Please try again.");if(e instanceof ApplicationResponseError&&e.status===429)startCooldown();if(mode==="login"&&e instanceof ApplicationResponseError&&e.status===403)setVerificationNeeded(true);}}finally{running.current=false;if(mounted.current)setBusy(false);}};
+ const submit=async()=>{if(confirmRequired&&mismatch){setTouched(true);return;}let selectedEntry=entry;if(mode==="register"&&!selectedEntry)try{selectedEntry=validEntryContext(sessionStorage.getItem(onboardingContextKey));}catch{}await perform(mode,{email,password,token,...(mode==="register"&&selectedEntry?{entry:selectedEntry}:{})},()=>{setPassword("");setConfirmation("");if(mode==="login")router.push("/dashboard");else{setStage(mode==="register"||mode==="recover"?"inbox":"done");if(mode==="register"||mode==="recover")startCooldown();}});};
+ const title=mode==="login"?"Welcome back.":mode==="register"?"Create your free account.":mode==="recover"?"Reset your password.":mode==="verify-email"?"Verify your email.":"Choose a new password.";
+ return <section className="auth-panel"><p className="eyebrow">{mode==="register"&&entryLabel?entryLabel:"JobFray"}</p>{stage==="inbox"?<div className="auth-next-step"><h1 ref={heading} tabIndex={-1}>Check your email.</h1><p>{mode==="register"?"Click the verification link in your email to finish creating your account.":"Click the link in your email to reset your password."}</p>
+ {changing?<form className="stack" onSubmit={e=>{e.preventDefault();void perform(mode==="register"?"registration-email":"recover",{email:correctionEmail},()=>{setEmail(correctionEmail);setChanging(false);startCooldown();});}}><label>Email address<input type="email" autoComplete="email" required disabled={busy} maxLength={254} value={correctionEmail} onChange={e=>setCorrectionEmail(e.target.value)}/></label><button className="button" disabled={busy||!ready}>{busy?"Please wait…":"Save email address"}</button><button type="button" disabled={busy} onClick={()=>setChanging(false)}>Cancel</button></form>:<><button className="button" type="button" disabled={busy||!ready||cooldown>0} onClick={()=>void perform(mode==="register"?"resend-verification":"recover",{email},()=>{startCooldown();setMessage("Check your email.");})}>{busy?"Please wait…":cooldown>0?`Resend available in ${cooldown}s`:mode==="register"?"Resend verification email":"Resend reset email"}</button><div className="auth-links"><button type="button" className="text-button" disabled={busy} onClick={()=>{setCorrectionEmail(email);setChanging(true);setError("");}}>Change email address</button><Link href="/login">Sign in</Link></div>{mode==="register"&&<Link href="/recover">Forgot password?</Link>}</>}<p role="status" aria-live="polite">{message}</p></div>:stage==="done"?<div className="auth-next-step"><h1 ref={heading} tabIndex={-1}>{mode==="verify-email"?"Email verified.":"Password updated."}</h1><p>Sign in to continue.</p><Link className="button" href="/login">Sign in</Link></div>:<><h1>{title}</h1><p>{mode==="register"?"No card required. A free Website for what you do.":mode==="login"?"Your Website, Quotes, and Appointments, all in one place.":"Secure access to your JobFray account."}</p><form className="stack" method="post" onSubmit={e=>{e.preventDefault();void submit();}}>
+ {["login","register","recover"].includes(mode)&&<label htmlFor="auth-email">Email<input id="auth-email" name="email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)}/></label>}
+ {["login","register","reset-password"].includes(mode)&&<div><PasswordInput label={mode==="reset-password"?"New password":"Password"} id="auth-password" name="password" autoComplete={mode==="login"?"current-password":"new-password"} minLength={mode==="login"?1:PASSWORD_MIN_LENGTH} maxLength={PASSWORD_MAX_LENGTH} pattern={mode==="login"?undefined:NEW_PASSWORD_PATTERN} required value={password} onChange={e=>setPassword(e.target.value)} aria-describedby={mode!=="login"?"auth-password-help":undefined}/>{mode!=="login"&&<p id="auth-password-help" className="field-help">{PASSWORD_HINT}</p>}</div>}
+ {confirmRequired&&<><PasswordInput label={mode==="reset-password"?"Confirm new password":"Confirm password"} id="auth-confirm" name="confirmPassword" autoComplete="new-password" required maxLength={PASSWORD_MAX_LENGTH} value={confirmation} onChange={e=>setConfirmation(e.target.value)} onBlur={()=>setTouched(true)} aria-invalid={touched&&!!confirmation&&mismatch} aria-describedby={touched&&!!confirmation&&mismatch?"password-mismatch":undefined}/>{touched&&!!confirmation&&mismatch&&<p id="password-mismatch" role="alert" className="error-text">Passwords do not match.</p>}</>}
+ {["verify-email","reset-password"].includes(mode)&&!linkedToken&&<label>Verification token<input required autoComplete="off" value={token} onChange={e=>setToken(e.target.value)}/></label>}
+ <button className="button" disabled={busy||!ready||(confirmRequired&&(!confirmation||mismatch))}>{busy?"Please wait…":!ready?"Connecting securely…":mode==="login"?"Sign in":mode==="register"?"Create free account":mode==="recover"?"Send recovery instructions":mode==="verify-email"?"Verify email":"Save new password"}</button></form><div className="auth-links">{mode!=="login"&&<Link href="/login">Sign in</Link>}{mode==="login"&&<><Link href="/register">Create an account</Link><Link href="/recover">Forgot password?</Link></>}{mode==="register"&&<Link href="/recover">Forgot password?</Link>}</div>{verificationNeeded&&<Link href="/verify-email">Request a verification link</Link>}</>}
+ {error&&<p id="auth-error" role="alert" className="error-text">{error}</p>}{connectionFailed&&<button type="button" onClick={()=>void connect()}>Try connection again</button>}</section>;
 }

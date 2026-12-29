@@ -58,7 +58,7 @@ test("confirmation email is delivered once with business contacts distinct from 
  const transport=new ProductionNotifications(f.repo,email,{origin:"https://jobfray.example.test"},async()=>{throw Error("Unexpected push request");},()=>now.getTime());
  await deliverNotifications(f.repo,transport,now,50);await deliverNotifications(f.repo,transport,now,50);
  const confirmations=messages.filter(m=>m.subject==="Your JobFray appointment is confirmed");assert.equal(confirmations.length,1);const message=confirmations[0]!;
- assert.deepEqual(message.to,["customer@example.test"]);assert.match(message.text,/Business phone: \+19365550123/);assert.match(message.text,/Business email: business@example.test/);assert.doesNotMatch(message.text,/\+12345678900|Private customer notes/);assert.match(message.html,/View your protected booking/);
+ assert.deepEqual(message.to,["customer@example.test"]);assert.match(message.text,/Business phone: \(936\) 555-0123/);assert.match(message.text,/Business email: business@example.test/);assert.doesNotMatch(message.text,/\+12345678900|Private customer notes/);assert.match(message.html,/View your protected booking/);
  const queued=(await f.repo.transaction([],tx=>tx.find("outbox",{key:"quote-customer-confirmed:"+f.booking.requestId})))[0]!;assert.equal(queued.state,"SENT");
 });
 

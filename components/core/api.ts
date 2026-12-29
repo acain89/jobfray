@@ -45,12 +45,21 @@ export async function api<T = Record<string, unknown>>(op: string, data: unknown
         await appSession();
     const body=JSON.stringify({op,data});
     const keepalive=(op==="autosave"||op==="onboarding-save")&&new TextEncoder().encode(body).byteLength<=60000;
-    const r = await fetch("/api/core", { method: "POST", keepalive, headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body }).catch(connectionError);
-    if(r.status===401&&op!=="login"&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
-    const result = await readApplicationResponse(r);
-    if (object(result) && typeof result.csrf === "string")
-        currentCsrf = result.csrf;
-    return result as T;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),30000);
+    const interrupted=new Promise<never>((_resolve,reject)=>controller.signal.addEventListener("abort",()=>reject(new Error("Unable to connect. Check the current status before trying again.")),{once:true}));
+    try {
+      return await Promise.race([(async()=>{
+        const r = await fetch("/api/core", { method: "POST", keepalive, signal:controller.signal, headers: { "Content-Type": "application/json", "x-csrf-token": currentCsrf }, body }).catch(connectionError);
+        if(controller.signal.aborted)throw new DOMException("Aborted","AbortError");
+        if(r.status===401&&op!=="login"&&typeof window!=="undefined")window.dispatchEvent(new Event("jobfray-session-expired"));
+        const result=await readApplicationResponse(r);
+        if(controller.signal.aborted)throw new DOMException("Aborted","AbortError");
+        if(object(result)&&typeof result.csrf==="string")currentCsrf=result.csrf;
+        return result as T;
+      })(),interrupted]);
+    } finally { clearTimeout(timeout); }
+
 }
 export async function query<T>(op: string, parameters: Record<string, string> = {}, signal?:AbortSignal): Promise<T> {
     return readRequest("/api/core?op=" + encodeURIComponent(op) + "&" + new URLSearchParams(parameters),async r=>{

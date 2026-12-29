@@ -1,2 +1,2 @@
-export function appointmentDate(startLocal:string){return new Date(startLocal.slice(0,10)+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",timeZone:"UTC"});}
+export function appointmentDate(startLocal:string){return new Date(startLocal.slice(0,10)+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"long",month:"2-digit",day:"2-digit",year:"numeric",timeZone:"UTC"});}
 export function SelectedAppointment({slot}:{slot:{startLocal:string;label:string}}){return <div className="stack selected-appointment" role="status"><strong>Selected appointment</strong><p>{appointmentDate(slot.startLocal)}</p><p>{slot.label}</p></div>;}

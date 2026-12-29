@@ -69,7 +69,7 @@ test("geographic eligibility remains exact for mobile services and storefront ne
     const b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!;await confirmPublicGeography(f.repo,f.owner.token,b.id,{zip:"78701",coverage:{[f.offering.id]:8,[o.id]:8},revision:b.revision,confirmed:true},f.geo,now);
     const r=await f.service.checkout(s,f.capability,"eligible-mobile",now,"synthetic-browser-capability-binding");assert.equal(r.snapshot.platformFeeCents,300);
     const geo=f.geo.address.bind(f.geo);f.geo.address=async()=>({latitude:40,longitude:-100});
-    await assert.rejects(f.service.checkout(s,f.capability,"outside-mobile",now,"synthetic-browser-capability-binding"),/outside/);f.geo.address=geo;
+    await assert.rejects(f.service.checkout(s,f.capability,"outside-mobile",now,"synthetic-browser-capability-binding"),/not available at that address/);f.geo.address=geo;
     const store={...s,fulfillment:"STOREFRONT" as const};await assert.rejects(f.service.checkout(store,f.capability,"unneeded-private-address",now,"synthetic-browser-capability-binding"),/not needed/);
 });
 

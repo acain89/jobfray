@@ -1,4 +1,6 @@
 "use client";
+import {displayPhone} from "@/lib/domain/presentation";
+import {CopyButton} from "./CopyButton";
 import {BookingReview} from "./BookingReview";
 import {ResumeCheckout} from "./ResumeCheckout";
 import {useEffect,useState} from "react";
@@ -9,7 +11,7 @@ import {api,query,money} from "./api";
 import {serviceCardPrice} from "@/lib/domain/website-presentation";
 type Receipt=Awaited<ReturnType<BookingService["confirmation"]>>;
 export function Confirmation(){
- const [receipt,setReceipt]=useState<Receipt|null>(null),[error,setError]=useState(""),[link,setLink]=useState(""),[copied,setCopied]=useState(""),[showLink,setShowLink]=useState(false),[timedOut,setTimedOut]=useState(false),[reload,setReload]=useState(0);
+ const [receipt,setReceipt]=useState<Receipt|null>(null),[error,setError]=useState(""),[link,setLink]=useState(""),[timedOut,setTimedOut]=useState(false),[reload,setReload]=useState(0);
  useEffect(()=>{
   let active=true,generation=0,timer:ReturnType<typeof setTimeout>|undefined,deadline=Date.now()+180000;
   const load=async()=>{
@@ -23,7 +25,7 @@ export function Confirmation(){
     }
    }catch(e){if(!active||ticket!==generation)return;setError((e as Error).message);if(Date.now()<deadline)timer=setTimeout(()=>void load(),5000);else setTimedOut(true);}
   };
-  const changed=()=>{generation++;clearTimeout(timer);deadline=Date.now()+180000;setReceipt(null);setError("");setTimedOut(false);setCopied("");setShowLink(false);void load();};
+  const changed=()=>{generation++;clearTimeout(timer);deadline=Date.now()+180000;setReceipt(null);setError("");setTimedOut(false);void load();};
   void load();window.addEventListener("hashchange",changed);return()=>{active=false;clearTimeout(timer);window.removeEventListener("hashchange",changed);};
  },[reload]);
  const retry=()=>{setTimedOut(false);setError("");setReload(n=>n+1);};
@@ -38,14 +40,13 @@ export function Confirmation(){
  {!r&&receipt.paymentResolution==="NOT_STARTED"&&"canContinuePayment" in receipt&&!receipt.canContinuePayment&&receipt.bookingHref&&<Link href={receipt.bookingHref}>Return to appointment selection</Link>}
  {!r&&["VERIFYING","REVIEW","RECOVERY"].includes(receipt.paymentResolution)&&!timedOut&&<button onClick={retry}>Check payment status</button>}
  {r&&<><h2>{r.businessName}</h2><p className="confirmation-service">{r.offeringName}</p>
- {r.start&&r.end&&<p className="confirmation-when"><strong>{new Date(r.start).toLocaleDateString("en-US",{timeZone:r.timeZone,weekday:"long",month:"long",day:"numeric",year:"numeric"})}</strong><br/>{new Date(r.start).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit"})} &#8211; {new Date(r.end).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</p>}
+ {r.start&&r.end&&<p className="confirmation-when"><strong>{new Date(r.start).toLocaleDateString("en-US",{timeZone:r.timeZone,weekday:"long",month:"2-digit",day:"2-digit",year:"numeric"})}</strong><br/>{new Date(r.start).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit"})} &#8211; {new Date(r.end).toLocaleTimeString("en-US",{timeZone:r.timeZone,hour:"numeric",minute:"2-digit",timeZoneName:"short"})}</p>}
  {(r.fulfillment==="MOBILE"?r.contact.address:r.businessAddress)&&<p>Location: {r.fulfillment==="MOBILE"?r.contact.address:r.businessAddress}</p>}
  <dl className="confirmation-prices"><div><dt>Booking fee paid</dt><dd>{money(receipt.snapshot.platformFeeCents)}</dd></div><div><dt>Service price</dt><dd>{receipt.snapshot.servicePrice?serviceCardPrice(receipt.snapshot.servicePrice):receipt.snapshot.priceLabel}</dd></div></dl>
  {receipt.snapshot.acceptedQuote&&<p>{receipt.snapshot.acceptedQuote.response.included==="LABOR_MATERIALS"?"Labor and materials included.":"Labor only; materials are not included."}</p>}
- <div className="confirmation-contact"><a href={"tel:"+r.businessPhone}>{r.businessPhone}</a><a href={"mailto:"+r.businessEmail}>{r.businessEmail}</a></div>
+ <div className="confirmation-contact"><a href={"tel:"+r.businessPhone}>{displayPhone(r.businessPhone)}</a><a href={"mailto:"+r.businessEmail}>{r.businessEmail}</a></div>
  {r.instructions&&<p>{r.instructions}</p>}
- <div className="actions confirmation-actions">{r.start&&!closed&&<a className="button" href="/api/calendar">Add to Calendar</a>}<button onClick={()=>window.print()}>Print Confirmation</button><button onClick={async()=>{try{await navigator.clipboard.writeText(link);setCopied("Confirmation link copied.");setShowLink(false);}catch{setShowLink(true);setCopied("Copy the confirmation link below.");}}}>Copy Confirmation Link</button></div>
- {showLink&&<label>Confirmation link<input readOnly value={link} onFocus={e=>e.currentTarget.select()}/></label>}{copied&&<p role="status">{copied}</p>}
+ <div className="actions confirmation-actions">{r.start&&!closed&&<a className="button" href="/api/calendar">Add to Calendar</a>}<button onClick={()=>window.print()}>Print Confirmation</button><CopyButton value={link}>Copy Confirmation Link</CopyButton></div>
  {!closed&&<p>Arrange any date or time changes directly with the business. JobFray charges no additional fee.</p>}
  {appointment&&<CustomerAppointmentControls requestId={r.id} appointment={appointment} onSaved={retry}/>}
  {appointment?.state==="COMPLETED"&&<BookingReview key={r.id} requestId={r.id}/>}

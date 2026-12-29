@@ -1,3 +1,4 @@
+import {assertGeographyWritesAllowed} from "./geography-rollout";
 import {publishedBusiness} from "./public-site-eligibility";
 import {simplifiedServiceHours} from "./time";
 import {publicCoverageRadius} from "../domain/public-coverage";
@@ -29,13 +30,16 @@ export async function tenantRecord<K extends "offerings" | "resources" | "reques
 }
 export async function saveProfile(repo: Repository, rawSession: string | undefined, input: unknown, now: Date, discoveryPoint?: Point) {
     const data = profile(input);
+    const prior=await ownerBusiness(repo,rawSession,now);
+    if(!prior||["address","city","zip"].some(key=>data[key as keyof typeof data]!==prior[key as keyof typeof data]))assertGeographyWritesAllowed();
     if (discoveryPoint) {
         number(discoveryPoint.latitude, -90, 90);
         number(discoveryPoint.longitude, -180, 180);
     }
-    const hint=await ownerBusiness(repo,rawSession,now),identity=await repo.transaction([],async tx=>(await session(tx,rawSession,now)).account.id);
+    const hint=prior,identity=await repo.transaction([],async tx=>(await session(tx,rawSession,now)).account.id);
     return repo.transaction(["account:"+identity,...(hint?["tenant:"+hint.id]:[]),"business-slug:" + data.slug, "owner-session:" + rawSession?.slice(0, 8)], async (tx) => {
         const { account } = await session(tx, rawSession, now), existing = (await tx.find("businesses", { ownerId: account.id }))[0];
+        if(!existing||["address","city","zip","latitude","longitude"].some(key=>data[key as keyof typeof data]!==existing[key as keyof typeof data]))assertGeographyWritesAllowed();
         if(existing?.published && existing.slug!==data.slug)throw new AppError("Your published website address cannot be changed",409);
         if(existing?.slug!==data.slug)availableSlug(data.slug);
         for(const text of [data.name,data.category,data.description,data.city])publicText(text,data.address);
@@ -50,7 +54,7 @@ export async function saveProfile(repo: Repository, rawSession: string | undefin
             row.discoveryPoint = discoveryPoint;
         else if (existing?.zip !== data.zip)
             delete row.discoveryPoint;
-        if(existing?.publicGeography&&(existing.latitude!==row.latitude||existing.longitude!==row.longitude)){const problem=geographyProblem(row,await businessOfferings(tx,row.id));if(problem)throw new AppError(problem,409);row.publicGeography={...existing.publicGeography,revision:randomUUID()};}
+        if(existing?.publicGeography&&(existing.latitude!==row.latitude||existing.longitude!==row.longitude)){assertGeographyWritesAllowed();const problem=geographyProblem(row,await businessOfferings(tx,row.id));if(problem)throw new AppError(problem,409);row.publicGeography={...existing.publicGeography,coverage:{},revision:randomUUID()};}
         await tx.put("businesses", row);
         await audit(tx, row.id, "BUSINESS_SAVED", account.id, now);
         return row;
@@ -138,9 +142,10 @@ export async function saveOffering(repo: Repository, token: string | undefined, 
                 throw new AppError("Invalid offering photo");
         }
         if(business.publicGeography&&geographicConfiguration(previous)!==geographicConfiguration(data)){
+            assertGeographyWritesAllowed();
             const all=(await businessOfferings(tx,businessId)).filter(o=>o.id!==data.id);all.push(data);
             if(publicCoverageRadius(business.publicGeography,data.id)!==undefined){const problem=geographyProblem(business,all);if(problem)throw new AppError(problem,409);}
-            business.publicGeography={...business.publicGeography,revision:randomUUID()};await tx.put("businesses",business);
+            business.publicGeography={...business.publicGeography,coverage:{},revision:randomUUID()};await tx.put("businesses",business);
         }
         await tx.put("offerings", data);
         await audit(tx, businessId, "OFFERING_SAVED", scope.accountId, now);
@@ -220,6 +225,7 @@ export async function publish(repo: Repository, token: string | undefined, busin
         if (errors.length)
             throw new AppError(errors.join(" "));
         business.status = "PUBLISHED";
+        business.directory = true;
         business.published = structuredClone(business.draft);
         business.revision++;
         await tx.put("businesses", business);
@@ -253,7 +259,7 @@ export async function suspend(repo: Repository, token: string | undefined, busin
     });
 }
 /** Dedicated public DTO: no private operational radius field. */
-export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:publicCoverageRadius(b.publicGeography,o.id)??null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||publicCoverageRadius(b.publicGeography,o.id)!==undefined)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:safePublicText(o.description,"",b.address),photos:o.photos,configurations};}
+export function publicOffering(o:Offering,b:Business){const configurations=o.configurations.filter(c=>c.mode==="SERVICE"&&b.modes.includes(c.mode)).map(c=>{const {radiusMiles,...publicFields}=c;void radiusMiles;return {...publicFields,publicCoverageRadiusMiles:null,fulfillments:c.fulfillments.filter(f=>f!=="MOBILE"||!!b.publicGeography)};}).filter(c=>c.fulfillments.length);return {id:o.id,name:safePublicText(o.name,"Service",b.address),description:safePublicText(o.description,"",b.address),photos:o.photos,configurations};}
 
 export function publicBusiness(b: Business, offerings: Offering[]) {
  const safe=(value:string,fallback:string)=>safePublicText(value,fallback,b.address);
@@ -286,9 +292,10 @@ export async function directory(repo:Repository,query:{zipOnly?:boolean;text:str
  const budget={remaining:6000},cursor=readDirectoryCursor(q),result:{rank:number;id:string;row:DirectoryRow}[]=[];let afterId:string|undefined;
  // Only the isolated file/memory adapters use this bounded-page fallback. Production uses indexed SQL.
  while(true){const page=await repo.transaction([],async tx=>{
- const businesses=await tx.find("businesses",{status:"PUBLISHED",directory:true},{limit:100,afterId}),ids=businesses.map(b=>b.id);if(!ids.length)return {businesses,offerings:[],resources:[],allocations:[],serviceIds:new Set<string>()};
+ const businesses=await tx.find("businesses",{status:"PUBLISHED"},{limit:100,afterId}),ids=businesses.map(b=>b.id);if(!ids.length)return {businesses,offerings:[],resources:[],allocations:[],serviceIds:new Set<string>()};
  const oneOf={field:"businessId",values:ids},offerings=await tx.find("offerings",{active:true},{oneOf});if(q.zipOnly)return {businesses,offerings,resources:[],allocations:[],serviceIds:new Set<string>()};const resources=await tx.find("resources",{},{oneOf}),allocations=[...await tx.find("allocations",{},{oneOf}),...await tx.find("appointmentSlots",{},{oneOf})];const foreign=allocations.filter(a=>businesses.some(b=>b.id===a.businessId&&b.schedulingResourceId!==a.resourceId)),references=[...new Set(foreign.map(a=>a.requestId))];if(references.length>=10000)throw new AppError("Availability is temporarily unavailable",503);const requests=references.length?await tx.find("requests",{mode:"SERVICE"},{oneOf:{field:"id",values:references}}):[];return {businesses,offerings,resources,allocations,serviceIds:new Set(requests.map(r=>r.id))};});
- for(const b of page.businesses){const location=publicAnchor(b);
+ const owners=page.businesses.length?await repo.transaction([],tx=>tx.find("accounts",{},{oneOf:{field:"id",values:[...new Set(page.businesses.map(b=>b.ownerId))]},limit:100})):[],eligibleOwners=new Set(owners.filter(owner=>owner.verifiedAt&&!owner.deletedAt).map(owner=>owner.id));
+ for(const b of page.businesses){if(!eligibleOwners.has(b.ownerId))continue;const location=publicAnchor(b);
  const rank=point&&location?distanceMiles(point,location):0;if(cursor&&(rank<cursor.rank||rank===cursor.rank&&b.id<=cursor.id))continue;
  const offers=page.offerings.filter(o=>o.businessId===b.id),row=directoryRow(b,offers,q,location);if(!row)continue;
  const availability=q.zipOnly?undefined:nextAvailability(b,offers,page.resources,page.allocations,row,q,budget,page.serviceIds);if(q.available&&!availability)continue;if(availability)row.availability=availability;if(!q.zipOnly)row.offerings=row.offerings.slice(0,3);
@@ -299,12 +306,13 @@ export async function directory(repo:Repository,query:{zipOnly?:boolean;text:str
 export function subdomainSlug(host:string,baseHost="jobfray.com"):string|null{return hostSlug(host,baseHost);}
 
 export async function saveSimplifiedSchedule(repo:Repository,token:string|undefined,businessId:string,resourceId:string,input:unknown,now:Date){
- const v=record(input);keys(v,["hours","capacity","storefrontHours"]);const parsed=hours(v.hours);if(!parsed.appointments&&parsed.startIntervalMinutes===undefined)throw new AppError("Choose an appointment interval");
+ const v=record(input);keys(v,["hours","capacity","storefrontHours","revision"]);const parsed=hours(v.hours);if(!parsed.appointments&&parsed.startIntervalMinutes===undefined)throw new AppError("Choose an appointment interval");
  return repo.transaction(["tenant:"+businessId],async tx=>{await ownerScope(tx,token,businessId,now);const b=(await tx.get("businesses",businessId))!,r=await tenantRecord(tx,"resources",resourceId,businessId);
+ if(v.revision!==undefined&&b.revision!==whole(v.revision,0,2147483647))throw new AppError("Your schedule changed. Reload before saving.",409);
  if(b.schedulingResourceId!==r.id)throw new AppError("Use the business appointment schedule",409);
- const within:Repository={transaction:async(_locks,fn)=>fn(tx)};await saveResource(within,token,businessId,r.id,{name:r.name,capacity:v.capacity,hours:simplifiedServiceHours(parsed,hours(v.storefrontHours))},now);
+ const within:Repository={transaction:async(_locks,fn)=>fn(tx)};const savedResource=await saveResource(within,token,businessId,r.id,{name:r.name,capacity:v.capacity,hours:simplifiedServiceHours(parsed,hours(v.storefrontHours))},now);
  {if(v.storefrontHours===undefined)throw new AppError("Configure business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");b.storefrontHours=opening;}
- b.revision++;await tx.put("businesses",b);return {saved:true};});
+ b.revision++;await tx.put("businesses",b);return {saved:true,revision:b.revision,schedule:{hours:savedResource.hours,storefrontHours:b.storefrontHours,capacity:savedResource.capacity}};});
 }
 
 /** Explicit adoption for published legacy businesses: old resources and promises are retained. */
@@ -319,7 +327,7 @@ export async function adoptSimplifiedSchedule(repo:Repository,token:string|undef
  const resource=await saveResource(within,token,b.id,null,{name:"Business appointment schedule",capacity:v.capacity,hours:simplifiedServiceHours(parsed,hours(v.storefrontHours))},now);
  for(const o of offers)await saveOffering(within,token,b.id,o.id,{name:o.name,description:o.description,photos:o.photos,active:o.active,resourceId:resource.id,configurations:o.configurations.map(c=>c.mode==="SERVICE"?{...c,noticeMinutes:parsed.appointments?.noticeMinutes??c.noticeMinutes}:c)},now);
  b=(await tx.get("businesses",b.id))!;{if(v.storefrontHours===undefined)throw new AppError("Configure business hours");const opening=hours(v.storefrontHours);if(!Object.values(opening.weekly).some(w=>w.length))throw new AppError("Choose business hours");b.storefrontHours=opening;}
- b.schedulingResourceId=resource.id;b.schedulingLegacy={adoptedAt:now.toISOString(),services:history};b.revision++;await tx.put("businesses",b);await audit(tx,b.id,"GENERATED_SCHEDULE_ADOPTED",b.ownerId,now);return {saved:true};});
+ b.schedulingResourceId=resource.id;b.schedulingLegacy={adoptedAt:now.toISOString(),services:history};b.revision++;await tx.put("businesses",b);await audit(tx,b.id,"GENERATED_SCHEDULE_ADOPTED",b.ownerId,now);return {saved:true,revision:b.revision,schedule:{hours:resource.hours,storefrontHours:b.storefrontHours,capacity:resource.capacity}};});
 }
 
 export async function previewSite(repo:Repository,token:string|undefined,businessId:string,now:Date){

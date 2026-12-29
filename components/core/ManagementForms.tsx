@@ -1,7 +1,9 @@
 "use client";
+import {PhoneInput} from "./PhoneInput";
+import {WebsiteAddress} from "./WebsiteAddress";
 import {hours as parseHours} from "@/lib/core/validation";
 import {serviceStartInterval,simplifiedServiceHours} from "@/lib/core/time";
-import {offeringPreviewDraft} from "@/lib/domain/schedule-preview";
+import {offeringPreviewDraft,scheduleSnapshot} from "@/lib/domain/schedule-preview";
 import {SaveForm} from "./SaveState";
 import {TimeZoneSelect} from "./TimeZoneSelect";
 import {ServiceTypeSelect} from "./ServiceTypeSelect";
@@ -11,8 +13,8 @@ import {DurationInput} from "./ScheduleInputs";
 import {emptyOnboarding,type OnboardingDraft} from "@/lib/domain/onboarding";
 import { NumericInput } from "@/components/core/NumericInput";
 /* eslint-disable @next/next/no-img-element -- Private media requires same-origin session cookies and bypasses image optimization. */
-import { useState } from "react";
-import type { Business, Offering, Resource, ModeConfig } from "@/lib/core/model";
+import { useEffect,useRef,useState } from "react";
+import type { Business, Offering, Resource, ModeConfig, Hours } from "@/lib/core/model";
 import { api, imageUpload } from "./api";
 function cents(value: FormDataEntryValue | null): number {
     const s = String(value ?? "0");
@@ -28,14 +30,14 @@ export function ProfileForm({ business, onSaved }: {
     business: Business | null;
     onSaved: () => void;
 }) {
-    const [error,setError]=useState(""),[copied,setCopied]=useState(false),[busy,setBusy]=useState(false);
+    const [slug,setSlug]=useState(business?.slug??""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
     return <SaveForm onSubmit={async (e) => {
             e.preventDefault();
             if(busy)return;setBusy(true);
             setError("");
             const f = new FormData(e.currentTarget);
             try {
-                await api("save-profile", { name: f.get("name"), slug: business?.published?business.slug:f.get("slug"), category: f.get("category"), description: f.get("description"), email: f.get("email"), phone: f.get("phone"), address: f.get("address"), addressPublic: f.has("addressPublic"), city: f.get("city"), zip: f.get("zip"), latitude: 0, longitude: 0, timeZone: f.get("timeZone"), modes: [...new Set([...(business?.modes ?? []), "SERVICE"])], directory: f.has("directory") });
+                await api("save-profile", { name: f.get("name"), slug: business?.published?business.slug:slug, category: f.get("category"), description: f.get("description"), email: f.get("email"), phone: f.get("phone"), address: f.get("address"), addressPublic: f.has("addressPublic"), city: f.get("city"), zip: f.get("zip"), latitude: 0, longitude: 0, timeZone: f.get("timeZone"), modes: [...new Set([...(business?.modes ?? []), "SERVICE"])], directory: true });
                 onSaved();
             }
             catch (err) {
@@ -44,12 +46,11 @@ export function ProfileForm({ business, onSaved }: {
             finally{setBusy(false);}
         }}>
     <h2>{business ? "Business information" : "1. Tell us about your business"}</h2>
-    <fieldset disabled={busy} className="stack profile-fields" aria-label="Business information fields"><div className="form-grid"><label>Business name<input name="name" defaultValue={business?.name} maxLength={120} required/></label><label>Website address{business?.published?<input readOnly value={"https://"+business.slug+".jobfray.com"}/>:<><input name="slug" defaultValue={business?.slug} pattern="[a-z][a-z0-9\-]{1,38}[a-z0-9]" maxLength={40} required/><small>3-40 lowercase letters, numbers or hyphens.</small></>}</label><ServiceTypeSelect value={business?.category??""}/><label>Business email<input name="email" type="email" defaultValue={business?.email} required/></label><label>Business phone<input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="(936) 555-0123" defaultValue={business?.phone?readablePhone(business.phone):""} required/></label><TimeZoneSelect value={business?.timeZone??"America/Chicago"}/></div>
+    <fieldset disabled={busy} className="stack profile-fields" aria-label="Business information fields"><div className="form-grid"><label>Business name<input name="name" defaultValue={business?.name} maxLength={120} required/></label><WebsiteAddress value={slug} onChange={setSlug} locked={!!business?.published}/><ServiceTypeSelect value={business?.category??""}/><label>Business email<input name="email" type="email" defaultValue={business?.email} required/></label><label>Business phone<PhoneInput name="phone" inputMode="tel" autoComplete="tel" placeholder="(936) 555-0123" defaultValue={business?.phone?readablePhone(business.phone):""} required/></label><TimeZoneSelect value={business?.timeZone??"America/Chicago"}/></div>
     <label>Slogan<textarea aria-label="Slogan" name="description" defaultValue={business?.description} rows={3} maxLength={3000}/></label>
 
     <div className="form-grid"><label>Operating address (private by default)<input name="address" defaultValue={business?.address} autoComplete="street-address" required/></label><label>City<input name="city" defaultValue={business?.city ?? ""} required/></label><label>ZIP<input name="zip" defaultValue={business?.zip ?? ""} pattern="[0-9]{5}" required/></label></div>
-    {business&&business.workerOnboardingVersion!==2&&<label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business.addressPublic}/>Show operating address publicly</label>}<label className="check"><input type="checkbox" name="directory" defaultChecked={business?.directory ?? true}/>Include my published business in the directory</label>
-    {business?.published&&<button type="button" onClick={async()=>{try{await navigator.clipboard.writeText("https://"+business.slug+".jobfray.com");setCopied(true);}catch{setError("Unable to copy. Select and copy the website address above.");}}}>{copied?"Copied!":"Copy website address"}</button>}
+    {business&&business.workerOnboardingVersion!==2&&<label className="check"><input type="checkbox" name="addressPublic" defaultChecked={business.addressPublic}/>Show operating address publicly</label>}<p className="field-help">Your published website will automatically appear in JobFray’s local business directory.</p>
     </fieldset>{error && <p className="error-text" role="alert">{error}</p>}
   </SaveForm>;
 }
@@ -115,7 +116,11 @@ export function ResourceForm(props:{business:Business;resource:Resource|null;onS
 }
 function validGeneratedSchedule(draft:OnboardingDraft){try{parseHours(draft.schedule.hours);const opening=parseHours(draft.schedule.storefrontHours),capacity=Number(draft.schedule.capacity);return Object.values(opening.weekly).some(w=>w.length)&&Number.isSafeInteger(capacity)&&capacity>=1&&capacity<=10000;}catch{return false;}}
 function GeneratedResourceForm({business,resource,onSaved,hasStorefront,adopting=false,offerings=[],onCancel}:{business:Business;resource:Resource;onSaved:()=>void;hasStorefront?:boolean;adopting?:boolean;offerings?:Offering[];onCancel?:()=>void}){
- const [draft,setDraft]=useState<OnboardingDraft>(()=>{const d=emptyOnboarding().draft,opening=business.storefrontHours??resource.hours;return {...d,profile:{...d.profile,timeZone:business.timeZone},schedule:{...d.schedule,capacity:String(resource.capacity),hours:{...simplifiedServiceHours(resource.hours,opening),startIntervalMinutes:serviceStartInterval(resource.hours)},storefrontHours:opening}};}),[error,setError]=useState("");void hasStorefront;void onCancel;
+ const [acknowledged,setAcknowledged]=useState<string|undefined>(undefined),[externalBusy,setExternalBusy]=useState(false),[draft,setDraft]=useState<OnboardingDraft>(()=>{const d=emptyOnboarding().draft,opening=business.storefrontHours??resource.hours;return {...d,profile:{...d.profile,timeZone:business.timeZone},schedule:{...d.schedule,capacity:String(resource.capacity),hours:{...simplifiedServiceHours(resource.hours,opening),startIntervalMinutes:serviceStartInterval(resource.hours)},storefrontHours:opening}};}),[error,setError]=useState("");void hasStorefront;void onCancel;
 
- return <SaveForm className="card stack appointment-settings-form" extra={JSON.stringify(draft.schedule)} valid={validGeneratedSchedule(draft)} allowInitial={adopting} onSubmit={async e=>{e.preventDefault();try{await api(adopting?"adopt-simplified-schedule":"save-simplified-schedule",{businessId:business.id,resourceId:resource.id,schedule:{capacity:Number(draft.schedule.capacity),hours:draft.schedule.hours,...(adopting?{revision:business.revision,confirmed:true}:{}),...(draft.schedule.storefrontHours?{storefrontHours:draft.schedule.storefrontHours}:{})}});onSaved();}catch(e){setError((e as Error).message);return false;}}}><h2>Appointment schedule</h2><GeneratedSchedule previewBusinessId={business.id} previewOfferingIds={offerings.filter(o=>o.active).flatMap(o=>o.configurations.flatMap(c=>c.mode==="SERVICE"?[o.id]:[]))} draft={offeringPreviewDraft({...draft,profile:{...draft.profile,timeZone:business.timeZone}},offerings)} previewConfigurations={offerings.filter(o=>o.active).flatMap(o=>o.configurations.flatMap(c=>c.mode==="SERVICE"?[c]:[]))} onChange={next=>setDraft(current=>({...current,schedule:next.schedule}))}/>{error&&<p role="alert">{error}</p>}</SaveForm>;
+ const readSnapshot=scheduleSnapshot(resource.hours,business.storefrontHours,resource.capacity),baseline=useRef({revision:business.revision,snapshot:readSnapshot});
+ useEffect(()=>{if(baseline.current.snapshot===readSnapshot)baseline.current.revision=business.revision;},[readSnapshot,business.revision]);
+ const persist=async(hours:Hours)=>{const result=await api<{revision:number;schedule:{hours:Hours;storefrontHours:Hours;capacity:number}}>(adopting?"adopt-simplified-schedule":"save-simplified-schedule",{businessId:business.id,resourceId:resource.id,schedule:{capacity:Number(draft.schedule.capacity),hours,revision:baseline.current.revision,...(adopting?{confirmed:true}:{}),storefrontHours:draft.schedule.storefrontHours}});baseline.current={revision:result.revision,snapshot:scheduleSnapshot(result.schedule.hours,result.schedule.storefrontHours,result.schedule.capacity)};};
+
+ return <SaveForm acknowledged={acknowledged} externalBusy={externalBusy} className="card stack appointment-settings-form" extra={JSON.stringify(draft.schedule)} valid={validGeneratedSchedule(draft)} allowInitial={adopting} onSubmit={async e=>{e.preventDefault();try{await persist(draft.schedule.hours!);onSaved();}catch(e){setError((e as Error).message);return false;}}}><h2>Appointment schedule</h2><GeneratedSchedule context="management" onPersist={async hours=>{setExternalBusy(true);try{await persist(hours);setAcknowledged(JSON.stringify({...draft.schedule,hours}));onSaved();}finally{setExternalBusy(false);}}} previewBusinessId={business.id} previewOfferingIds={offerings.filter(o=>o.active).flatMap(o=>o.configurations.flatMap(c=>c.mode==="SERVICE"?[o.id]:[]))} draft={offeringPreviewDraft({...draft,profile:{...draft.profile,timeZone:business.timeZone}},offerings)} previewConfigurations={offerings.filter(o=>o.active).flatMap(o=>o.configurations.flatMap(c=>c.mode==="SERVICE"?[c]:[]))} onChange={next=>setDraft(current=>({...current,schedule:next.schedule}))}/>{error&&<p role="alert">{error}</p>}</SaveForm>;
 }

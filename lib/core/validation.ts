@@ -158,13 +158,14 @@ export function offering(input: unknown, businessId: string, id: string): Offeri
 export function profile(input: unknown,historical=false): Pick<Business, "name" | "slug" | "category" | "description" | "email" | "phone" | "address" | "addressPublic" | "city" | "zip" | "latitude" | "longitude" | "timeZone" | "modes" | "directory"> {
     const v = record(input);
     keys(v, ["name", "slug", "category", "description", "email", "phone", "address", "addressPublic", "city", "zip", "latitude", "longitude", "timeZone", "modes", "directory"]);
+    if(v.directory!==undefined)bool(v.directory);
     const slug = normalizeSlug(string(v.slug,40,true,"your website address"));
     const timeZone = string(v.timeZone,80,true,"your time zone");
     try{new Intl.DateTimeFormat("en-US",{timeZone}).format(0);}catch{throw new AppError("Choose a valid time zone.");}
     const zip = string(v.zip,5,true,"a five-digit ZIP code");
     if (!/^\d{5}$/.test(zip))
         throw new AppError("Enter a five-digit ZIP code");
-    return { name: string(v.name, 120,true,"your business name"), slug, category: historical?string(v.category,100):serviceCategory(v.category), description: string(v.description??"", 3000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: bool(v.directory) };
+    return { name: string(v.name, 120,true,"your business name"), slug, category: historical?string(v.category,100):serviceCategory(v.category), description: string(v.description??"", 3000, false), email: email(v.email), phone: phone(v.phone), address: string(v.address, 250,true,"your operating address"), addressPublic: bool(v.addressPublic), city: string(v.city, 100,true,"your city"), zip, latitude: number(v.latitude, -90, 90), longitude: number(v.longitude, -180, 180), timeZone, modes: [...parseBusinessModes(v.modes)], directory: historical ? bool(v.directory) : true };
 }
 export function selection(input: unknown): Selection {
     const v = record(input);

@@ -1,4 +1,5 @@
 import {SERVICE_BOOKING_DAYS} from "../domain/scheduling-policy";
+import {availabilityMessage} from "./availability-message";
 import type {Repository} from "./repository";
 import {ownerScope} from "./security";
 import {AppError} from "./validation";
@@ -22,5 +23,5 @@ export async function siteCalendar(repo:Repository,token:string|undefined,busine
  });
  // Availability is a read-only snapshot. Never hold a database transaction during calendar expansion.
  const {business:b,offering:o,config:c,resource:r,allocations,today}=state;
- const budget={remaining:43000};return {timeZone:b.timeZone,asOf:now.toISOString(),days:Array.from({length:SERVICE_BOOKING_DAYS},(_,i)=>{const date=addDays(today,i),reasons=overrides?new Map<string,number>():undefined,slots=eligibleSlots(b,o.id,c,r,fulfillment,date,now,allocations,undefined,false,budget,true,reasons);return {date,...(reasons?{reasons:[...reasons.keys()]}:{}),slots:slots.map(s=>({startLocal:s.startLocal,endLocal:s.endLocal,label:s.label,remaining:s.remaining,capacity:s.capacity,ambiguity:s.ambiguity,endAmbiguity:s.endAmbiguity}))};})};
+ const budget={remaining:43000};return {timeZone:b.timeZone,asOf:now.toISOString(),days:Array.from({length:SERVICE_BOOKING_DAYS},(_,i)=>{const date=addDays(today,i),slots=eligibleSlots(b,o.id,c,r,fulfillment,date,now,allocations,undefined,false,budget,true);return {date,availability:availabilityMessage(date,r.hours,b.storefrontHours??r.hours,slots),slots:slots.map(s=>({startLocal:s.startLocal,endLocal:s.endLocal,label:s.label,remaining:s.remaining,capacity:s.capacity,ambiguity:s.ambiguity,endAmbiguity:s.endAmbiguity}))};})};
 }

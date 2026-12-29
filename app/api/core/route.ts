@@ -7,6 +7,8 @@ import {requirePolicyAcceptance} from "@/lib/core/policy-consent";
 import {keys} from "@/lib/domain/validation";
 import {completeEmailVerification} from "@/lib/core/email-verification";
 import {resendVerification} from "@/lib/core/security";
+import {correctRegistrationEmail} from "@/lib/core/security";
+import {REGISTRATION_COOKIE} from "@/lib/core/http";
 import {tenantQuoteOrigin} from "@/lib/core/quote-origin";
 import {automaticPublicArea,saveServiceArea} from "@/lib/core/geography-management";
 import {previewSite,adoptSimplifiedSchedule,saveSimplifiedSchedule,saveServiceCategory} from "@/lib/core/business";
@@ -153,8 +155,13 @@ export async function POST(request: Request) {
         // Do not trust forwarded IP. Global + normalized subject limits supplement provider edge limits.
         await rateLimit(app.repo, "http:" + op + ":" + hash(token ?? cookieValue(request, "__Host-jf_csrf") ?? cookieValue(request, "jf_csrf") ?? "anonymous"), 200, now, 1);
         if(op==="admin-retry-operation")return response(await retryOperational(app.repo,token,(process.env.JOBFRAY_ADMIN_EMAILS??"").split(","),string(v.id,100),string(v.kind,30),string(v.evidence,500),now));
-        if (op === "register")
-            return response(await register(app.repo, data, now,cookieValue(request,CSRF)));
+        if (op === "register") {
+            const result=await register(app.repo,data,now,cookieValue(request,CSRF));
+            const r=response({message:result.message,retryAfter:60});
+            r.cookies.set(REGISTRATION_COOKIE,result.registrationTicket,{httpOnly:true,secure:secure(),sameSite:"lax",path:"/",maxAge:3600});
+            return r;
+        }
+        if(op==="registration-email")return response(await correctRegistrationEmail(app.repo,cookieValue(request,REGISTRATION_COOKIE),cookieValue(request,CSRF)??"",v.email,now));
         if (op === "login") {
             const result = await login(app.repo, v.email, v.password, now), r = csrfResponse({ signedIn: true }, result.csrf);
             r.cookies.set(COOKIE, result.token, { httpOnly: true, secure: secure(), sameSite: "lax", path: "/", maxAge: 7 * 86400 });

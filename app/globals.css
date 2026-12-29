@@ -682,7 +682,7 @@ button:not(.button):not(.site-button):hover {background:#edf0ec;color:var(--char
 /* Third live review: two purposes and one clear worker entry. */
 .purpose-statements {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;margin-top:1.5rem}
 .purpose-statements p {margin:0;padding:1rem 1.25rem;border-radius:12px;font-size:clamp(1.05rem,2vw,1.3rem);font-weight:600;line-height:1.5;background:var(--celadon);color:var(--charcoal)}
-.purpose-statements p+p {background:var(--charcoal);color:var(--paper)}
+.purpose-statements p+p {background:var(--celadon);color:var(--charcoal)}
 .creation-entry .starting-section {background:var(--charcoal);color:#FAF9F6;border-radius:16px;padding:clamp(1.5rem,4vw,2.5rem)}
 .creation-entry .starting-section p {color:#FAF9F6}
 .starting-section h2 {color:var(--celadon);font-size:1.15rem;letter-spacing:0}
@@ -964,3 +964,29 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,tex
 .business-site .service-photos img{display:block;width:clamp(120px,18vw,180px);height:100px;object-fit:cover}
 .service-photo-large{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain}
 .account-settings{margin-top:1rem}
+
+.password-control{position:relative}.password-control input{padding-right:3.5rem;width:100%}.password-control button{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);padding:.6rem;background:transparent;border:0;color:var(--charcoal);display:grid;place-items:center;min-width:44px;min-height:44px}.password-control button:focus-visible{outline:2px solid var(--charcoal);outline-offset:0}.auth-links{margin-top:1rem;gap:1rem;align-items:center;flex-wrap:wrap}.creation-entry .personalized-address{margin-top:1rem}.permanent-warning{color:var(--charcoal);margin:.5rem 0}.locked-address{background:#f0f1f0;padding:1rem;border-radius:10px;display:grid;gap:.5rem;cursor:default}.locked-address>div{display:flex;align-items:center;gap:.75rem;min-width:0}.locked-address .share-url{overflow-wrap:anywhere;user-select:text;min-width:0}.copy-control{display:inline-flex;flex-wrap:wrap;gap:.5rem;align-items:center}.copy-button{min-width:10rem}.copy-compact{min-width:44px;min-height:44px}.copy-fallback{width:100%;min-width:0}.saved-success{background:#d5ecd9!important;color:#173c25!important}.availability-success{color:#245b36}.schedule-note{padding:.75rem 1rem;border-radius:8px;background:var(--celadon);color:var(--charcoal);margin:.25rem 0 .75rem}.blocked-date-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem 0;border-bottom:1px solid #dedfdd}.blocked-date-row>span{min-width:0;overflow-wrap:anywhere}.unblock-button{background:#fae6e4;color:#7a2525;border-color:#e8c6c2}.service-choice[aria-pressed=true]{background:var(--charcoal);color:#fff}.service-choice[aria-pressed=false]{background:#fff;color:var(--charcoal);border:1px solid #d5d7d5}@media(max-width:375px){.blocked-date-row{align-items:flex-start;gap:.5rem}.blocked-date-row button{padding:.55rem;flex-shrink:0}}
+
+.copy-control>button{display:inline-grid;place-items:center}.copy-size,.copy-visible{grid-area:1/1}.copy-size{visibility:hidden}
+
+.worker-introduction .personalized-address { margin-top: 1rem; }
+
+.business-site .site-calendar-day small { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+@container (max-width: 480px) { .business-site .service-panel .calendar-days { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+
+.workspace-ui button.service-choice[aria-pressed="true"],.workspace-ui button.service-choice[aria-pressed="true"]:is(:hover,:active){background:var(--charcoal);color:#fff;border-color:var(--charcoal)}
+.workspace-ui button.service-choice[aria-pressed="false"],.workspace-ui button.service-choice[aria-pressed="false"]:is(:hover,:active){background:#fff;color:var(--charcoal);border-color:#d5d7d5}
+.workspace-ui button.unblock-button:not(.business-site *),.workspace-ui button.unblock-button:not(.business-site *):hover{background:#fae6e4;color:#7a2525;border-color:#e8c6c2}
+.workspace-ui .appointment-settings-form button.button:not(.business-site *){background:var(--charcoal);color:#fff;border-color:var(--charcoal)}
+
+.workspace-ui .appointment-settings-form button.button.save-state-button.is-saved:disabled:not(.business-site *){background:#d5ecd9;color:#173c25;border-color:#a9cfb1}
+
+.locked-address{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.locked-address>strong{grid-column:1;grid-row:1}.locked-address>.share-url{grid-column:1/-1;grid-row:2}
+.locked-address>.copy-control{display:contents}.locked-address .copy-control>button{grid-column:2;grid-row:1}
+.locked-address .copy-fallback{grid-column:1/-1;grid-row:3}.locked-address>small{grid-column:1/-1;grid-row:4}
+.locked-address svg,.permanent-warning svg{vertical-align:middle}.permanent-warning svg{margin-right:.35rem}
+
+.compact-time[data-midnight="true"] .clock-controls{display:grid;grid-template-columns:minmax(44px,1fr) auto minmax(44px,1fr)}
+.compact-time[data-midnight="true"] .clock-controls>select:last-child{grid-column:1/-1}
+@media(max-width:375px){.locked-address>strong{grid-column:1/-1;overflow-wrap:normal}.locked-address .copy-control>button{grid-column:1;grid-row:3;justify-self:start}.locked-address .copy-fallback{grid-row:4}.locked-address>small{grid-row:5}}

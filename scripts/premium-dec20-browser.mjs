@@ -35,7 +35,7 @@ async function verifyPremium(page,get,post,b,origin,scan){
  await editor.getByRole("button",{name:"Remove Logo",exact:true}).click();await editor.getByRole("button",{name:"Upload Logo",exact:true}).waitFor();await expect.poll(async()=>(await get("workspace")).business.draft.logo,{timeout:120000}).toBe(null);
  await post("publish",{businessId:b.id});
  await page.getByRole("button",{name:"Business Settings",exact:true}).click();
- const area=page.locator(".service-area-form");await area.getByLabel("Maximum travel distance (miles)",{exact:true}).fill("20");await area.getByRole("checkbox").check();await area.getByRole("button",{name:"Save Service Area",exact:true}).click();
+ const area=page.locator(".service-area-form");await area.getByLabel("Maximum travel radius (miles)",{exact:true}).fill("20");await area.getByRole("checkbox").check();await area.getByRole("button",{name:"Save Service Area",exact:true}).click();
  await expect.poll(async()=>(await get("workspace")).business.maximumTravelMiles,{timeout:120000}).toBe(20);
  await page.locator("summary").filter({hasText:"Private business information and declarations"}).click();
  const profile=page.locator("form").filter({has:page.getByRole("heading",{name:"Business information",exact:true})});

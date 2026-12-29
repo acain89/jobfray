@@ -1,4 +1,5 @@
 "use client";
+import {CopyButton} from "./CopyButton";
 import {AccountDeletion} from "./AccountDeletion";
 import {PublicationPanel} from "./PublicationPanel";
 import {NotificationSettings} from "./NotificationSettings";
@@ -42,7 +43,7 @@ export function Dashboard() {
     useEffect(()=>{const expired=()=>authenticationRequired();window.addEventListener("jobfray-session-expired",expired);return()=>window.removeEventListener("jobfray-session-expired",expired);},[authenticationRequired]);
     if (!data)
         return <section className="auth-panel"><h1>Your business workspace</h1><ReadRecovery status={read.status} retry={load}/></section>;
-    if (!data.business || guided === true || guided === null && data.account.onboarding?.businessId === data.business.id && !data.account.onboarding.completedAt) return <div className="workspace-ui workspace-onboarding">{read.status!=="ready"&&<ReadRecovery status={read.status} retry={load}/>}<Onboarding onExit={() => { setGuided(false); void load(); }}/><details className="account-settings"><summary>Account settings</summary><AccountDeletion businessId={data.business?.id}/></details></div>;
+    if (!data.business || guided === true || guided === null && data.account.onboarding?.businessId === data.business.id && !data.account.onboarding.completedAt) return <div className="workspace-ui workspace-onboarding">{read.status!=="ready"&&<ReadRecovery status={read.status} retry={load}/>}<Onboarding onExit={() => { setGuided(false); void load(); }}/></div>;
     const b = data.business, url = b ? websiteUrl(b.slug,sandbox?origin:undefined) : "";
     return <div className="dashboard workspace-ui">{read.status!=="ready"&&<ReadRecovery status={read.status} retry={load}/>}<div className="dashboard-heading workspace-heading"><div><p className="workspace-eyebrow">Business dashboard</p><h1>{b?.name ?? "Welcome to JobFray"}</h1><p className="workspace-publication"><span className={"workspace-dot dot-"+b.status.toLowerCase()} aria-hidden="true"/>{b.status==="PUBLISHED"?"Website published":b.status==="SUSPENDED"?"Website suspended":"Website unpublished / saved draft"}</p></div><div className="actions"><button type="button" aria-label="Sign out" onClick={async()=>{try{await api("logout");authenticationRequired();router.push("/login");}catch(e){setError((e as Error).message);}}}><WorkspaceIcon name="logout"/><span>Sign out</span></button></div></div>
     {sandbox && <div className="sandbox-banner">Local sandbox / synthetic data only / payments and delivery are simulated. <Link href="/sandbox/inbox">Local inbox</Link></div>}
@@ -57,22 +58,14 @@ export function Dashboard() {
       {tab==="Quote Requests"&&<QuoteDashboard businessId={b.id} onChanged={()=>{void query<import("./WorkerJobs").WorkerFeed>("worker-jobs",{businessId:b.id}).then(v=>setCounts(v.counts)).catch(e=>setError((e as Error).message));}}/>}
       {tab==="Edit Website"&&<section className="stack"><h2>Edit Website</h2><div className="actions"><button aria-pressed={!design} onClick={()=>setDesign(false)}>Content</button><button aria-pressed={design} onClick={()=>setDesign(true)}>Design</button><button onClick={()=>void change("Business Settings")}>Manage services</button></div><Builder key={b.id} business={b} offerings={data.offerings} design={design}/></section>}
       <section hidden={tab!=="Business Settings"} className="stack"><h2>Business Settings</h2><PublicGeography key={"geo-"+b.id} business={b} offerings={data.offerings} onSaved={()=>{void load();}}/><details><summary>Private business information and declarations</summary><ProfileForm business={b} onSaved={()=>void load()}/><WorkerDetails key={"worker-"+b.id} business={b} onSaved={()=>void load()}/></details>
-      <details><summary>Services, pricing and fulfillment</summary><div className="pills">{data.offerings.map(o=><button key={o.id} onClick={()=>setEditing(o)}>{o.name}{o.active?"":" (inactive)"}</button>)}</div><button onClick={()=>{setEditing(null);setNewOfferingVersion(v=>v+1);}}>New service</button><OfferingForm key={editing?.id??"new-"+newOfferingVersion} business={b} resources={data.resources} offering={editing} onSaved={()=>{void load();}}/></details>
+      <details><summary>Services, pricing and fulfillment</summary><div className="pills" role="group" aria-label="Services">{data.offerings.map(o=><button className="service-choice" aria-pressed={editing?.id===o.id} key={o.id} onClick={()=>setEditing(o)}>{o.name}{o.active?"":" (inactive)"}</button>)}</div><button className="service-choice" aria-pressed={editing===null} onClick={()=>{setEditing(null);setNewOfferingVersion(v=>v+1);}}>New service</button><OfferingForm key={editing?.id??"new-"+newOfferingVersion} business={b} resources={data.resources} offering={editing} onSaved={()=>{void load();}}/></details>
       <details><summary>Appointment schedule and business hours</summary><ResourceForm key={pool?.id??(pool===null?"new":b.schedulingResourceId??data.resources[0]?.id??"new")} business={b} offerings={data.offerings} hasStorefront={data.offerings.some(o=>o.active&&o.configurations.some(c=>c.mode==="SERVICE"&&c.fulfillments.includes("STOREFRONT")))} resource={pool===undefined?data.resources.find(r=>r.id===b.schedulingResourceId)??data.resources[0]??null:pool} onSaved={()=>{setPool(undefined);void load();}}/></details>
       <details className="card stack"><summary>Notifications</summary><p>Booking and quote emails: {data.account.email}</p><NotificationSettings businessId={b.id} pushEnabled={b.pushEnabled} onSaved={()=>void load()}/><PushControls businessId={b.id} publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}/></details>
       <details onToggle={event=>setSafetyOpen(event.currentTarget.open)}><summary>Blocked customers</summary>{tab==="Business Settings"&&safetyOpen&&<CustomerSafety businessId={b.id} requests={[]}/>}</details>
       <PublicationPanel business={b} url={url} onSaved={()=>load()}/><AccountDeletion businessId={b.id}/></section>
       <section hidden={tab!=="Share Website"} className="card stack"><h2>Share Website</h2>{b.status!=="PUBLISHED"?<p>Your website is not published. Review publication controls in Business Settings.</p>:<>
         <div className="print-card"><h3>{b.name}</h3><p className="share-url">{url}</p><img src="/api/qr" width={260} height={260} alt="QR code for this business website"/><p>Independent local services</p></div>
-        <div className="actions"><button onClick={async () => {
-                try {
-                    await navigator.clipboard.writeText(url);
-                    setMessage("Website link copied.");
-                }
-                catch {
-                    setError("Copy the website URL shown above.");
-                }
-            }}>Copy link</button><button onClick={async () => {
+        <div className="actions"><CopyButton value={url}/><button onClick={async () => {
                 if (navigator.share)
                     await navigator.share({ title: b.name, url }).catch(() => { });
                 else

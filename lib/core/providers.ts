@@ -24,10 +24,11 @@ export class MockGeocoder implements Geocoder {
         return point;
     }
 }
+export const EARTH_RADIUS_MILES = 3958.7613;
 export function distanceMiles(a: Point, b: Point): number {
     const rad = (n: number) => n * Math.PI / 180, dlat = rad(b.latitude - a.latitude), dlon = rad(b.longitude - a.longitude);
     const h = Math.sin(dlat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dlon / 2) ** 2;
-    return 3958.7613 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
+    return EARTH_RADIUS_MILES * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
 }
 export interface PaymentIntent {
     policyDisclosureVersion?:string;

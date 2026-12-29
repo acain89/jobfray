@@ -1,3 +1,4 @@
+import {displayPhone} from "../domain/presentation";
 import { ProviderFailure } from "./provider-failure";
 import { randomUUID } from "node:crypto";
 import * as webpush from "web-push";
@@ -41,7 +42,7 @@ export class ProductionNotifications implements NotificationTransport {
                 const business=await tx.get("businesses",request.businessId),appointment=await appointmentView(tx,request);
                 if(!business)throw new ProviderFailure("CONFIRMATION_DELIVERY_UNAVAILABLE",false);
                 const start=appointment?.start??request.start;
-                confirmationDetails=["Booking reference: "+request.reference,business.name,request.offeringName,start?new Date(start).toLocaleString("en-US",{timeZone:request.timeZone,weekday:"long",month:"long",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}):"",request.fulfillment==="MOBILE"?request.contact.address:request.businessAddress,"Business phone: "+business.phone,"Business email: "+business.email].filter(Boolean).join("\n");
+                confirmationDetails=["Booking reference: "+request.reference,business.name,request.offeringName,start?new Date(start).toLocaleString("en-US",{timeZone:request.timeZone,weekday:"long",month:"2-digit",day:"2-digit",year:"numeric",hour:"numeric",minute:"2-digit",timeZoneName:"short"}):"",request.fulfillment==="MOBILE"?request.contact.address:request.businessAddress,"Business phone: "+displayPhone(business.phone),"Business email: "+business.email].filter(Boolean).join("\n");
             }
             await tx.put("operations", { id, businessId: item.businessId, kind: "NOTIFICATION", state: "RUNNING", availableAt: now.toISOString(), attempts: (previous?.attempts ?? 0) + 1, leaseUntil: null, payload: { startedAt: previous?.payload.startedAt ?? now.toISOString(), channel: item.channel, key: item.key,...(confirmationDetails?{confirmationDetails}:{}) } });
             return "SEND";

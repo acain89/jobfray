@@ -78,26 +78,27 @@ export async function register(repo: Repository, input: unknown, now: Date,brows
     if (entry === undefined) throw new AppError("Choose a valid starting point");
     await rateLimit(repo, "register:" + address, 4, now, 60);
     const encoded = await passwordHash(v.password);
+    await mailCooldown(repo, "verification", address, now);
     return repo.transaction(["account:" + address], async (tx) => {
         const existing = (await tx.find("accounts", { email: address }))[0];
+        const credentialMatches=await verifyPassword(typeof v.password==="string"?v.password:"",existing?.passwordHash??PASSWORD_PROFILE+":dummy-salt:"+"0".repeat(128));
+        if(existing?.passwordHash.startsWith("scrypt-32768:"))await scrypt(typeof v.password==="string"?v.password:"","legacy-registration-cost-padding",2);
         if (existing) {
-            if(existing.deletedAt)return {message:"If eligible, a verification email has been queued."};
-            if (!existing.verifiedAt) {
-                existing.passwordHash = encoded;
-                existing.onboarding = emptyOnboarding(entry);
-                await tx.put("accounts", existing);
-                for (const old of await tx.find("tokens", { subject: existing.id }))
+            // A registration retry must never replace existing credentials or saved setup.
+            const eligible = !existing.deletedAt && !existing.verifiedAt && credentialMatches;
+            if (eligible) {
+                for (const old of await tx.find("tokens", { subject: existing.id, purpose: "VERIFY_EMAIL" }))
                     if (!old.usedAt) await tx.put("tokens", { ...old, usedAt: now.toISOString() });
-                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60, hash(encoded)+(browserProof?"|"+hash(browserProof):""));
+                const token = await issue(tx, "VERIFY_EMAIL", existing.id, now, 60, hash(existing.passwordHash)+(browserProof?"|"+hash(browserProof):""));
                 await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + existing.id + ":" + hash(token) }, now);
             }
-            return { message: "If eligible, a verification email has been queued." };
+            return { message: "Check your email.", registrationTicket: await issueRegistrationTicket(tx, eligible ? existing.id : null, eligible ? existing.passwordHash : null, browserProof, now) };
         }
         const id = randomUUID();
         await tx.put("accounts", { id, email: address, passwordHash: encoded, verifiedAt: null, createdAt: now.toISOString(), onboarding: emptyOnboarding(entry) });
         const token = await issue(tx, "VERIFY_EMAIL", id, now, 60, hash(encoded)+(browserProof?"|"+hash(browserProof):""));
         await enqueue(tx, { businessId: null, destination: address, channel: "EMAIL", kind: "VERIFY_EMAIL", body: token, key: "verify:" + id + ":" + hash(token) }, now);
-        return { message: "If eligible, a verification email has been queued." };
+        return { message: "Check your email.", registrationTicket: await issueRegistrationTicket(tx, id, encoded, browserProof, now) };
     });
 }
 export async function login(repo: Repository, address: unknown, password: unknown, now: Date) {
@@ -146,6 +147,7 @@ export async function ownerScope(tx: Transaction, raw: string | undefined, busin
 export async function recover(repo: Repository, address: unknown, now: Date) {
     const normalized = email(address);
     await rateLimit(repo, "recover:" + normalized, 4, now, 60);
+    await mailCooldown(repo, "reset", normalized, now);
     await repo.transaction(["account:" + normalized], async (tx) => {
         const account = (await tx.find("accounts", { email: normalized }))[0];
         if (!account || account.deletedAt)
@@ -153,7 +155,7 @@ export async function recover(repo: Repository, address: unknown, now: Date) {
         const token = await issue(tx, "RESET_PASSWORD", account.id, now, 20);
         await enqueue(tx, { businessId: null, destination: normalized, channel: "EMAIL", kind: "RESET_PASSWORD", body: token, key: "reset:" + hash(token) }, now);
     });
-    return { message: "If eligible, recovery instructions have been queued." };
+    return { message: "Check your email.", retryAfter: 60 };
 }
 export async function consumeAccountToken(repo: Repository, raw: unknown, purpose: "VERIFY_EMAIL" | "RESET_PASSWORD", password: unknown, now: Date) {
     const tokenHash = hash(string(raw, 100)), encoded = purpose === "RESET_PASSWORD" ? await passwordHash(password) : null;
@@ -200,11 +202,38 @@ export async function consumeAccountToken(repo: Repository, raw: unknown, purpos
 /** Resending preserves credentials and setup; its response never reveals account existence. */
 export async function resendVerification(repo:Repository,address:unknown,now:Date){
  const normalized=email(address);await rateLimit(repo,"resend-verification:"+normalized,4,now,60);
- await repo.transaction(["account:"+normalized],async tx=>{const account=(await tx.find("accounts",{email:normalized}))[0];if(!account||account.verifiedAt)return;
+ await mailCooldown(repo,"verification",normalized,now);
+ await repo.transaction(["account:"+normalized],async tx=>{const account=(await tx.find("accounts",{email:normalized}))[0];if(!account||account.verifiedAt||account.deletedAt)return;
  const previous=await tx.find("tokens",{subject:account.id,purpose:"VERIFY_EMAIL"}),credential=hash(account.passwordHash),binding=previous.find(t=>t.context.split("|")[0]===credential&&t.context.split("|")[1])?.context.split("|")[1];
  for(const old of previous)if(!old.usedAt)await tx.put("tokens",{...old,usedAt:now.toISOString()});
  const raw=await issue(tx,"VERIFY_EMAIL",account.id,now,60,credential+(binding?"|"+binding:""));await enqueue(tx,{businessId:null,destination:normalized,channel:"EMAIL",kind:"VERIFY_EMAIL",body:raw,key:"verify:"+account.id+":"+hash(raw)},now);
- });return {message:"If eligible, a fresh verification email has been queued."};
+ });return {message:"Check your email.",retryAfter:60};
+}
+
+/** Identical cooldowns apply before looking up either known or unknown addresses. */
+export async function mailCooldown(repo:Repository,kind:"verification"|"reset",address:string,now:Date){
+ await rateLimit(repo,"mail-cooldown:"+kind+":"+address,1,now,1);
+}
+async function issueRegistrationTicket(tx:Transaction,accountId:string|null,encoded:string|null,browserProof:string|undefined,now:Date){
+ return issue(tx,"REQUEST_CAPABILITY",accountId??"unavailable:"+randomUUID(),now,60,"registration:"+(encoded?hash(encoded):secret())+"|"+hash(browserProof??secret()));
+}
+/** Browser-bound correction of an unverified registration; never merges into another account. */
+export async function correctRegistrationEmail(repo:Repository,raw:string|undefined,browserProof:string,address:unknown,now:Date){
+ const normalized=email(address);await rateLimit(repo,"registration-correction:"+hash(browserProof),4,now,60);
+ await mailCooldown(repo,"verification",normalized,now);
+ const hint=await repo.transaction([],async tx=>{const token=raw?(await tx.find("tokens",{hash:hash(raw),purpose:"REQUEST_CAPABILITY"}))[0]:undefined;return {token,account:token?await tx.get("accounts",token.subject):null};});
+ await repo.transaction(["account:"+normalized,...(hint.account?["account:"+hint.account.id,"account:"+hint.account.email]:[])],async tx=>{
+  const ticket=hint.token?await tx.get("tokens",hint.token.id):null,account=hint.account?await tx.get("accounts",hint.account.id):null;
+  if(!ticket||ticket.usedAt||Date.parse(ticket.expiresAt)<=now.getTime()||!account||account.deletedAt||account.verifiedAt||ticket.context!=="registration:"+hash(account.passwordHash)+"|"+hash(browserProof))return;
+  const target=(await tx.find("accounts",{email:normalized}))[0];if(target&&target.id!==account.id)return;
+  const previousEmail=account.email;account.email=normalized;
+  if(account.onboarding?.draft.profile.email.trim().toLowerCase()===previousEmail)account.onboarding={...account.onboarding,revision:account.onboarding.revision+1,draft:{...account.onboarding.draft,profile:{...account.onboarding.draft.profile,email:normalized}}};
+  await tx.put("accounts",account);
+  for(const old of await tx.find("tokens",{subject:account.id}))if(!old.usedAt&&(old.purpose==="VERIFY_EMAIL"||old.purpose==="RESET_PASSWORD"))await tx.put("tokens",{...old,usedAt:now.toISOString()});
+  const token=await issue(tx,"VERIFY_EMAIL",account.id,now,60,hash(account.passwordHash)+"|"+hash(browserProof));
+  await enqueue(tx,{businessId:null,destination:normalized,channel:"EMAIL",kind:"VERIFY_EMAIL",body:token,key:"verify:"+account.id+":"+hash(token)},now);
+ });
+ return {message:"Check your email.",retryAfter:60};
 }
 
 /** Password proof for scanner-safe cross-browser verification; never issues a session itself. */

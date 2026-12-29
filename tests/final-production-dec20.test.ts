@@ -76,7 +76,7 @@ test("9-to-5 sixty-minute services and intervals generate eight starts through 4
 
 test("service area failure rolls back, successful changes survive reload and preserve public coverage",async()=>{
  const f=await fixture(),b=(await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!;
- await assert.rejects(saveServiceArea(f.repo,f.owner.token,b.id,{zip:"78701",revision:b.revision,maximumTravelMiles:0.1,confirmed:true},f.geo,now));
+ await assert.rejects(saveServiceArea(f.repo,f.owner.token,b.id,{zip:"78701",revision:b.revision,maximumTravelMiles:0,confirmed:true},f.geo,now));
  assert.equal((await f.repo.transaction([],tx=>tx.get("businesses",b.id)))!.revision,b.revision);
  await saveServiceArea(f.repo,f.owner.token,b.id,{zip:"78701",revision:b.revision,maximumTravelMiles:30,confirmed:true},f.geo,now);
  const saved=(await f.repo.transaction([],tx=>tx.get("businesses",b.id)))!;assert.equal(saved.maximumTravelMiles,30);assert.equal((await directory(f.repo,{zipOnly:true,text:"",mode:"",fulfillment:"",zip:"78701",now},f.geo)).length,1);
@@ -84,7 +84,7 @@ test("service area failure rolls back, successful changes survive reload and pre
  assert.equal((await directory(f.repo,{zipOnly:true,text:"",mode:"",fulfillment:"",zip:"10001",now},f.geo)).length,0);
  const mobile={...input(f),fulfillment:"MOBILE" as const,contact:{...input(f).contact,address:"200 Customer Lane, Austin, TX 78701"}};
  const outside="900 Far Lane, Austin, TX 78701",farGeo=new MockGeocoder({[outside]:{latitude:40,longitude:-97.743},"78701":{latitude:30.271,longitude:-97.743}}),farService=new BookingService(f.repo,farGeo,f.payments,"synthetic-confirmation-signing-key-123456789");
- await assert.rejects(farService.checkout({...mobile,contact:{...mobile.contact,address:outside}},f.capability,"outside-saved-radius",now,"synthetic-browser-capability-binding"),/outside|radius|area|distance|serve/i);
+ await assert.rejects(farService.checkout({...mobile,contact:{...mobile.contact,address:outside}},f.capability,"outside-saved-radius",now,"synthetic-browser-capability-binding"),/not available at that address/i);
  await f.service.checkout(mobile,f.capability,"inside-saved-radius",now,"synthetic-browser-capability-binding");
 
 });
@@ -104,7 +104,7 @@ test("account deletion requires owner password, revokes all sessions and retires
  for(const token of [f.owner.token,extra.token])await assert.rejects(f.repo.transaction([],tx=>session(tx,token,now)));
  await assert.rejects(login(f.repo,"owner@example.test",password,now));assert.ok((await f.repo.transaction([],tx=>tx.get("businesses",f.business.id)))!.slug);
  assert.ok((await f.repo.transaction([],tx=>tx.find("audits",{businessId:f.business.id,action:"ACCOUNT_DELETED"}))).length);
- const mails=await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"}));await recover(f.repo,"owner@example.test",now);assert.equal(await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"})),mails);
+ const mails=await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"}));await recover(f.repo,"owner@example.test",new Date(now.getTime()+60000));assert.equal(await f.repo.transaction([],tx=>tx.count("outbox",{kind:"RESET_PASSWORD"})),mails);
 });
 
 test("account closure cancels confirmed appointments and preserves immutable financial facts",async()=>{

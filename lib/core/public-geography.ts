@@ -1,4 +1,3 @@
-import {publicCoverageRadius} from "../domain/public-coverage";
 import type {Business, Offering, ModeConfig} from "./model";
 import type {Point} from "./providers";
 import {distanceMiles} from "./providers";
@@ -14,20 +13,16 @@ export function publicGeography(input:unknown):PublicGeography {
  return {version:2,revision:string(v.revision,100),zip:v.zip,label:string(v.label,120),anchor:{latitude:number(a.latitude,-90,90),longitude:number(a.longitude,-180,180)},confirmedAt:v.confirmedAt,coverage};
 }
 export function geographyProblem(b:Business,offers:Offering[]):string|null {
- if(!b.publicGeography)return "Confirm a public service-area ZIP and coverage for each mobile service. Existing appointments are unchanged.";
- const g=b.publicGeography;
- for(const o of offers.filter(o=>o.active))for(const c of o.configurations.filter(c=>c.mode==="SERVICE"&&c.fulfillments.includes("MOBILE"))){const r=publicCoverageRadius(g,o.id);
- if(r===undefined||c.radiusMiles<r+GEOGRAPHY_MARGIN_MILES+GEOGRAPHY_RESERVE_MILES||distanceMiles(b,g.anchor)+r+GEOGRAPHY_MARGIN_MILES>c.radiusMiles)
- return "Public coverage needs review. Choose a smaller public area or another public ZIP, or explicitly review your private travel limit. Travel limits are never increased automatically. Very short travel limits may not support mobile coverage.";
- }
+ if(!b.publicGeography)return "Your service location needs review.";
+ for(const o of offers.filter(o=>o.active))for(const c of o.configurations)if(c.mode==="SERVICE"&&c.fulfillments.includes("MOBILE")&&(!Number.isFinite(c.radiusMiles)||c.radiusMiles<=0||c.radiusMiles>500))return "Your travel radius needs review.";
  return null;
 }
-export function assertGeography(b:Business,offers:Offering[]) {if(geographyProblem(b,offers))throw new AppError("Mobile service is temporarily unavailable while its public service area is reviewed.",503);}
-/** Only this public policy determines visible geographic matching. Never consult P or M. */
+export function assertGeography(b:Business,offers:Offering[]){if(geographyProblem(b,offers))throw new AppError("Mobile service is temporarily unavailable.",503);}
+/** A ZIP anchor is public presentation only, never the operational eligibility center. */
 export function publicAnchor(b:Business):Point|null{return b.publicGeography?.anchor??null;}
-export function checkAddress(b:Business,o:Offering,point:Point){const c=o.configurations.find(c=>c.mode==="SERVICE"),g=b.publicGeography,r=publicCoverageRadius(g,o.id);
- if(!g||r===undefined||!c||!c.fulfillments.includes("MOBILE"))throw new AppError("Mobile service is temporarily unavailable.",503);
- if(distanceMiles(point,g.anchor)>r)throw new AppError("This address is outside the published service area. Use another service address or choose a different business.",422);
- // Defense in depth; certified coverage guarantees this for all admitted points.
- if(distanceMiles(point,b)>c.radiusMiles)throw new AppError("Mobile service is temporarily unavailable.",503);
+export function checkAddress(b:Business,o:Offering,point:Point){
+ const c=o.configurations.find(c=>c.mode==="SERVICE");
+ if(!b.publicGeography||!c||!c.fulfillments.includes("MOBILE")||!Number.isFinite(c.radiusMiles)||c.radiusMiles<=0)throw new AppError("Mobile service is temporarily unavailable.",503);
+ if(![point.latitude,point.longitude,b.latitude,b.longitude].every(Number.isFinite)||Math.abs(point.latitude)>90||Math.abs(point.longitude)>180||Math.abs(b.latitude)>90||Math.abs(b.longitude)>180)throw new AppError("Mobile service is temporarily unavailable.",503);
+ if(distanceMiles(point,b)>c.radiusMiles+1e-8)throw new AppError("This service is not available at that address. Choose another business or service address.",422);
 }

@@ -15,6 +15,8 @@ export function localSandboxAllowed(env: Readonly<Record<string, string | undefi
         && (env.NODE_ENV !== "production" || env.JOBFRAY_LOCAL_TEST === "1");
 }
 export function validateConfiguration(env: Readonly<Record<string, string | undefined>> = process.env): void {
+    if(env.JOBFRAY_GEOGRAPHY_WRITES_PAUSED!==undefined&&!["0","1"].includes(env.JOBFRAY_GEOGRAPHY_WRITES_PAUSED))throw new Error("Invalid geography write gate");
+    if(env.NEXT_PUBLIC_JOBFRAY_POLICY_WRITER!==undefined&&!["current","previous"].includes(env.NEXT_PUBLIC_JOBFRAY_POLICY_WRITER))throw new Error("Invalid policy writer checkpoint");
     if (env.JOBFRAY_WORKER_MODE !== undefined && !["read_only", "nonfinancial", "financial"].includes(env.JOBFRAY_WORKER_MODE))
         throw new Error("Invalid worker mode");
     if (env.JOBFRAY_REFUND_PROCESSING_ENABLED !== undefined && !["0", "1"].includes(env.JOBFRAY_REFUND_PROCESSING_ENABLED)) throw new Error("Invalid refund processing gate");

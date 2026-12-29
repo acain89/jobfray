@@ -77,22 +77,21 @@ for (const entry of ["start", "online", "grow"] as const) test(`registration ${e
   assert.equal((await readOnboarding(f.repo, f.token, now)).progress.draft.entry, entry);
   const second = await login(f.repo, f.email, password, now);
   assert.equal((await readOnboarding(f.repo, second.token, now)).progress.draft.entry, entry);
-  await register(f.repo, { email: f.email, password: "Other synthetic password 42!", entry: "grow" }, now);
+  await register(f.repo, { email: f.email, password: "Other synthetic password 42!", entry: "grow" }, new Date(now.getTime()+60000));
   assert.equal((await readOnboarding(f.repo, second.token, now)).progress.draft.entry, entry);
 });
-test("superseded registration cannot bind earlier credentials or context to verified ownership", async () => {
+test("unverified registration retries preserve original credentials and context", async () => {
   const repo = new MemoryRepository(), email = "replaced@example.test";
   await register(repo, { email, password, entry: "start" }, now);
   const first = await repo.transaction([], async tx => (await tx.find("outbox", { kind: "VERIFY_EMAIL" }))[0]!.body);
-  const replacement = "Replacement synthetic password 42!";
-  await register(repo, { email, password: replacement, entry: "online" }, now);
-  const second = await repo.transaction([], async tx => (await tx.find("outbox", { kind: "VERIFY_EMAIL" })).find(row => row.body !== first)!.body);
-  await assert.rejects(consumeAccountToken(repo, first, "VERIFY_EMAIL", null, now));
-  await consumeAccountToken(repo, second, "VERIFY_EMAIL", null, now);
-  await assert.rejects(login(repo, email, password, now));
-  const auth = await login(repo, email, replacement, now);
-  assert.equal((await readOnboarding(repo, auth.token, now)).progress.draft.entry, "online");
+  await register(repo, { email, password: "Replacement synthetic password 42!", entry: "online" }, new Date(now.getTime()+60000));
+  assert.equal(await repo.transaction([],tx=>tx.count("outbox",{kind:"VERIFY_EMAIL"})),1);
+  await consumeAccountToken(repo, first, "VERIFY_EMAIL", null, now);
+  const auth=await login(repo,email,password,now);
+  assert.equal((await readOnboarding(repo,auth.token,now)).progress.draft.entry,"start");
+  await assert.rejects(login(repo,email,"Replacement synthetic password 42!",now));
 });
+
 test("partial answers persist privately and resume after a new session", async () => {
   const f = await owner(), d = emptyOnboarding("start").draft;
   d.profile.name = "Partly typed "; d.profile.address = "Private incomplete home"; d.step = 2;
@@ -250,7 +249,7 @@ async function generatedPrepared(repo=new MemoryRepository(),storefrontOnly=fals
  const f=await owner(repo),d=details();if(storefrontOnly)d.serving=["VISIT"];d.schedule={...emptyOnboarding().draft.schedule,storefrontHours:{weekly:Object.fromEntries([0,1,2,3,4,5,6].map(day=>[day,[{start:480,end:1200}]])),exceptions:{},blocked:[]}};
  let progress=await saveOnboarding(repo,f.token,{revision:0,draft:d},now);
  progress=await validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now);
- assert.equal(progress.draft.step,2);const area=(await readOnboarding(repo,f.token,now)).publicArea!;
+ assert.equal(progress.draft.step,3);const area=(await readOnboarding(repo,f.token,now)).publicArea!;
  await assert.rejects(validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now,true,"stale"),/public area changed/);
  progress=await validateOnboardingLocation(repo,f.token,progress.revision,new MockGeocoder(),now,true,area.fingerprint);
  const result=await prepareOnboarding(repo,f.token,progress.revision,new MockGeocoder(),now);return {...f,...result,area};
@@ -258,9 +257,9 @@ async function generatedPrepared(repo=new MemoryRepository(),storefrontOnly=fals
 test("generated setup confirms safe geography once, zeroes new buffers, and persists a shared start schedule",async()=>{
  const f=await generatedPrepared(),w=await workspace(f.repo,f.token,now),c=w.offerings[0]!.configurations[0]!;
  assert.equal(c.mode,"SERVICE");if(c.mode!=="SERVICE")throw Error();assert.equal(c.bufferBefore,0);assert.equal(c.bufferAfter,0);assert.equal(c.durationMinutes,60);assert.equal(c.noticeMinutes,60);
- assert.equal(w.resources[0]!.hours.startIntervalMinutes,60);assert.equal(f.business.publicGeography!.anchor.latitude,30.271);assert.ok(f.business.publicGeography!.coverage[f.progress.offeringId!]!<10);
+ assert.equal(w.resources[0]!.hours.startIntervalMinutes,60);assert.equal(f.business.publicGeography!.anchor.latitude,30.271);assert.deepEqual(f.business.publicGeography!.coverage,{});
  const before=JSON.stringify(f.business.publicGeography),old=await readOnboarding(f.repo,f.token,now);await saveOnboarding(f.repo,f.token,{revision:old.progress.revision,draft:{...old.progress.draft,profile:{...old.progress.draft.profile,address:"200 Customer Lane, Austin, TX 78701"},step:4}},now);
- await assert.rejects(prepareOnboarding(f.repo,f.token,old.progress.revision+1,new MockGeocoder(),now),/Step 3: Review and confirm/);assert.equal(JSON.stringify((await workspace(f.repo,f.token,now)).business!.publicGeography),before);
+ const refreshed=await prepareOnboarding(f.repo,f.token,old.progress.revision+1,new MockGeocoder(),now);assert.notEqual(JSON.stringify(refreshed.business.publicGeography),before);assert.notEqual(refreshed.progress.locationValidation!.fingerprint,old.progress.locationValidation!.fingerprint);assert.equal(refreshed.business.address,"200 Customer Lane, Austin, TX 78701");assert.deepEqual(refreshed.business.publicGeography!.anchor,f.business.publicGeography!.anchor);
 });
 test("generated schedule validates counts, spacing, same-day boundaries, and legacy multi-interval preservation",async()=>{
  const {appointmentStarts,hours}=await import("../lib/core/validation"),base={version:1,weekly:{"1":{first:540,count:8,spacing:75}},noticeMinutes:60};
@@ -314,7 +313,7 @@ test("storefront-only businesses acquire no implicit travel limit when adding mo
  const {saveOffering}=await import("../lib/core/business"),{automaticPublicArea}=await import("../lib/core/geography-management"),f=await generatedPrepared(new MemoryRepository(),true),w=await workspace(f.repo,f.token,now),o=w.offerings[0]!,c=o.configurations[0]!;assert.equal(w.business!.maximumTravelMiles,undefined);if(c.mode!=="SERVICE")throw Error();
  await saveOffering(f.repo,f.token,f.business.id,o.id,{name:o.name,description:o.description,photos:o.photos,active:true,resourceId:o.resourceId,configurations:[{...c,fulfillments:["STOREFRONT","MOBILE"],radiusMiles:12}]},now);
  const changed=await workspace(f.repo,f.token,now);assert.equal(changed.business!.maximumTravelMiles,12);assert.deepEqual(changed.business!.publicGeography!.anchor,f.business.publicGeography!.anchor);assert.equal(changed.business!.publicGeography!.coverage[o.id],undefined);
- const proposal=await automaticPublicArea(f.repo,f.token,f.business.id,now);await automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:proposal.fingerprint});assert.ok((await workspace(f.repo,f.token,now)).business!.publicGeography!.coverage[o.id]);
+ const proposal=await automaticPublicArea(f.repo,f.token,f.business.id,now);await automaticPublicArea(f.repo,f.token,f.business.id,now,{revision:proposal.revision,fingerprint:proposal.fingerprint});assert.deepEqual((await workspace(f.repo,f.token,now)).business!.publicGeography!.coverage,{});
  await assert.rejects(saveOffering(f.repo,f.token,f.business.id,null,{name:"Another service",description:"Professional work",photos:[],active:true,resourceId:o.resourceId,configurations:[{...c,fulfillments:["MOBILE"],radiusMiles:15}]},now),/confirmed business travel radius/);
 });
 

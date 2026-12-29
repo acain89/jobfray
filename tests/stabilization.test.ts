@@ -21,20 +21,16 @@ async function verification(repo: MemoryRepository) {
         return { account, token: mail.body };
     });
 }
-test("email ownership verifies only the latest registration credentials and invalidates stale links", async () => {
-    const repo = new MemoryRepository();
-    const response = await register(repo, { email: address, password: firstPassword }, now), old = await verification(repo);
-    assert.deepEqual(await register(repo, { email: address, password: ownerPassword }, now), response);
-    const current = await verification(repo);
-    await assert.rejects(consumeAccountToken(repo, old.token, "VERIFY_EMAIL", null, now));
-    await consumeAccountToken(repo, current.token, "VERIFY_EMAIL", null, now);
-    await assert.rejects(login(repo, address, firstPassword, now));
-    const session = await login(repo, address, ownerPassword, now);
-    assert.ok(session.token);
-    assert.deepEqual(await register(repo, { email: address, password: firstPassword }, now), response);
-    assert.equal((await repo.transaction([], tx => tx.get("accounts", current.account.id)))?.passwordHash, current.account.passwordHash);
-    await assert.rejects(consumeAccountToken(repo, current.token, "VERIFY_EMAIL", null, now));
+test("registration never replaces an existing unverified or verified credential", async () => {
+ const repo=new MemoryRepository();await register(repo,{email:address,password:firstPassword},now);const old=await verification(repo),later=new Date(now.getTime()+60000);
+ await register(repo,{email:address,password:ownerPassword},later);
+ assert.equal((await verification(repo)).account.passwordHash,old.account.passwordHash);
+ await consumeAccountToken(repo,old.token,"VERIFY_EMAIL",null,now);
+ assert.ok((await login(repo,address,firstPassword,now)).token);
+ await assert.rejects(login(repo,address,ownerPassword,now));
+ await assert.rejects(consumeAccountToken(repo,old.token,"VERIFY_EMAIL",null,now));
 });
+
 test("legacy unbound verification links fail closed and expired links never activate credentials", async () => {
     for (const legacy of [true, false]) {
         const repo = new MemoryRepository(); await register(repo, { email: address, password: ownerPassword }, now);
@@ -46,7 +42,7 @@ test("legacy unbound verification links fail closed and expired links never acti
 });
 test("parallel registration and token consumption have a single credential winner", async () => {
     const repo = new MemoryRepository();
-    await Promise.all([register(repo, { email: address, password: firstPassword }, now), register(repo, { email: address, password: ownerPassword }, now)]);
+    const registrations=await Promise.allSettled([register(repo, { email: address, password: firstPassword }, now), register(repo, { email: address, password: ownerPassword }, now)]);assert.equal(registrations.filter(v=>v.status==="fulfilled").length,1);
     const current = await verification(repo);
     const outcomes = await Promise.allSettled([consumeAccountToken(repo, current.token, "VERIFY_EMAIL", null, now), consumeAccountToken(repo, current.token, "VERIFY_EMAIL", null, now)]);
     assert.equal(outcomes.filter(v => v.status === "fulfilled").length, 1);
@@ -62,21 +58,19 @@ test("registration racing verification cannot replace a verified credential", as
     if (outcomes[1]!.status === "fulfilled") assert.equal(a.passwordHash, old.account.passwordHash);
     else { assert.equal(a.verifiedAt, null); await consumeAccountToken(repo, (await verification(repo)).token, "VERIFY_EMAIL", null, now); await login(repo, address, ownerPassword, now); }
 });
-test("re-registration supersedes recovery tokens and recovery revokes sessions and verification links", async () => {
-    const repo = new MemoryRepository(); await register(repo, { email: address, password: firstPassword }, now);
-    const old = await verification(repo); await recover(repo, address, now);
-    const reset = (await repo.transaction([], tx => tx.find("outbox", { kind: "RESET_PASSWORD" })))[0]!.body;
-    await register(repo, { email: address, password: ownerPassword }, now);
-    await assert.rejects(consumeAccountToken(repo, reset, "RESET_PASSWORD", firstPassword, now));
-    const current = await verification(repo); await consumeAccountToken(repo, current.token, "VERIFY_EMAIL", null, now);
-    await login(repo, address, ownerPassword, now); await recover(repo, address, now);
-    const resetRows = await repo.transaction([], tx => tx.find("tokens", { purpose: "RESET_PASSWORD", usedAt: null }));
-    const mail = (await repo.transaction([], tx => tx.find("outbox", { kind: "RESET_PASSWORD" }))).find(m => hash(m.body) === resetRows[0]!.hash)!;
-    await consumeAccountToken(repo, mail.body, "RESET_PASSWORD", firstPassword, now);
-    assert.equal(await repo.transaction([], tx => tx.count("sessions", {})), 0);
-    await assert.rejects(consumeAccountToken(repo, old.token, "VERIFY_EMAIL", null, now));
-    await login(repo, address, firstPassword, now);
+test("registration cannot revoke recovery; password reset revokes sessions and verification links",async()=>{
+ const repo=new MemoryRepository();await register(repo,{email:address,password:firstPassword},now);const old=await verification(repo);await recover(repo,address,now);
+ const reset=(await repo.transaction([],tx=>tx.find("outbox",{kind:"RESET_PASSWORD"})))[0]!.body;
+ await register(repo,{email:address,password:ownerPassword},new Date(now.getTime()+60000));
+ await consumeAccountToken(repo,reset,"RESET_PASSWORD",ownerPassword,now);
+ assert.equal(await repo.transaction([],tx=>tx.count("sessions",{})),0);
+ await assert.rejects(consumeAccountToken(repo,old.token,"VERIFY_EMAIL",null,now));
+ await assert.rejects(login(repo,address,ownerPassword,now),{status:403});
+ const {resendVerification}=await import("../lib/core/security");await resendVerification(repo,address,new Date(now.getTime()+120000));
+ await consumeAccountToken(repo,(await verification(repo)).token,"VERIFY_EMAIL",null,new Date(now.getTime()+120000));
+ assert.ok((await login(repo,address,ownerPassword,new Date(now.getTime()+120000))).token);
 });
+
 const adapter = (methods: Partial<StripeAdapter>) => new RefundFixtureAdapter(methods);
 async function settled() {
     const f = await fixture(), checkout = await f.service.checkout(input(f), f.capability, "stabilization", now, "synthetic-browser-capability-binding");
