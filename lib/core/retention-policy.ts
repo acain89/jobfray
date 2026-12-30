@@ -2,7 +2,8 @@ import type {Media} from "./model";
 import type {Transaction} from "./repository";
 import {AppError} from "./validation";
 import {legacyReceiptExpiry} from "./receipt-capability";
-export const RETENTION_POLICY="operational-v1";
+export const RETENTION_POLICY="operational-v2-quote-attachments-30d";
+export const PREVIOUS_RETENTION_POLICY="operational-v1";
 const DAY=86400000;
 /** A deletion claim is irreversible: all supported attachment writers check this fence. */
 export async function assertMediaAttachable(tx:Transaction,id:string){
@@ -26,7 +27,7 @@ export async function presentationReference(tx:Transaction,businessId:string,id:
  if(!retired&&(await tx.find("offerings",{businessId},{limit:1,containsPhoto:id})).length)return "SERVICE_REFERENCE";
  return null;
 }
-/** Conservative eligibility: historical quote PII has no approved physical-deletion policy. */
+/** Attachment-only policy. Quote history and immutable evidence are never cleanup targets. */
 export async function mediaEligibility(tx:Transaction,image:Media,now:Date,orphan=false):Promise<{eligible:boolean;reason:string}>{
  const no=(reason:string)=>({eligible:false,reason});
  const hold=await businessRetentionHold(tx,image.businessId,now);if(hold)return no(hold);
@@ -35,15 +36,38 @@ export async function mediaEligibility(tx:Transaction,image:Media,now:Date,orpha
  const requests=await tx.find("requests",{businessId:image.businessId},{limit:10,containsPhoto:image.id});
  if(requests.length===10)return no("REFERENCE_SCAN_LIMIT");
  for(const r of requests){
-  if(!r.confirmedAt||Date.parse(legacyReceiptExpiry(r))>now.getTime())return no("BOOKING_ACCESS");
+  if(Date.parse(legacyReceiptExpiry(r))>now.getTime())return no("BOOKING_ACCESS");
   if((await tx.find("tokens",{subject:r.id,purpose:"REQUEST_CAPABILITY"},{limit:1,ranges:[{field:"expiresAt",operator:"gt",value:now.toISOString()}]})).length)return no("REISSUED_ACCESS");
+  if(!r.confirmedAt){
+   const creation=await tx.get("operations","checkout-create:"+r.id);
+   if(image.quoteId&&r.quoteId===image.quoteId&&r.status==="EXPIRED"&&r.payment==="CREATED"&&creation?.state==="DONE"&&creation.payload.version===2&&creation.payload.phase==="UNPAID")continue;
+   return no("BOOKING_ACCESS");
+  }
   const appointment=await tx.get("operations","appointment:"+r.id);
   if(r.mode==="SERVICE"&&(!appointment||!["COMPLETED","CUSTOMER_CANCELLED","WORKER_CANCELLED","NO_SHOW_VERIFIED","LEGACY_RELEASED"].includes(String(appointment.payload.state))))return no("APPOINTMENT_HISTORY_REVIEW");
  }
  const quotes=await tx.find("operations",{businessId:image.businessId,kind:"FREE_QUOTE"},{limit:2,containsPhoto:image.id});
  if(quotes.length===2)return no("REFERENCE_SCAN_LIMIT");
+ let terminalQuote=false;
  for(const q of quotes)if(Array.isArray(q.payload.photos)&&q.payload.photos.includes(image.id)){
-  if(q.payload.state!=="CONVERTED"||!requests.some(r=>r.id===q.payload.convertedBookingId))return no("QUOTE_RETENTION_UNAPPROVED");
+  if(q.payload.state==="CONVERTED"){
+   if(!requests.some(r=>r.id===q.payload.convertedBookingId&&Boolean(r.confirmedAt)))return no("CONVERTED_BOOKING_MISSING");
+   continue;
+  }
+  let terminalAt:number;
+  if(q.payload.state==="DECLINED"){
+   // Closure, archive and account deletion are not evidence of a worker decline.
+   const evidence=await tx.find("audits",{businessId:image.businessId,quoteId:q.id,action:"FREE_QUOTE_DECLINED"},{limit:2});
+   if(evidence.length!==1)return no("QUOTE_DECLINE_TIME_UNKNOWN");
+   terminalAt=Date.parse(evidence[0]!.at);
+  }else if(["SUBMITTED","RESPONDED","EXPIRED"].includes(String(q.payload.state))){
+   terminalAt=typeof q.payload.expiresAt==="string"?Date.parse(q.payload.expiresAt):NaN;
+   if(Number.isFinite(terminalAt)&&terminalAt>now.getTime())return no("ACTIVE_QUOTE");
+  }else return no("QUOTE_TERMINAL_STATE_UNKNOWN");
+  const created=typeof q.payload.createdAt==="string"?Date.parse(q.payload.createdAt):NaN;
+  if(!Number.isFinite(terminalAt)||!Number.isFinite(created)||terminalAt<created||terminalAt>now.getTime())return no("QUOTE_TERMINAL_TIME_UNKNOWN");
+  if(terminalAt+30*DAY>now.getTime())return no("QUOTE_TERMINAL_GRACE");
+  terminalQuote=true;
  }
  if(image.quoteId&&!quotes.some(q=>q.id===image.quoteId))return no("QUOTE_REFERENCE_MISSING");
  if(orphan){if(image.storage)return no("UPLOAD_COMPLETED");return Date.parse(image.createdAt)+3600000<=now.getTime()?{eligible:true,reason:"ABANDONED_UPLOAD"}:no("UPLOAD_IN_PROGRESS");}
@@ -52,6 +76,7 @@ export async function mediaEligibility(tx:Transaction,image:Media,now:Date,orpha
   const since=Math.max(Date.parse(image.createdAt),owner?.deletedAt?Date.parse(owner.deletedAt):0);
   return since+DAY<=now.getTime()?{eligible:true,reason:owner?.deletedAt?"RETIRED_BUSINESS_MEDIA":"UNREFERENCED_BUSINESS_MEDIA"}:no("BUSINESS_GRACE");
  }
+ if(terminalQuote&&requests.every(r=>!r.confirmedAt))return {eligible:true,reason:"TERMINAL_QUOTE_ATTACHMENT_30D"};
  if(!image.expiresAt||Date.parse(image.expiresAt)>now.getTime())return no("MEDIA_NOT_EXPIRED");
  if(requests.length){if(Date.parse(image.createdAt)+180*DAY>now.getTime())return no("CONFIRMED_MEDIA_RETENTION");return {eligible:true,reason:"EXPIRED_CONFIRMED_ATTACHMENT"};}
  if(image.quoteId)return no("QUOTE_RETENTION_UNAPPROVED");

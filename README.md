@@ -116,3 +116,9 @@ Account closure and historical refund safeguards: see [the Assignment 28 runbook
 ## Email reuse and administrator recovery
 
 See [safe email reuse and administrator recovery](docs/EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md) before deployment. Private `JOBFRAY_ADMIN_ACCOUNT_IDS` pins are now required for interactive administrator access in addition to verified email eligibility. `JOBFRAY_EMAIL_REUSE_ENABLED` defaults to 0; enable 1 only after all old instances have drained. Deleted identities remain historical records; registration creates a fresh identity requiring new email verification, never restores ownership. Recovery does not require publishing a business. Older releases are not safe rollback targets after verified retirement writes.
+
+## Administrator dashboard
+
+Open `/admin` for the dedicated administrator login and platform Overview. Existing verified-email and explicit account-ID grants are required; no business publication is required for an administrator. See [administrator dashboard, metric definitions and deployment guidance](docs/ADMINISTRATOR_DASHBOARD.md). Reports use recorded financial evidence, expose incomplete expenses/refund timing honestly and perform no provider operations on refresh.
+
+Operational monitoring and approved attachment retention: [runbook](docs/OPERATIONAL_MONITORING_AND_RETENTION.md). Production retention stays in preview until separately authorized; monitoring credentials are optional and server-only.

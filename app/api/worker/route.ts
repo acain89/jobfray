@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     try {
         authorizeWorker(request);
         const mode=workerMode(request.headers.get("x-jobfray-worker-mode"));
-        const scheduled=request.headers.get("x-jobfray-scheduled-at");if(scheduled&&!/^\d{13}$/.test(scheduled))throw new AppError("Invalid scheduled timestamp",400);
+        const scheduled=request.headers.get("x-jobfray-scheduled-at");if(scheduled&&(!/^\d{13}$/.test(scheduled)||Math.abs(Date.now()-Number(scheduled))>300000))throw new AppError("Invalid scheduled timestamp",400);
         const app = await runtime();
         if (app.sandbox)
             requireSandbox(request);

@@ -139,7 +139,7 @@ test("financial cron carries scheduled timestamp and requires affirmative accept
 });
 
 test("authenticated deployed worker route selects financial processing with public Checkout off and no media access", async () => {
-    const key = "synthetic-financial-auth-".repeat(3), settings = { ...accepted, JOBFRAY_WORKER_KEY: key, RENDER_GIT_COMMIT: "reviewed" };
+    const key = "synthetic-financial-auth-".repeat(3), settings = { ...accepted, JOBFRAY_WORKER_KEY: key, RENDER_GIT_COMMIT: "reviewed", JOBFRAY_BETTERSTACK_HEARTBEAT_URL:"",JOBFRAY_BETTERSTACK_INCIDENT_WEBHOOK_URL:"" };
     const before = Object.fromEntries(Object.keys(settings).map(k => [k, process.env[k]])), previous = Object.getOwnPropertyDescriptor(globalThis, "jobfrayRuntime");
     let ran = 0;
     Object.assign(process.env, settings);
@@ -148,7 +148,8 @@ test("authenticated deployed worker route selects financial processing with publ
         booking: idleBooking, notifications: { send: async () => {} }, get storage() { throw Error("Media cleanup is forbidden"); },
     }) });
     try {
-        const headers = { Authorization: "Bearer " + key, "x-jobfray-worker-mode": "financial", "x-jobfray-scheduled-at": String(now.getTime()) };
+        const headers = { Authorization: "Bearer " + key, "x-jobfray-worker-mode": "financial", "x-jobfray-scheduled-at": String(Date.now()) };
+        assert.equal((await POST(new Request("https://jobfray.com/api/worker", {method:"POST",headers:{...headers,"x-jobfray-scheduled-at":String(Date.now()-300001)}}))).status,400);
         const response = await POST(new Request("https://jobfray.com/api/worker", { method: "POST", headers }));
         const result = await response.json(); assert.equal(response.status, 200); assert.equal(result.mode, "financial"); assert.equal(result.commit, "reviewed"); assert.equal(ran, 1);
         assert.equal((await POST(new Request("https://jobfray.com/api/worker", { method: "POST", headers: { ...headers, Authorization: "Bearer forged" } }))).status, 403); assert.equal(ran, 1);

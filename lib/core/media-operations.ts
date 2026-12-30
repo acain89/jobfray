@@ -1,10 +1,10 @@
 import type {Repository} from "./repository";
 import {storedAsset,type MediaStorage} from "../integrations/cloudinary";
 import {randomUUID} from "node:crypto";
-import {mediaEligibility,presentationReference,businessRetentionHold,RETENTION_POLICY} from "./retention-policy";
+import {mediaEligibility,presentationReference,businessRetentionHold,RETENTION_POLICY,PREVIOUS_RETENTION_POLICY} from "./retention-policy";
 import {audit} from "./security";
 /** Lease one job at a time. Provider I/O is always outside database transactions. */
-export async function cleanStoredMedia(repo:Repository,storage:MediaStorage,now:Date,options:{limit?:number}={}){
+export async function cleanStoredMedia(repo:Repository,storage:MediaStorage,now:Date,options:{limit?:number;deadline?:number}={}){
  const limit=options.limit??50;if(!Number.isInteger(limit)||limit<1||limit>50)throw Error("Invalid media cleanup limit");
  const began=performance.now(),at=()=>new Date(now.getTime()+performance.now()-began);
  const candidates=await repo.transaction([],async tx=>[
@@ -14,7 +14,7 @@ export async function cleanStoredMedia(repo:Repository,storage:MediaStorage,now:
  ].slice(0,limit));
  let attempts=0;
  for(const candidate of candidates){
-  if(performance.now()-began>20000)break;
+  if(performance.now()-began>20000||performance.now()+8000>(options.deadline??Infinity))break;
   const job=await repo.transaction(["tenant:"+candidate.businessId,candidate.id],async tx=>{
    const row=await tx.get("operations",candidate.id);if(!row||!["PENDING","RUNNING"].includes(row.state)||row.state==="RUNNING"&&row.leaseUntil&&Date.parse(row.leaseUntil)>at().getTime()||Date.parse(row.availableAt)>at().getTime())return null;
    const fail=async(reason:string)=>{await tx.put("operations",{...row,state:"FAILED",leaseUntil:null,payload:{...row.payload,failure:reason}});await audit(tx,row.businessId,"MEDIA_CLEANUP_REVIEW:"+reason,"RETENTION",at());return null;};
@@ -31,7 +31,7 @@ export async function cleanStoredMedia(repo:Repository,storage:MediaStorage,now:
      if(row.payload.deletionCommitted)return fail("REFERENCE_APPEARED:"+decision.reason);
      await tx.put("operations",{...row,state:"PENDING",leaseUntil:null,availableAt:new Date(at().getTime()+3600000).toISOString(),payload:{...row.payload,protected:decision.reason}});return null;
     }
-    if(!orphan&&row.payload.policyVersion!==RETENTION_POLICY)return fail("UNREVIEWED_LEGACY_JOB");
+    if(!orphan&&row.payload.policyVersion!==RETENTION_POLICY&&!(row.payload.policyVersion===PREVIOUS_RETENTION_POLICY&&decision.reason!=="TERMINAL_QUOTE_ATTACHMENT_30D"))return fail("UNREVIEWED_LEGACY_JOB");
     if(image.storage&&(image.storage.publicId!==asset.publicId||image.storage.version!==asset.version))return fail("ASSET_VERSION_CHANGED");
    }else{
     const reason=await businessRetentionHold(tx,row.businessId,at())??await presentationReference(tx,row.businessId,id);

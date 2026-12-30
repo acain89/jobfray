@@ -1,4 +1,6 @@
 import { verifiedReview } from "../domain/reviews";
+import {aggregateAdministrator,boundedAdministratorRead} from "./admin-aggregate-sql";
+import {administratorRecordsSql} from "./admin-records";
 import { indexedReviewSummaries } from "./review-summary";
 import { indexedWorkerJobs } from "./worker-dashboard";
 import { Prisma, PrismaClient } from "@prisma/client";
@@ -36,6 +38,10 @@ export class PrismaRepository implements Repository {
                     for (const key of [...new Set(locks)].sort())
                         await sql.$queryRaw `SELECT pg_advisory_xact_lock(hashtextextended(${key},0))::text`;
                     const tx: Transaction = {
+                        async adminAccountCounts(ids){const rows=await sql.$queryRaw<{value:{verified:number;unverified:number;deleted:number;historical:number}}[]>(Prisma.sql`SELECT jsonb_build_object('verified',count(*) FILTER(WHERE a.document->>'deletedAt' IS NULL AND a.document->>'verifiedAt' IS NOT NULL),'unverified',count(*) FILTER(WHERE a.document->>'deletedAt' IS NULL AND a.document->>'verifiedAt' IS NULL),'deleted',count(*) FILTER(WHERE a.document->>'deletedAt' IS NOT NULL),'historical',count(*)) value FROM "JfAccount" a WHERE NOT (a.id=ANY(${ids}::text[]) AND NOT EXISTS(SELECT 1 FROM "JfBusiness" b WHERE b."ownerId"=a.id))`);return rows[0]!.value;},
+                        async adminReviewRows(filter,after){const condition=filter==="reported"?Prisma.sql`EXISTS(SELECT 1 FROM "JfOperation" report WHERE report.kind='REVIEW_REPORT' AND report.document->'payload'->>'reviewId'=r.id AND report.document->'payload'->>'createdAt'>coalesce(r.document->'payload'->'moderation'->-1->>'at',''))`:filter==="all"?Prisma.sql`TRUE`:Prisma.sql`r.document->'payload'->>'visibility'=${filter.toUpperCase()}`;const rows=await sql.$queryRaw<{document:unknown}[]>(Prisma.sql`SELECT r.document FROM "JfOperation" r WHERE r.kind='VERIFIED_REVIEW' AND ${condition} ${after?Prisma.sql`AND r.id>${after}`:Prisma.empty} ORDER BY r.id LIMIT 20`);return rows.map(r=>storedDocument("operations",r.document));},
+                        adminAggregate:input=>aggregateAdministrator(sql,input),
+                        adminRecords:(input,now)=>boundedAdministratorRead(sql,()=>administratorRecordsSql(sql,input,now)),
                         async enqueueHistory(ids,now){if(ids.length>500)throw new AppError("Invalid history page");const rows=[...new Set(ids)].map(id=>historyJob(id,now));if(!rows.length)return 0;return sql.$executeRaw`INSERT INTO "JfOperation" ("id","businessId","kind","state","availableAt","document") SELECT d->>'id',NULL,'FINANCIAL_HISTORY','PENDING',${now},d FROM jsonb_array_elements(${JSON.stringify(rows)}::jsonb) d ON CONFLICT ("id") DO UPDATE SET "state"='PENDING',"availableAt"=EXCLUDED."availableAt","document"=EXCLUDED."document" WHERE "JfOperation"."kind"='FINANCIAL_HISTORY' AND "JfOperation"."state"='DONE' AND "JfOperation"."availableAt"<=${new Date(now.getTime()-86400000)}`;},
                         async count(table, filter) {
                             const columns = new Set(["id", ...Object.keys(indexedColumns(table, {} as Tables[typeof table]))]);

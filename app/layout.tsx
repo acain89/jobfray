@@ -22,17 +22,17 @@ export default async function RootLayout({ children }: {
     children: ReactNode;
 }) {
     await connection();
-    const workerSite=(await headers()).get("x-jf-worker-site")==="1";
+    const requestHeaders=await headers(),workerSite=requestHeaders.get("x-jf-worker-site")==="1",admin=requestHeaders.get("x-jf-admin-shell")==="1";
     return (<html lang="en">
       <body>
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        {!workerSite&&<SiteHeader />}
-        <main id="main" className={workerSite?"worker-website-main":"container main-content"}>
+        {!workerSite&&!admin&&<SiteHeader />}
+        <main id="main" className={admin?"admin-main":workerSite?"worker-website-main":"container main-content"}>
           {children}
         </main>
-        {!workerSite&&<SiteFooter />}
+        {!workerSite&&!admin&&<SiteFooter />}
       </body>
     </html>);
 }

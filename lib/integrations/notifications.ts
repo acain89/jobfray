@@ -1,3 +1,4 @@
+import {recordEmailAttempt} from "../core/operational-monitoring";
 import {emailDeliveryAllowed} from "../core/email-recipient";
 import {displayPhone} from "../domain/presentation";
 import { ProviderFailure } from "./provider-failure";
@@ -55,7 +56,9 @@ export class ProductionNotifications implements NotificationTransport {
             throw new ProviderFailure("DELIVERY_UNCERTAIN",false);
         let receipt:void|{providerId:string};
         const context=await this.repo.transaction([],async tx=>{const row=await tx.get("operations",id);return typeof row?.payload.confirmationDetails==="string"?{confirmationDetails:row.payload.confirmationDetails}:undefined;});
-        try{if(!await this.repo.transaction([],tx=>emailDeliveryAllowed(tx,item,new Date(this.clock()))))throw new ProviderFailure("RECIPIENT_IDENTITY_REVIEW",false);receipt=await this.email.send(item,context);}catch(error){await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
+        try{if(!await this.repo.transaction([],tx=>emailDeliveryAllowed(tx,item,new Date(this.clock()))))throw new ProviderFailure("RECIPIENT_IDENTITY_REVIEW",false);receipt=await this.email.send(item,context);try{await recordEmailAttempt(this.repo,"accepted",new Date(this.clock()));}catch{/* Monitoring cannot repeat a provider-accepted email. */}}catch(error){
+        if(!(error instanceof ProviderFailure&&["RECIPIENT_IDENTITY_REVIEW","WORKER_YIELD","DELIVERY_UNCERTAIN","CONFIRMATION_DELIVERY_UNAVAILABLE"].includes(error.code))){try{await recordEmailAttempt(this.repo,error instanceof ProviderFailure&&["PROVIDER_AUTHORIZATION","PROVIDER_CONFIGURATION"].includes(error.code)?"authorization":error instanceof ProviderFailure&&["INVALID_EMAIL_DESTINATION","PROVIDER_INVALID_REQUEST","PROVIDER_REJECTED"].includes(error.code)?"recipient":"transient",new Date(this.clock()));}catch{/* Existing delivery recovery remains authoritative. */}}
+        await this.repo.transaction([id],async tx=>{const row=await tx.get("operations",id);if(row)await tx.put("operations",{...row,state:"FAILED",payload:{...row.payload,failure:error instanceof ProviderFailure?error.code:"DELIVERY_TRANSIENT"}});});throw error;}
         await this.repo.transaction([id], async (tx) => { const row = (await tx.get("operations", id))!; await tx.put("operations", { ...row, state: "DONE",payload:{...row.payload,...(receipt?{providerId:receipt.providerId}:{})} }); });
     }
     private async push(item: Outbox,budget?:import("../core/providers").DeliveryContext) {

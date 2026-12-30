@@ -129,7 +129,7 @@ The refund cursor inspects 15 unresolved rows/tick by default, including leased/
 
 ### Retention
 
-Review `RETENTION_OPERATIONS.md` and the outstanding-decision table in final certification. Set `JOBFRAY_RETENTION_MODE=preview` only after owner review; it must not mutate candidate records or call deletion providers. Review scoped counts/protection reasons and backup implications. After separate approval, `JOBFRAY_RETENTION_MODE=execute` with `JOBFRAY_RETENTION_POLICY=operational-v1` activates only the implemented eligible scope. The existing financial worker invokes it last: hourly selection of ten per category, at most two provider deletion jobs per tick and its own leases/retries. Disable promptly by returning mode to `disabled`. No unapproved quote/abuse/failed-body policy is activated by that switch.
+Review `RETENTION_OPERATIONS.md` and the outstanding-decision table in final certification. Set `JOBFRAY_RETENTION_MODE=preview` only after owner review; it must not mutate candidate records or call deletion providers. Review scoped counts/protection reasons and backup implications. After separate approval, `JOBFRAY_RETENTION_MODE=execute` with `JOBFRAY_RETENTION_POLICY=operational-v2-quote-attachments-30d` activates only the implemented eligible scope. The existing financial worker invokes it last: hourly selection of ten per category, at most two provider deletion jobs per tick and its own leases/retries. Disable promptly by returning mode to `disabled`. The v2 scope includes only the approved 30-day expired/declined quote attachment policy; quote history, abuse erasure and failed-body erasure remain excluded. Review [OPERATIONAL_MONITORING_AND_RETENTION.md](OPERATIONAL_MONITORING_AND_RETENTION.md) before activation.
 
 ### Public indexing
 

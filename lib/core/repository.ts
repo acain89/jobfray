@@ -29,6 +29,10 @@ export function queryLimit(options?: QueryOptions) {
     return limit;
 }
 export interface Transaction {
+    adminAccountCounts?(adminIds:string[]):Promise<{verified:number;unverified:number;deleted:number;historical:number}>;
+    adminReviewRows?(filter:string,after?:string):Promise<import("./model").Operation[]>;
+    adminAggregate?(input:import("./admin-reporting").ReportingInput):Promise<import("./admin-reporting").AdminAggregate>;
+    adminRecords?(input:import("./admin-records").AdminRecordQuery,now:Date):Promise<import("./admin-records").AdminRecordPage>;
     enqueueHistory?(paymentIds:readonly string[],now:Date):Promise<number>;
     count<K extends Table>(table: K, filter: Partial<Tables[K]>): Promise<number>;
     get<K extends Table>(table: K, id: string): Promise<Tables[K] | null>;

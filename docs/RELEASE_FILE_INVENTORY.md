@@ -1,73 +1,74 @@
-# Assignment 29 incremental release inventory
+# Assignments 30 and 31 cumulative release inventory
 
-Base: `53d6a2ec5210bca408fb1e239ba5c13c6db7f0ef`. This inventory is incremental to that commit; all prior 28 assignments remain in the base. Initial working tree contained only untracked `powershell_script.txt`. Nothing is staged, committed, pushed or deployed.
+Base: `e09b0989999e67c3f7c64ecaf509b8fedc287763`. Assignment 30 remains uncommitted. Its complete 38-entry implementation is preserved in this combined inventory. No staging, commit, push or deployment is performed.
 
-**55 release entries:** 44 modified and 11 new. No deletions.
+**56 release entries:** 33 modified and 23 new. No deletions.
 
 | Status | Path |
 |---|---|
 | Modified | `README.md` |
-| Modified | `docs/ACCOUNT_DELETION_REFUND_PROTECTION.md` |
-| Modified | `docs/DIRECTORY_PARTICIPATION.md` |
-| New | `docs/EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md` |
-| Modified | `docs/PROVIDER_CONFIGURATION.md` |
+| New | `app/admin/[section]/page.tsx` |
+| New | `app/admin/admin.css` |
+| New | `app/admin/layout.tsx` |
+| Modified | `app/admin/page.tsx` |
+| New | `app/api/admin/route.ts` |
+| Modified | `app/api/core/route.ts` |
+| Modified | `app/api/worker/route.ts` |
+| Modified | `app/layout.tsx` |
+| New | `components/admin/AdminApplication.tsx` |
+| New | `components/admin/AdminManagement.tsx` |
+| New | `components/admin/AdminMonitoring.tsx` |
+| New | `components/admin/AdminOverview.tsx` |
+| New | `components/admin/admin-api.ts` |
+| Modified | `components/core/NoShowReview.tsx` |
+| Modified | `components/core/OperationalConsole.tsx` |
+| Modified | `components/core/ReviewModeration.tsx` |
+| Modified | `components/core/WorkerHealth.tsx` |
+| New | `docs/ADMINISTRATOR_DASHBOARD.md` |
+| Modified | `docs/LAUNCH_ACTIVATION_CHECKLIST.md` |
+| New | `docs/OPERATIONAL_MONITORING_AND_RETENTION.md` |
 | Modified | `docs/RELEASE_FILE_INVENTORY.md` |
-| Modified | `docs/RENDER.md` |
-| Modified | `lib/core/abuse.ts` |
-| Modified | `lib/core/account-deletion.ts` |
-| New | `lib/core/account-email.ts` |
-| Modified | `lib/core/administration.ts` |
-| New | `lib/core/administrator-identity.ts` |
+| Modified | `docs/RETENTION_OPERATIONS.md` |
+| New | `lib/core/admin-aggregate-memory.ts` |
+| New | `lib/core/admin-aggregate-sql.ts` |
+| New | `lib/core/admin-dashboard.ts` |
+| New | `lib/core/admin-records.ts` |
+| New | `lib/core/admin-reporting.ts` |
 | Modified | `lib/core/appointments.ts` |
-| Modified | `lib/core/booking.ts` |
-| Modified | `lib/core/business.ts` |
-| Modified | `lib/core/configuration.ts` |
-| Modified | `lib/core/documents.ts` |
-| New | `lib/core/email-recipient.ts` |
-| Modified | `lib/core/email-verification.ts` |
 | Modified | `lib/core/financial-worker.ts` |
-| Modified | `lib/core/model.ts` |
+| Modified | `lib/core/media-operations.ts` |
 | Modified | `lib/core/operational-admin.ts` |
-| Modified | `lib/core/receipt-capability.ts` |
-| Modified | `lib/core/refund-authorization.ts` |
+| New | `lib/core/operational-monitoring.ts` |
+| Modified | `lib/core/prisma-repository.ts` |
+| Modified | `lib/core/repository.ts` |
+| Modified | `lib/core/retention-policy.ts` |
+| Modified | `lib/core/retention.ts` |
 | Modified | `lib/core/reviews.ts` |
-| Modified | `lib/core/security.ts` |
-| Modified | `lib/core/worker-notifications.ts` |
-| Modified | `lib/core/worker-transition.ts` |
-| Modified | `lib/integrations/configuration.ts` |
+| Modified | `lib/integrations/email.ts` |
 | Modified | `lib/integrations/notifications.ts` |
-| New | `scripts/administrator-browser-fixture.mjs` |
-| New | `scripts/administrator-fixture-preload.mjs` |
-| New | `scripts/administrator-identity.mjs` |
+| New | `lib/integrations/operational-monitoring.ts` |
+| Modified | `proxy.ts` |
+| New | `scripts/admin-dashboard-browser.mjs` |
 | Modified | `scripts/dashboard-public-browser.mjs` |
 | Modified | `scripts/dec21-refinements-browser.mjs` |
-| New | `scripts/email-reuse-browser.mjs` |
-| Modified | `scripts/final-interface-browser.mjs` |
-| Modified | `scripts/final-production-dec20-browser.mjs` |
+| Modified | `scripts/email-reuse-browser.mjs` |
 | Modified | `scripts/financial-hardening-browser.mjs` |
-| Modified | `scripts/isolated-local-server.mjs` |
+| Modified | `scripts/free-quotes-browser.mjs` |
+| New | `scripts/phase6b/admin-performance.ts` |
+| New | `scripts/phase6b/retention-performance.ts` |
 | Modified | `scripts/worker-dashboard-browser.mjs` |
 | Modified | `scripts/worker-onboarding-postgres.mjs` |
-| Modified | `tests/account-deletion-refunds.test.ts` |
-| New | `tests/administrator-fixture.ts` |
-| New | `tests/administrator-inspection.test.ts` |
-| Modified | `tests/appointment-fixtures.ts` |
-| Modified | `tests/appointments.test.ts` |
-| Modified | `tests/core.test.ts` |
-| Modified | `tests/customer-abuse.test.ts` |
-| New | `tests/email-reuse.test.ts` |
-| Modified | `tests/financial-hardening.test.ts` |
-| Modified | `tests/provider-fixtures.ts` |
-| Modified | `tests/stabilization.test.ts` |
-| Modified | `tests/website-builder.test.ts` |
-| Modified | `tests/worker-transition.test.ts` |
+| New | `tests/admin-dashboard.test.ts` |
+| Modified | `tests/financial-worker.test.ts` |
+| New | `tests/operational-safeguards.test.ts` |
+| Modified | `tests/retention-reliability.test.ts` |
 
-## Exclusions and deployment requirements
+## Exclusions and safeguards
 
-`powershell_script.txt` remains untracked and excluded. Also exclude `artifacts/`, `.next/`, `node_modules/`, local PostgreSQL clusters, screenshots, diagnostic logs, temporary fixture stores, environment files and credentials. No schema, historical migration SQL, migration approval baseline, lockfile or immutable policy archive is changed. No database migration or new service is required.
+Exclude `powershell_script.txt`, `artifacts/` (all screenshots, diagnostic logs and temporary fixtures), `.next/`, `node_modules/`, environment files, credentials, local database storage and generated caches. Include every listed source, route, test and document explicitly; do not stage broadly. The PowerShell file remains untracked and unchanged.
 
-Review [email reuse and independent administrator recovery](EMAIL_REUSE_AND_ADMINISTRATOR_RECOVERY.md) before release. New private administrator ID pins are required for interactive administration; email allowlisting alone grants nothing. Stage the compatible release with email reuse 0, drain old processes, retain a compatible rollback artifact, then explicitly activate email reuse 1 and independently provision the fresh verified administrator ID. Preserve previous policy writer and paused geographic writes for the current checkpoint. Retention and indexing remain unchanged.
+No package/lockfile, Prisma schema, migration, archived policy or environment-file changes are required. No new Render service, scheduled job, mandatory environment variable, indexing activation or retention execution activation is introduced. Optional server monitoring variables and deliberate v2 retention authorization are documented in [OPERATIONAL_MONITORING_AND_RETENTION.md](OPERATIONAL_MONITORING_AND_RETENTION.md). Preserve existing administrator grants and all financial execution gates.
 
-The new browser administrator helpers are explicit test-process-only operator fixtures, not application grant endpoints. The read-only administrator identity script is included for trusted Render Shell recovery after deployment. Test artifacts and fixture pin files are not release entries.
+See [administrator documentation](ADMINISTRATOR_DASHBOARD.md) for Assignment 30 metrics and limitations, and the [operational runbook](OPERATIONAL_MONITORING_AND_RETENTION.md) for Assignment 31 configuration, owner activation and rollback. Do not roll back to incompatible email-retirement, administrator-identity, financial, consent or geography readers.
 
-Review-policy follow-up: the complete worker-dashboard browser suite now passes with 44 accessibility/overflow scans and no page errors. Outdated public-review-section assertions were replaced with Terms-aligned absence, directory-rating moderation and privacy checks; previously unreached assertions completed. No production review presentation or policy changed. The incremental inventory remains 55 entries (44 modified, 11 new); this follow-up changes only the already-listed browser script, this inventory and the recovery runbook. Production activation remains subject to the documented staged procedure.
+The inventory is verified against actual modified and untracked Git paths. Diagnostic artifacts are not release entries. Final validation results are reported separately; local mocks do not establish production integration success.
